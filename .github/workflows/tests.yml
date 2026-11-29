@@ -1,8 +1,8 @@
-# CI for the epinoia repository: the root Makefile's hermetic test suites
-# and the aletheia project's pytest suite, on every pull request and every
-# merge to main (merges arrive as pushes to main). The live `make test-e2e`
-# suites are intentionally not run here: they need opencode authentication
-# and spend model tokens, so they stay a developer-side opt-in.
+# CI for the epinoia repository: the root Makefile's Python quality gates and
+# hermetic test suites, and the aletheia project's pytest suite, on every pull
+# request and every merge to main (merges arrive as pushes to main). The live
+# `make test-e2e` suites are intentionally not run here: they need opencode
+# authentication and spend model tokens, so they stay a developer-side opt-in.
 name: tests
 
 on:
@@ -27,6 +27,11 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v7
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.13"
+
       # run-review.sh requires the opencode binary on PATH even for dry
       # runs (it exits early without it), but the hermetic suites never
       # execute it: they stub their own calls to it, and the only suite that
@@ -40,7 +45,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/stub-bin/opencode"
           echo "$RUNNER_TEMP/stub-bin" >> "$GITHUB_PATH"
 
-      - name: Run the hermetic Makefile test suites
+      - name: Run the Python quality gates and hermetic test suites
         run: make test
 
   aletheia:

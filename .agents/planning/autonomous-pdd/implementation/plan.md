@@ -34,15 +34,23 @@ Additional working agreements:
   `.agents/skills/agent-sop-author/validate-skill.py skills/autonomous-pdd`
   after any change to the skill tree once `SKILL.md` exists (Step 7 onward)
   and fix all errors.
+- The Python quality gates are part of the testing targets: `make test` and
+  `make test-e2e` run `uvx ruff check`, `uvx ruff format --check`, and
+  `uvx mypy` over `skills/autonomous-pdd/scripts` before the suites; `make
+  format` applies ruff's formatter. Keep them green.
 - Compliance is per step, not a final dump: add every new file to the
   original-content `[[annotations]]` block in `REUSE.toml` in the step that
   creates it (the repo keeps annotations out of file headers); finish with
   `uvx reuse lint`.
 - One commit per step with the design's grammar: `PDD implementation step
   {m}`; after each step a ponytail review of the change, at most three
-  rounds per review target, files named `step-{m}-review-v{n}.md` (+
+  rounds per review target, files named `step-{m}-review-v{n}.md` (+ 
   `-rebuttal`) next to this plan; commit reviews as
   `PDD code review step {m} round {n}`.
+- Cross-cutting changes that do not belong to one step use
+  `PDD implementation correction {detail}` (the language port would have
+  been `PDD implementation correction script language`); step work returns
+  to one commit per step from Step 4 onward.
 - Tests live under `tests/skills/autonomous-pdd/` (the repo's convention —
   `tests/run.sh` discovers any `test-*.sh` recursively; the design's literal
   `tests/test-autonomous-pdd.sh` name is a placement choice, recorded here
@@ -292,6 +300,19 @@ basic context for every agent, R7).
 - Implications: the Manager and every agent read `summary.md` as basic
   context (R7), so its parameter section is the source of truth for the run;
   Step 4 consumes the same parameters from the generated config.
+- Review round 1 (`step-3-review-v1.md`): fixed all four Should-fix findings
+  — `errors="surrogateescape"` on every decoded git output (with a
+  non-UTF-8 path fixture), a scaffold check that the checkout is the root of
+  a work tree on the requested branch (wrong-branch and non-repository
+  fixtures), the restored `#+\s+` Must-fix heading rule, and the
+  cross-cutting commit grammar — and adopted the positive-budget guard. The
+  suite is now 176 checks. Step 3 landed inside the pushed language
+  correction commit; from Step 4 onward, steps return to
+  `PDD implementation step {m}`. See `step-3-review-v1-rebuttal.md`.
+- Supervisor directive: `make test`/`make test-e2e` run ruff (linter and
+  format check) and mypy via `uvx` over the skill scripts; the repo-level
+  `ruff.toml` pins the rule set, CI installs uv, and the caches live under
+  `.local/` (`.venv/`, `.ruff_cache/`, and `.mypy_cache/` are also ignored).
 
 ## Step 4: Vibe harness templates and `gen_container_config.py`
 

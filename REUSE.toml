@@ -26,6 +26,7 @@ path = [
     "Makefile",
     "README.md",
     "DEVELOPER_GUIDE.md",
+    "ruff.toml",
     "THIRD-PARTY-NOTICES.md",
     "bin/agent-sop-to-skill.sh",
     ".opencode/opencode.json",

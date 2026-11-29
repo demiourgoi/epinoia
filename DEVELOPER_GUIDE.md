@@ -41,12 +41,14 @@ Remember to favor deterministic scripts in `scripts/` over prose instructions in
 
 ### How to run the tests
 
-`make test` (or `tests/run.sh`) runs every hermetic test suite in `tests/`;
-suites are any `test-*.sh` files and new ones are picked up automatically.
-`make test-e2e` additionally runs the live opencode smoke tests, which need
-opencode authentication and spend a few cents of tokens; full LLM reviews are
-deliberately not automated because they cost real reasoning money. See
-[tests/README.md](tests/README.md) for details.
+`make test` runs the Python quality gates for the skill scripts (ruff's
+linter and formatter check, and mypy, all through `uvx`) and then every
+hermetic test suite in `tests/`; suites are any `test-*.sh` files and new
+ones are picked up automatically. `make format` applies ruff's formatter, and
+`tests/run.sh` runs only the suites. `make test-e2e` additionally runs the
+live opencode smoke tests, which need opencode authentication and spend a few
+cents of tokens; full LLM reviews are deliberately not automated because they
+cost real reasoning money. See [tests/README.md](tests/README.md) for details.
 
 ### How to install the skills and agent config into a project
 

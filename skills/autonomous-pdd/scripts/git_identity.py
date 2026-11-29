@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Shared git-identity resolution for the autonomous-pdd scripts.
 
 `resolve_git_identity(clone_dir, param_name, param_email)` reads user.name
@@ -35,6 +34,7 @@ def _config_value(clone_dir: Path, key: str) -> str:
         ["git", "-C", str(clone_dir), "config", "--get", key],
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
     if result.returncode != 0:

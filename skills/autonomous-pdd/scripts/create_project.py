@@ -27,13 +27,12 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Optional
 
 # Importing the shared helper must not leave a __pycache__ directory in the
 # installed skill tree; that would be an unannotated generated file.
 sys.dont_write_bytecode = True
 
-from git_identity import resolve_git_identity
+from git_identity import resolve_git_identity  # noqa: E402
 
 PROG = "create_project.py"
 
@@ -47,18 +46,19 @@ def die(status: int, message: str) -> None:
 
 
 def run_git(
-    args: list[str], cwd: Optional[Path] = None
+    args: list[str], cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", *args],
         cwd=None if cwd is None else str(cwd),
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
 
 
-def git_stdout(args: list[str], cwd: Optional[Path] = None) -> str:
+def git_stdout(args: list[str], cwd: Path | None = None) -> str:
     result = run_git(args, cwd=cwd)
     if result.returncode != 0:
         return ""
@@ -66,7 +66,7 @@ def git_stdout(args: list[str], cwd: Optional[Path] = None) -> str:
 
 
 # Git chatter must never reach stdout: stdout is only the checkout path.
-def run_git_streaming(args: list[str], cwd: Optional[Path] = None) -> int:
+def run_git_streaming(args: list[str], cwd: Path | None = None) -> int:
     return subprocess.run(
         ["git", *args],
         cwd=None if cwd is None else str(cwd),
@@ -85,8 +85,7 @@ def split_csv(raw: str) -> list[str]:
 
 
 def normalize_rel_path(path: str) -> str:
-    if path.startswith("./"):
-        path = path[2:]
+    path = path.removeprefix("./")
     path = path.lstrip("/")
     path = path.rstrip("/")
     return path
@@ -169,9 +168,7 @@ def verify_existing_checkout(root: Path, branch: str) -> None:
 
 
 def check_source_clean(source_root: Path) -> None:
-    status = run_git(
-        ["status", "--porcelain", "--untracked-files=no"], cwd=source_root
-    )
+    status = run_git(["status", "--porcelain", "--untracked-files=no"], cwd=source_root)
     if status.returncode != 0:
         die(2, f"cannot read git status in {source_root}")
     if status.stdout.strip():
@@ -284,7 +281,7 @@ def main(argv: list[str]) -> int:
         repo = result.stdout.strip()
 
     source_is_remote = is_remote_url(repo)
-    source_root: Optional[Path] = None
+    source_root: Path | None = None
     if source_is_remote:
         source_repo = repo
     else:
@@ -324,7 +321,7 @@ def main(argv: list[str]) -> int:
             die(2, f"cannot create the checkout parent directory: {exc}")
 
         clone_args = ["clone", "--no-local"]
-        if not source_is_remote and (source_root / ".gitmodules").is_file():
+        if source_root is not None and (source_root / ".gitmodules").is_file():
             clone_args.append("--recurse-submodules")
         clone_args += ["--", source_repo, str(checkout_root)]
         if run_git_streaming(clone_args) != 0:
@@ -337,15 +334,14 @@ def main(argv: list[str]) -> int:
         if not checkout_branch(checkout_root, branch):
             die(2, f"failed to check out branch '{branch}' in {checkout_root}")
 
-        if (checkout_root / ".gitmodules").is_file():
-            if (
-                run_git_streaming(
-                    ["submodule", "update", "--init", "--recursive", "--quiet"],
-                    cwd=checkout_root,
-                )
-                != 0
-            ):
-                die(2, f"failed to initialize submodules in {checkout_root}")
+        if (checkout_root / ".gitmodules").is_file() and (
+            run_git_streaming(
+                ["submodule", "update", "--init", "--recursive", "--quiet"],
+                cwd=checkout_root,
+            )
+            != 0
+        ):
+            die(2, f"failed to initialize submodules in {checkout_root}")
 
     identity = resolve_git_identity(
         checkout_root, args.git_user_name, args.git_user_email

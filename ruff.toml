@@ -1,0 +1,7 @@
+target-version = "py311"
+line-length = 88
+
+[lint]
+# Bug-focused defaults plus the modernization, simplification, and
+# executable-script checks the Python port is expected to keep clean.
+select = ["E4", "E7", "E9", "F", "UP", "FURB", "SIM", "EXE"]

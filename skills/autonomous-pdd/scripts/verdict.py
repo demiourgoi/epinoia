@@ -25,7 +25,7 @@ import os
 import re
 import sys
 
-RE_MUST_FIX_HEADER = re.compile(r"^\s*(?:#+\s*|[-+]\s+)?must\s+fix(?:\s*:|\s*$)")
+RE_MUST_FIX_HEADER = re.compile(r"^\s*(?:#+\s+|[-+]\s+)?must\s+fix(?:\s*:|\s*$)")
 RE_GROUP_END = re.compile(
     r"^\s*(?:[-+]\s+)?(?:should\s+fix|nice\s+to\s+have)(?:\s*:|\s*$)"
 )
@@ -57,7 +57,7 @@ def main(argv: list[str]) -> int:
         fail(f"review file not found: {path}")
 
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as review:
+        with open(path, encoding="utf-8", errors="replace") as review:
             lines = review.readlines()
     except OSError as exc:
         fail(f"review file not readable: {path}: {exc}")

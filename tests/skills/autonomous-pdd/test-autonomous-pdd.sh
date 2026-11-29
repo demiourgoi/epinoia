@@ -172,6 +172,14 @@ printf '    Verdict: Ship.\n' > "$FIXTURES/indented-only.md"
 run "$VERDICT" "$FIXTURES/indented-only.md"
 assert_rc 1 "an off-format verdict alone exits 1"
 
+cat > "$FIXTURES/must-fix-no-space.md" <<'EOF'
+##Must fix
+
+1. **Crash on empty input**
+EOF
+run "$VERDICT" "$FIXTURES/must-fix-no-space.md"
+assert_rc 1 "a Must fix heading without a space is not a heading"
+
 group "no signal and missing files"
 
 printf 'What this change does: Adds a helper.\n' > "$FIXTURES/no-signal.md"
@@ -549,6 +557,18 @@ run_split "$CREATE_PROJECT" --unknown
 assert_rc 2 "an unknown option exits 2"
 assert_err_grep "unknown option" "names the unknown option"
 
+group "create_project.py: non-UTF-8 source path"
+
+CP_BAD_SRC="$CP_DIR/bad-$(printf 'path-\xff')"
+CP_BAD_DEST="$CP_DIR/bad-path-dest"
+new_repo "$CP_BAD_SRC"
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_BAD_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_BAD_DEST"
+assert_rc 0 "a non-UTF-8 source path clones and exits 0"
+assert_exists "$CP_BAD_DEST/.git" "creates the checkout for the non-UTF-8 path"
+
 # --- scaffold_pdd.py -------------------------------------------------------
 
 group "scaffold_pdd.py: project tree and parameters"
@@ -556,7 +576,8 @@ group "scaffold_pdd.py: project tree and parameters"
 SC_DIR="$WORK_DIR/scaffold"
 SC_CHECKOUT="$SC_DIR/checkout"
 SC_ROUGH="$SC_DIR/rough-idea.md"
-mkdir -p "$SC_CHECKOUT"
+new_repo "$SC_CHECKOUT"
+git -C "$SC_CHECKOUT" checkout -qb feature/scaffold
 printf '# Rough idea\n\nBuild a thing.\n' > "$SC_ROUGH"
 
 SC_PROJECT="$SC_CHECKOUT/.agents/planning/feature/scaffold"
@@ -603,7 +624,7 @@ group "scaffold_pdd.py: defaults"
 
 SC_CHECKOUT2="$SC_DIR/default-checkout"
 SC_ROUGH2="$SC_DIR/default-rough.md"
-mkdir -p "$SC_CHECKOUT2"
+new_repo "$SC_CHECKOUT2"
 printf 'default idea\n' > "$SC_ROUGH2"
 SC_PROJECT2="$SC_CHECKOUT2/.agents/planning/main"
 run_split "$SCAFFOLD" \
@@ -622,7 +643,7 @@ assert_file_grep "^- git_user_email: \(empty\)$" "$SC_PROJECT2/summary.md" "rend
 group "scaffold_pdd.py: fail fast before side effects"
 
 SC_CHECKOUT3="$SC_DIR/missing-checkout"
-mkdir -p "$SC_CHECKOUT3"
+new_repo "$SC_CHECKOUT3"
 run_split "$SCAFFOLD" \
     --checkout-root "$SC_CHECKOUT3" \
     --project-git-branch main \
@@ -633,7 +654,8 @@ assert_missing "$SC_CHECKOUT3/.agents" "creates no project tree"
 
 SC_CHECKOUT4="$SC_DIR/dir-rough-checkout"
 SC_ROUGH_DIR="$SC_DIR/rough-dir"
-mkdir -p "$SC_CHECKOUT4" "$SC_ROUGH_DIR"
+new_repo "$SC_CHECKOUT4"
+mkdir -p "$SC_ROUGH_DIR"
 run_split "$SCAFFOLD" \
     --checkout-root "$SC_CHECKOUT4" \
     --project-git-branch main \
@@ -644,6 +666,7 @@ assert_missing "$SC_CHECKOUT4/.agents" "creates nothing for a directory rough id
 
 SC_CHECKOUT5="$SC_DIR/occupied-checkout"
 SC_ROUGH5="$SC_DIR/occupied-rough.md"
+new_repo "$SC_CHECKOUT5"
 mkdir -p "$SC_CHECKOUT5/.agents/planning/main"
 printf 'existing\n' > "$SC_CHECKOUT5/.agents/planning/main/existing.txt"
 printf 'occupied idea\n' > "$SC_ROUGH5"
@@ -653,6 +676,31 @@ run_split "$SCAFFOLD" \
     --rough-idea-path "$SC_ROUGH5"
 assert_rc 2 "a non-empty project directory exits 2"
 assert_err_grep "not empty" "explains the occupied project directory"
+
+SC_CHECKOUT6="$SC_DIR/wrong-branch-checkout"
+SC_ROUGH6="$SC_DIR/wrong-branch-rough.md"
+new_repo "$SC_CHECKOUT6"
+git -C "$SC_CHECKOUT6" checkout -qb other
+printf 'wrong branch idea\n' > "$SC_ROUGH6"
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT6" \
+    --project-git-branch main \
+    --rough-idea-path "$SC_ROUGH6"
+assert_rc 2 "a checkout on the wrong branch exits 2"
+assert_err_grep "expected 'main'" "names the expected scaffold branch"
+assert_missing "$SC_CHECKOUT6/.agents" "creates nothing on the wrong branch"
+
+SC_CHECKOUT7="$SC_DIR/not-a-repo"
+SC_ROUGH7="$SC_DIR/not-a-repo-rough.md"
+mkdir -p "$SC_CHECKOUT7"
+printf 'not a repo idea\n' > "$SC_ROUGH7"
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT7" \
+    --project-git-branch main \
+    --rough-idea-path "$SC_ROUGH7"
+assert_rc 2 "a checkout that is not a git working tree exits 2"
+assert_err_grep "not the root of a git working tree" "explains the non-repository checkout"
+assert_missing "$SC_CHECKOUT7/.agents" "creates nothing outside a work tree"
 
 group "scaffold_pdd.py: guards"
 
@@ -670,6 +718,22 @@ run_split "$SCAFFOLD" \
     --rough-idea-path "$SC_ROUGH"
 assert_rc 2 "an invalid scaffold branch exits 2"
 assert_err_grep "invalid branch name" "explains the invalid branch"
+
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT" \
+    --project-git-branch feature/scaffold \
+    --rough-idea-path "$SC_ROUGH" \
+    --max-final-review-rounds 0
+assert_rc 2 "a zero review budget exits 2"
+assert_err_grep "positive integer" "explains the positive integer requirement"
+
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT" \
+    --project-git-branch feature/scaffold \
+    --rough-idea-path "$SC_ROUGH" \
+    --max-final-review-rounds=-1
+assert_rc 2 "a negative review budget exits 2"
+assert_err_grep "positive integer" "rejects a negative budget"
 
 run_split "$SCAFFOLD" --unknown
 assert_rc 2 "an unknown scaffold option exits 2"

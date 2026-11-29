@@ -3,8 +3,15 @@
 Test suites for the things in this repository. Run them all with:
 
 ```bash
-make test          # or: tests/run.sh
+make test          # Python quality gates + all suites
+tests/run.sh       # suites only
 ```
+
+`make test` also runs the Python quality gates for the skill scripts:
+`uvx ruff check`, `uvx ruff format --check`, and `uvx mypy` over
+`skills/autonomous-pdd/scripts` (the `uvx` tools download on a cold cache;
+their caches live under the gitignored `.local/`). `make format` applies
+ruff's formatter. The test suites themselves stay hermetic.
 
 ## Layout
 

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install test test-e2e
+.PHONY: help install test test-e2e lint format typecheck
 
 # Directory of this Makefile, so install sources resolve no matter how make
 # is invoked (-C or -f).
@@ -16,6 +16,9 @@ TARGET_DIR ?= $(PWD)
 # error instead of shipping a partial set. Adding a skill means adding it here.
 SKILLS := autonomous-pdd codebase-summary edenai-zed-config mistral-vibe-cli \
 	pdd ponytail-review ponytail-review-pdd
+
+# Python scripts covered by the quality gates.
+PYTHON_SCRIPTS := skills/autonomous-pdd/scripts
 
 help: ## Show the available targets
 	@echo "Available targets:"
@@ -64,13 +67,29 @@ install: ## Install skills + opencode/vibe agent config (opencode files go to th
 	echo "Installed opencode agent: $$AGENT_DIR/.opencode"; \
 	echo "Installed vibe agent:     $(TARGET_DIR)/.vibe"
 
-# Hermetic test suite for the whole repository (no network, no model calls).
-test: ## Run the hermetic test suite
+# Python quality gates for the skill scripts. uvx fetches the tools on a cold
+# cache (network on first run); caches live under the gitignored .local/ tree.
+lint: ## Check the Python scripts with ruff (linter and formatter)
+	@mkdir -p .local
+	uvx ruff check --cache-dir .local/ruff-cache $(PYTHON_SCRIPTS)
+	uvx ruff format --check --cache-dir .local/ruff-cache $(PYTHON_SCRIPTS)
+
+format: ## Format the Python scripts with ruff
+	@mkdir -p .local
+	uvx ruff format --cache-dir .local/ruff-cache $(PYTHON_SCRIPTS)
+
+typecheck: ## Type-check the Python scripts with mypy
+	@mkdir -p .local
+	MYPYPATH=$(PYTHON_SCRIPTS) uvx mypy --python-version 3.11 --cache-dir .local/mypy-cache $(PYTHON_SCRIPTS)
+
+# Python quality gates plus the hermetic test suite (no model calls; the uvx
+# tools download on a cold cache).
+test: lint typecheck ## Run the Python gates and the hermetic test suite
 	tests/run.sh
 
-# Hermetic suite plus the live opencode smoke tests: tiny prompts on the
+# The same gates plus the live opencode smoke tests: tiny prompts on the
 # cheapest model, but they need opencode authentication and spend a few
 # cents. Override the model with the E2E_MODEL and E2E_REASONING_EFFORT
 # environment variables (see tests/README.md).
-test-e2e: ## Run the suite plus the live opencode smoke tests
+test-e2e: lint typecheck ## Run the Python gates plus the live smoke tests
 	tests/run.sh --e2e

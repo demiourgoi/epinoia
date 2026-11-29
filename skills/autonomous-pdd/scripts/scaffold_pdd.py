@@ -18,6 +18,7 @@ exits 2 and creates nothing.
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,18 @@ def die(status: int, message: str) -> None:
     sys.exit(status)
 
 
+def positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"expected a positive integer, got: {value}"
+        ) from exc
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"expected a positive integer, got: {value}")
+    return number
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog=PROG,
@@ -41,9 +54,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--rough-idea-path", default="")
     parser.add_argument("--project-git-repo", default="")
     parser.add_argument("--harness", default="vibe")
-    parser.add_argument("--max-design-review-rounds", type=int, default=5)
-    parser.add_argument("--max-impl-step-review-rounds", type=int, default=5)
-    parser.add_argument("--max-final-review-rounds", type=int, default=3)
+    parser.add_argument("--max-design-review-rounds", type=positive_int, default=5)
+    parser.add_argument("--max-impl-step-review-rounds", type=positive_int, default=5)
+    parser.add_argument("--max-final-review-rounds", type=positive_int, default=3)
     parser.add_argument("--untracked-include", default="")
     parser.add_argument("--untracked-exclude", default="")
     parser.add_argument("--read-only-mount-paths", default="")
@@ -63,6 +76,7 @@ def default_project_repo(fallback: str) -> str:
         ["git", "rev-parse", "--show-toplevel"],
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
     if result.returncode != 0:
@@ -89,7 +103,7 @@ def render_summary(args: argparse.Namespace, project_git_repo: str) -> str:
     ]
     lines = ["## Project parameters", ""]
     for name, value in values:
-        lines.append(f"- {name}: {value if value else '(empty)'}")
+        lines.append(f"- {name}: {value or '(empty)'}")
     lines.append("")
     return "\n".join(lines)
 
@@ -121,6 +135,37 @@ def main(argv: list[str]) -> int:
     )
     if ref.returncode != 0:
         die(2, f"invalid branch name: {args.project_git_branch}")
+
+    top = subprocess.run(
+        ["git", "-C", str(checkout_root), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=False,
+    )
+    if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(
+        checkout_root
+    ):
+        die(
+            2,
+            f"checkout_root is not the root of a git working tree: "
+            f"{checkout_root} (fix --checkout-root or remove the directory)",
+        )
+    current = subprocess.run(
+        ["git", "-C", str(checkout_root), "symbolic-ref", "--short", "-q", "HEAD"],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=False,
+    )
+    current_branch = current.stdout.strip() if current.returncode == 0 else ""
+    if current_branch != args.project_git_branch:
+        die(
+            2,
+            f"checkout_root is on '{current_branch or 'detached HEAD'}', "
+            f"expected '{args.project_git_branch}' "
+            "(fix --checkout-root or remove the directory)",
+        )
 
     project_dir = checkout_root / ".agents" / "planning" / args.project_git_branch
     if project_dir.exists():
