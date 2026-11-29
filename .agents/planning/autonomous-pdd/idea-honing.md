@@ -166,3 +166,147 @@ otherwise SOP parameters provide `user.name`/`user.email`, set inside the
 worktree (e.g. via `git config` or `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`
 env vars).
 
+## Question 6: Are the base skills and harness mounted into the container at runtime, or baked into the Docker image? And who builds the image?
+
+### Answer
+
+**Baked into the image.** The Docker image freezes the static toolkit: the
+three base skills (`pdd`, `ponytail-review`, `codebase-summary`) and the
+pinned harness CLIs (Mistral Vibe, and the other preinstalled tools). This
+makes runs reproducible and independent of host-installed harness versions.
+Only the per-run generated content (custom agent files, project config,
+worktree, read-only mounts) is mounted at `docker run`.
+
+**Build/run responsibility split (no `assets/Makefile`):**
+
+- `skills/autonomous-pdd/scripts/setup.sh` — installs all required files
+  (skill files and harness configuration; `-g` for global paths, local
+  paths otherwise; `-harness vibe`, extensible to other harnesses).
+- `skills/autonomous-pdd/scripts/build-image.sh` — builds the Docker image; a
+  **separate script called by the setup script**, so the image can be
+  rebuilt/updated quickly without a full setup run.
+- The SOP's container-launch step no longer builds the image. It **fails
+  fast if the image is missing**, with a message asking the user to run the
+  setup script (absolute path).
+- Build context must include the sibling skill trees (`COPY pdd`, `COPY
+  ponytail-review`, `COPY codebase-summary`), so the docker build context is
+  `skills/` (or the repo root) with `-f
+  skills/autonomous-pdd/assets/Dockerfile`, not `assets/` alone.
+- **New artifact:** `skills/autonomous-pdd/README.md` — terse but clear user
+  manual: what this is, how to use it (setup, parameters, running), how it
+  works (docker image, agents, review loops), the two scripts.
+
+Also confirmed: agent permissions use **explicit allow/deny lists** (repo
+convention; `git push` and branch creation stay denylisted), not
+`--yolo`/auto-approve.
+
+## Question 7: Can the per-run (dynamic) parts be made dynamic via env vars and fixed mount paths inside the container?
+
+### Answer
+
+**Yes, in principle.** The plan:
+
+- Fixed, well-known mount paths inside the container (e.g. the worktree at a
+  fixed internal location), with the variable external directory bound at
+  `docker run` time.
+- Env vars carry the runtime values into the agent session, e.g.
+  `PDD_PROJECT_DIR`; generated agent instructions reference these instead of
+  host paths.
+- **Artifact-path rule (constraint that keeps codebase summaries and PDD
+  artifacts un-messed-up):** all PDD artifacts, reviews, rebuttals, and
+  codebase summaries MUST use **worktree-relative paths** (relative to the
+  worktree root), never absolute container paths. Absolute paths may appear
+  only in runtime configuration (agent `.toml` files, env vars), never in
+  committed artifacts. Relative paths resolve identically inside the
+  container (cwd = worktree root) and on the host.
+
+However, research surfaced a **git worktree plumbing constraint** that the
+fixed-path scheme must account for — see Question 8.
+
+## Question 8: How do git worktree mechanics work inside the container with fixed internal mount paths?
+
+A `git worktree` checkout has a `.git` **file** (not directory) pointing at
+the main repository's `gitdir` (`<repo>/.git/worktrees/<name>`), and that
+pointer is written as an absolute path by `git worktree add`. Commits made
+in a worktree write objects and refs into the **main repo's `.git`
+directory**. So the container cannot just mount the worktree alone at a
+fixed path like `/workspace` — git inside the container would fail to find
+the main repo's `.git`, and the pointer's host-absolute path is wrong inside
+the container. Options:
+
+- **(a) Keep `git worktree`, mirror the host sibling layout inside the
+  container.** Mount the main repo's `.git` read-write (and the repo working
+  tree read-only if agents should read it) at a fixed path that preserves
+  the same relative distance to the worktree mount as on the host, and have
+  the SOP's worktree-creation script write the `.git` pointer and the
+  back-pointer as **relative** paths so they resolve both on the host and
+  inside the container. Keeps worktree semantics; most complex plumbing.
+- **(b) Use a plain local clone instead of a worktree.** The SOP clones the
+  repo into `{worktree_root}` with `{project_git_branch}` checked out and
+  mounts it at a fixed `/workspace`. Trivial git plumbing, fully fixed
+  paths. Cost: a full object copy, and the branch does not exist in the
+  host repo until a human pushes it (the human opens the PR anyway).
+- **(c) Mount the worktree (and the main repo) at the same absolute paths
+  inside the container as on the host.** Zero git surgery — the absolute
+  `.git` pointer is valid in both worlds. Cost: internal paths are not fixed
+  (they follow the host layout); the generated per-run config and env vars
+  carry the actual paths. Note the per-run agent files are generated per run
+  anyway, so the main loss is template-ability, not correctness.
+
+### Answer
+
+**Chosen: (b), with the clone performed on the host by the top-level agent
+(under human supervision), not inside the container.** The SOP's
+clone step runs `git clone` (locally; or `gh repo clone` if the parameter
+points at a remote) on the host *before* the container launches. That is the
+part still supervised by a human, who confirms the command. This keeps all
+remote credentials, protocol handling, and trust decisions in the supervised
+top-level session; the container agents receive only a fully materialized
+local clone and never need clone/fetch/push permissions or credentials.
+
+Two clarifications recorded:
+
+1. **No agent inside the container gets clone permissions.** The clone is
+   SOP step 1, executed on the host by the top-level agent running the SOP,
+   where a human can approve the command. Inside the container, git stays
+   limited to local operations (`commit`, `status`, `diff`, `log`, ...);
+   `git push`, branch creation, and all remote operations are denylisted.
+2. **For the default case (`project_git_repo` is a local path), the clone
+   is local and needs no credentials at all** — `git clone <local-path>`.
+   Credentials only enter if the parameter names a remote (then `gh repo
+   clone`/`git clone` runs in the same supervised host step). If the repo
+   needs submodules, `--recurse-submodules` runs in that same step.
+
+## Question 9: Does the SOP run on any host agent (e.g. Zed), with only the autonomous part running in the vibe CLI inside the container?
+
+### Answer
+
+**Yes — confirmed.** The intended deployment shape:
+
+- The **top-level agent** (the human-facing one that loads the
+  `autonomous-pdd` skill and executes SOP steps 1–4) is **harness-independent**
+  — it can be Zed, opencode, vibe, or any agent with shell + file tools.
+  Running it from Zed is a fully supported (and expected) case.
+- The **autonomous part** (Manager coordinating Architect/Reviewer/Coder
+  subagents) runs on the `{harness}` CLI — vibe — inside the docker
+  container, launched by the SOP. The host agent only invokes the launcher
+  script; it never needs to "speak" vibe itself.
+
+Requirements this imposes on the design:
+
+1. **SOP steps must be host-agnostic**: all deterministic logic (clone,
+  project scaffold, agent-file generation, docker launch, image check,
+  fail-fast messages) lives in `scripts/` invoked via the shell, never in
+  harness-specific prompt syntax. The host agent just runs scripts and
+  relays their output.
+2. **Skill discovery must work for the host**: the setup script installs the
+  skill to the project's `.agents/skills/` (local mode) or `~/.agents/skills/`
+  (global, `-g`), both of which Zed discovers; the same paths work for vibe
+  and opencode.
+3. The host session stays **supervised** — its own approval prompts (for
+  `git clone`, `docker build`/`run`, etc.) are the human checkpoint; the
+  unattended part starts only inside the container.
+4. After launching, the SOP's remaining host-side duty is to present the
+  container name, the `docker logs -f` / `docker exec` commands, and where
+  the PR summary will appear when the run finishes.
+
