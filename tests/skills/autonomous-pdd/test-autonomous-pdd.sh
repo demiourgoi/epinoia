@@ -821,7 +821,8 @@ group "gen_container_config.py: agent permissions"
 for AGENT in pdd-manager pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
     GC_AGENT="$GC_RUN/vibe/agents/$AGENT.toml"
     for DENIED in "git push" "git fetch" "git pull" "git remote" "git clone" \
-        "git branch" "git checkout" "git reset" "git clean" "rm" "sed" "awk"; do
+        "git branch" "git checkout" "git reset" "git clean" "rm" "sed" "awk" \
+        "git -C" "git --git-dir" "git --work-tree" "cd" "pushd"; do
         assert_file_grep "^  \"$DENIED\",$" "$GC_AGENT" "$AGENT denylists $DENIED"
     done
     assert_file_grep '^  "git status",$' "$GC_AGENT" "$AGENT allows read-only git status"
@@ -832,6 +833,11 @@ assert_file_grep '^  "git add",$' "$GC_RUN/vibe/agents/pdd-manager.toml" \
     "the manager may git add"
 assert_file_grep '^  "git commit",$' "$GC_RUN/vibe/agents/pdd-manager.toml" \
     "the manager may git commit"
+assert_file_grep '^  "python3 /opt/skills/verdict.py",$' \
+    "$GC_RUN/vibe/agents/pdd-manager.toml" "the manager may run the verdict script"
+assert_file_grep 'python3 \{\{verdict_script\}\}' \
+    "$SKILL_DIR/harness/vibe/agents/pdd-manager.toml.tpl" \
+    "the manager template uses the verdict-script placeholder"
 for AGENT in pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
     assert_file_not_grep '^  "git add",$' "$GC_RUN/vibe/agents/$AGENT.toml" \
         "$AGENT cannot git add"
@@ -992,7 +998,9 @@ run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
     --checkout-root "$GC_PLAIN" \
     --project-git-branch main
 assert_rc 0 "the no-mount fixture exits 0"
-assert_grep 'PDD_RO_PATHS.*(none)' "marks PDD_RO_PATHS as empty"
+assert_grep 'PDD_RO_PATHS.*No read-only reference mounts' \
+    "leaves the PDD_RO_PATHS value empty"
+assert_not_grep 'PDD_RO_PATHS.*\(none\)' "prints no placeholder from the empty case"
 assert_not_grep '--add-dir /ro/' "prints no add-dir grants"
 assert_file_grep 'No `/ro/\*` read-only reference mounts' \
     "$GC_PLAIN_RUN/vibe/manager-prompt.md" "the agent context says there are no mounts"

@@ -46,7 +46,11 @@ Additional working agreements:
   {m}`; after each step a ponytail review of the change, at most three
   rounds per review target, files named `step-{m}-review-v{n}.md` (+ 
   `-rebuttal`) next to this plan; commit reviews as
-  `PDD code review step {m} round {n}`.
+  `PDD code review step {m} round {n}`. That grammar is the skill's runtime
+  contract: R9's messages are what the in-container Manager commits, and its
+  resume clause maps them 1:1 to phases. Host-side development commits that
+  cannot be rewritten (already pushed, or named by supervisor direction) are
+  not a violation of it.
 - Cross-cutting changes that do not belong to one step use
   `PDD implementation correction {detail}` (the language port would have
   been `PDD implementation correction script language`); step work returns
@@ -419,6 +423,17 @@ starts the session from.
     API IDs; `deepseek-v4.1-flash` uses the design's family name (Appendix D
     assumption). If the provider exposes a versioned ID, update
     `config.toml.tpl` (the single source).
+  - Network egress: the Architect may `curl` documentation and the Coder may
+    run package managers (`pip`, `npm`, `uv`, `cargo`, …) that download and
+    execute third-party code. This is accepted on purpose: the container is
+    the trust boundary, the run is disposable, and `MISTRAL_API_KEY` never
+    enters the container (R5's hidden `--env-file`). A future reader must not
+    "tighten" these allowlists without replacing the research fetches and
+    build/test steps they enable.
+  - Empty `read_only_mount_paths`: the printed `PDD_RO_PATHS` value is empty,
+    never a placeholder. Steps 5–6 must pass it empty (or unset) and add no
+    `--add-dir` flags; a literal placeholder must never be forwarded as a
+    path list.
   - `env.txt` is removed when the key is unset, so an absent or rotated key
     cannot leave a stale secret; the generator exits 0 with a warning and
     `launch_container.py` (Step 5) owns the fail-fast exit 3.
@@ -443,6 +458,14 @@ starts the session from.
   `PDD_RO_PATHS` for `--add-dir` and starts the session with the generated
   prompt; the E2E suite (Step 8) verifies the model IDs and the Vibe config
   schema against the pinned CLI.
+- Review round 1 (`step-4-review-v1.md`): Ship with five Nice-to-haves, all
+  adopted. The Working agreements now scope the commit grammar to the
+  runtime; the network-egress posture and the empty-`PDD_RO_PATHS` rule are
+  recorded here; every agent denylist gained the precedent's `git -C`,
+  `git --git-dir`, `git --work-tree`, `cd`, and `pushd` entries; and the
+  Manager template now uses the `{{verdict_script}}` placeholder instead of
+  hardcoding the image path. The suite is 457 checks. See
+  `step-4-review-v1-rebuttal.md`.
 
 ## Step 5: `launch_container.py`
 

@@ -234,13 +234,19 @@ def env_var_table(
     container_paths = ",".join(container for _, container in mounts)
     if mounts:
         grants = " ".join(f"--add-dir {container}" for _, container in mounts)
+        ro_value = f"`{container_paths}`"
         ro_meaning = (
             f"Read-only reference mounts; session grants: `{grants}` "
             "(one `--add-dir` per entry)"
         )
     else:
-        container_paths = "(none)"
-        ro_meaning = "No read-only reference mounts; no `--add-dir` flags"
+        # An empty value, not a placeholder: a consumer must never forward
+        # a literal "(none)" as a path list.
+        ro_value = ""
+        ro_meaning = (
+            "No read-only reference mounts: leave `PDD_RO_PATHS` empty (or "
+            "unset) and add no `--add-dir` flags"
+        )
 
     lines = [
         "| Env var | Value | Meaning |",
@@ -249,7 +255,7 @@ def env_var_table(
         f"| `PDD_CHECKOUT` | `{CONTAINER_CHECKOUT}` | "
         "Project checkout root (cwd of the session) |",
         f"| `PDD_BRANCH` | `{branch}` | Branch name |",
-        f"| `PDD_RO_PATHS` | `{container_paths}` | {ro_meaning} |",
+        f"| `PDD_RO_PATHS` | {ro_value} | {ro_meaning} |",
         f"| `PDD_MAX_DESIGN_REVIEW_ROUNDS` | "
         f"`{args.max_design_review_rounds}` | Design review budget |",
         f"| `PDD_MAX_IMPL_STEP_REVIEW_ROUNDS` | "

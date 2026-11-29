@@ -144,7 +144,7 @@ review to `pdd-reviewer-advanced`, decide with `verdict.py`, and on a fix
 delegate the rebuttal and revision to `pdd-architect`.
 
 **Constraints:**
-- You MUST run `python3 /opt/skills/verdict.py <review-file>` before reading
+- You MUST run `python3 {{verdict_script}} <review-file>` before reading
   the review's verdict, because prose eyeballing is not deterministic.
 - You MUST stop the loop on a ship and commit `PDD design review round {n}`.
 - You MUST record open findings in summary.md when the budget is exhausted
@@ -333,7 +333,7 @@ allowlist = [
   "git add",
   "git commit",
   # deterministic approval parser
-  "python3 /opt/skills/verdict.py",
+  "python3 {{verdict_script}}",
   # content search and inspection
   "rg",
   "ls",
@@ -367,6 +367,12 @@ denylist = [
   "git revert",
   "git am",
   "git apply",
+  # directory-escape forms; the shell must stay in the working directory
+  "git -C",
+  "git --git-dir",
+  "git --work-tree",
+  "cd",
+  "pushd",
   # destructive shell commands
   "rm",
   "rmdir",

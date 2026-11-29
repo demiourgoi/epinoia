@@ -295,6 +295,12 @@ denylist = [
   "git revert",
   "git am",
   "git apply",
+  # directory-escape forms; the shell must stay in the working directory
+  "git -C",
+  "git --git-dir",
+  "git --work-tree",
+  "cd",
+  "pushd",
   # destructive shell commands
   "rm",
   "rmdir",
