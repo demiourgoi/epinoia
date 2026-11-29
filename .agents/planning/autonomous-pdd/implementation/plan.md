@@ -376,6 +376,20 @@ starts the session from.
   `agents/pdd-architect.toml.tpl`, `agents/pdd-reviewer.toml.tpl`,
   `agents/pdd-coder.toml.tpl`, and `manager-prompt.md.tpl`. All templates use
   the `{{placeholder}}` scheme; the generator rejects unknown placeholders.
+- Every agent's `instructions` is authored in the `agent-sop-author` SOP
+  structure (title, Overview, Parameters with acquisition constraints,
+  numbered Steps with RFC 2119 constraints, Shell Rules, Examples,
+  Troubleshooting) while staying a Vibe-specific TOML file (the rough idea
+  forbids abstracting agent instructions into a skill). Every agent's basic
+  context points at `summary.md`, the PDD skill, and the full mount list. The
+  four mandatory interactive parameter-acquisition directives are adapted to
+  the unattended run: the parameters are always supplied by the environment
+  and the Manager's message, so a missing value is derived from
+  `summary.md`/git and recorded instead of asking. The Manager's instructions embed the R8
+  workflow mermaid diagram; the initial manager prompt carries the same
+  diagram and a test extracts both blocks and asserts they are identical.
+  This closes the rough idea's "instructions created with /agent-sop-author"
+  and "manager instructions contain a mermaid diagram" requirements.
 - `scripts/gen_container_config.py` renders the run directory
   `{checkout_root}.run/` (`vibe/config.toml`, `vibe/agents/*.toml`,
   `vibe/manager-prompt.md`) and the unmounted `env.txt` (mode 600, written
@@ -411,13 +425,16 @@ starts the session from.
   - The generator does not verify the project tree: SOP ordering (scaffold
     before launch) owns that, and the Manager's basic context fails loudly if
     `summary.md` is absent.
-- Tests: extended the suite to 364 checks, including golden-file snapshots
+- Tests: extended the suite to 429 checks, including golden-file snapshots
   under `tests/skills/autonomous-pdd/fixtures/golden-run/` (exact rendered
   output for a fixed parameter set), generated-TOML parse checks, denylist and
   git allowlist assertions for all five agents, the union rule, the reviewer
   allowlist's positive/negative glob matches, the env-var table and
   `--add-dir` pairs, basename collisions, and the `env.txt` mode/absence
-  cases.
+  cases. The SOP-structure checks assert the required agent-instruction
+  sections for all five agents, and the diagram checks assert that the
+  Manager's instructions and the initial prompt carry the same mermaid
+  workflow.
 - Compliance: `harness/vibe/**`, `scripts/gen_container_config.py`, and the
   golden fixtures are in the original-content REUSE annotation; `uvx reuse
   lint` passes.

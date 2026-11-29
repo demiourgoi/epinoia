@@ -865,6 +865,57 @@ assert_file_grep '^active_model = "reviewer-basic"$' \
 assert_file_grep '^active_model = "reviewer-advanced"$' \
     "$GC_RUN/vibe/agents/pdd-reviewer-advanced.toml" "the advanced reviewer uses its alias"
 
+group "gen_container_config.py: agent instructions follow the SOP structure"
+
+for AGENT in pdd-manager pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
+    GC_AGENT="$GC_RUN/vibe/agents/$AGENT.toml"
+    assert_file_grep '^# PDD ' "$GC_AGENT" "$AGENT has an SOP title"
+    assert_file_grep '^## Overview$' "$GC_AGENT" "$AGENT has an Overview section"
+    assert_file_grep '^## Parameters$' "$GC_AGENT" "$AGENT has a Parameters section"
+    assert_file_grep '^\*\*Constraints for parameter acquisition:\*\*$' "$GC_AGENT" \
+        "$AGENT has parameter acquisition constraints"
+    assert_file_grep '^## Steps$' "$GC_AGENT" "$AGENT has a Steps section"
+    assert_file_grep '^### [0-9]+\.' "$GC_AGENT" "$AGENT has numbered steps"
+    assert_file_grep '^\*\*Constraints:\*\*$' "$GC_AGENT" "$AGENT has step constraints"
+    assert_file_grep '^## Shell Rules$' "$GC_AGENT" "$AGENT carries the shell rules"
+    assert_file_grep '^## Examples$' "$GC_AGENT" "$AGENT has an Examples section"
+    assert_file_grep '^## Troubleshooting$' "$GC_AGENT" "$AGENT has a Troubleshooting section"
+done
+assert_file_grep 'You MUST NOT ask the user because the run is' \
+    "$GC_RUN/vibe/agents/pdd-manager.toml" \
+    "the parameter constraints carry the unattended override"
+
+assert_file_grep 'load the pdd, ponytail-review, and codebase-summary skills' \
+    "$GC_RUN/vibe/agents/pdd-manager.toml" "the manager is pointed at the PDD skill"
+assert_file_grep 'load the pdd and codebase-summary skills' \
+    "$GC_RUN/vibe/agents/pdd-architect.toml" "the architect is pointed at the PDD skill"
+assert_file_grep 'load the pdd and ponytail-review skills' \
+    "$GC_RUN/vibe/agents/pdd-reviewer-basic.toml" \
+    "the basic reviewer is pointed at the PDD skill"
+assert_file_grep 'load the pdd and ponytail-review skills' \
+    "$GC_RUN/vibe/agents/pdd-reviewer-advanced.toml" \
+    "the advanced reviewer is pointed at the PDD skill"
+assert_file_grep 'load the pdd skill' \
+    "$GC_RUN/vibe/agents/pdd-coder.toml" "the coder is pointed at the PDD skill"
+
+group "gen_container_config.py: manager workflow diagram"
+
+GC_MANAGER="$GC_RUN/vibe/agents/pdd-manager.toml"
+assert_file_grep '```mermaid' "$GC_MANAGER" \
+    "the manager instructions contain a mermaid diagram"
+assert_file_grep '^    S\(\[Start\]\)' "$GC_MANAGER" \
+    "the manager diagram starts at the beginning of the workflow"
+for NODE in 'Architect:' 'Reviewer advanced:' 'Reviewer basic:' \
+    'Coder: implement step m' 'PR summary' 'human pushes the branch'; do
+    assert_file_grep "$NODE" "$GC_MANAGER" \
+        "the manager diagram names $NODE"
+done
+sed -n '/^```mermaid$/,/^```$/p' "$GC_MANAGER" > "$GC_DIR/manager-instructions.mmd"
+sed -n '/^```mermaid$/,/^```$/p' "$GC_RUN/vibe/manager-prompt.md" \
+    > "$GC_DIR/manager-prompt.mmd"
+assert_files_eq "$GC_DIR/manager-prompt.mmd" "$GC_DIR/manager-instructions.mmd" \
+    "the manager instructions and prompt share the same workflow diagram"
+
 group "gen_container_config.py: reviewer write allowlist"
 
 GC_REVIEWER="$GC_RUN/vibe/agents/pdd-reviewer-advanced.toml"
