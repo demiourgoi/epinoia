@@ -54,8 +54,8 @@ Consolidated from the rough idea and the nine clarification rounds.
     (image, agents, review loops, the two scripts). It states that the
     `max_*_review_rounds` parameters govern every loop (the prompt
     template's "at most 3 review rounds" is an example, not a default), and
-    documents manual resume (re-run `launch-container.sh` with the same
-    parameters).
+    documents manual resume (re-run `launch-container.sh` only — SOP
+    steps 3–4 — with the same parameters).
   - `scripts/` — `setup.sh`, `build-image.sh`, and SOP helper scripts (R4).
   - `assets/Dockerfile` — the image recipe (R5).
   - `harness/vibe/` — harness-specific templates (agent files, config,
@@ -101,10 +101,14 @@ in the unattended prompt template are examples, not defaults.
    handled by the supervised host session. Submodules via
    `--recurse-submodules` in the same step.
    - **Existing `{checkout_root}`**: if the directory already exists, it
-     MUST be a git repository with a clean working tree on
-     `{project_git_branch}` — otherwise the step fails fast (exit 2) with
-     a hint. This makes a same-parameter rerun a resume, and parameter
-     drift loud instead of silently committing to the wrong branch.
+     MUST be a git repository on `{project_git_branch}` with a clean
+     working tree — otherwise the step fails fast (exit 2) with a hint.
+     This keeps parameter drift loud instead of silently committing to
+     the wrong branch. The hint distinguishes the dirty case: when
+     `{checkout_root}.run/` exists this is likely an **interrupted
+     run** — resume by re-running `launch-container.sh` only (R8
+     "Resume"), which does not re-run this step; otherwise commit or
+     stash first.
    - **Fail fast** if tracked files in the source working copy have
      uncommitted modifications: abort and ask the operator to commit or
      stash first.
@@ -129,6 +133,10 @@ in the unattended prompt template are examples, not defaults.
      inside the container, i.e. `.agents/planning/{branch}` relative to
      the checkout root (the PDD `project_dir` default with
      `project_name = {branch}`).
+   - Note: a branch containing `/` (e.g. `feature/login`) yields a nested
+     `{project_dir}` (`.agents/planning/feature/login`); parent
+     directories are created recursively — harmless, and unrelated to
+     container-name sanitization (R5).
    - Commit everything with message
      `PDD project setup for {project_git_branch}`. This initial commit is
      made on the host by the top-level agent (supervised).
@@ -190,15 +198,23 @@ in the unattended prompt template are examples, not defaults.
     skills). It starts the Manager session in programmatic mode with
     cwd `/workspace`:
     `vibe --agent pdd-manager --trust --output streaming --add-dir {each
-    PDD_RO_PATHS entry} --output-dir /home/agent/.vibe/export.json
-    --prompt "$(cat /home/agent/.vibe/manager-prompt.md)"`, plus run
-    bounding flags (`--max-turns`). `docker logs -f <name>` therefore
-    streams progress from the first message; no manual start step exists.
+    PDD_RO_PATHS entry} --output-dir /home/agent/.vibe
+    --prompt-file /home/agent/.vibe/manager-prompt.md`, plus run
+    bounding flags (`--max-turns`). `--output-dir` takes the
+    **directory** into which Vibe writes `export.json` (run export:
+    token usage, cost, stop reason, subagent statuses), so the export
+    lands at `/home/agent/.vibe/export.json`; `--prompt-file` avoids
+    command-substitution quoting issues with the long generated prompt.
+    `docker logs -f <name>` therefore streams progress from the first
+    message; no manual start step exists.
   - Env: `MISTRAL_API_KEY` forwarded from the host via
-    `--env-file {run_dir}/env.txt` (**fail fast** when unset on the host;
-    the file is mode 600 so the key stays out of `docker inspect`
-    metadata), plus the R6 env vars and, when required by R3 step 1,
-    `GIT_AUTHOR_*` / `GIT_COMMITTER_*`.
+    `--env-file {run_dir}/env.txt` (**fail fast** when unset on the
+    host). The file is mode 600 and lives **outside the mounted
+    subtree** (R6 run-directory layout): Docker reads it on the host at
+    container start, so the key never exists inside the container — no
+    agent can read or copy it into a commit — and it stays out of
+    `docker inspect` metadata. Plus the R6 env vars and, when required
+    by R3 step 1, `GIT_AUTHOR_*` / `GIT_COMMITTER_*`.
 - Mounts (fixed internal paths; the variable external side binds at run
   time):
   - `{checkout_root}` → `/workspace` (**read-write**). This is a plain
@@ -213,10 +229,12 @@ in the unattended prompt template are examples, not defaults.
     `/home/agent/.m2` — Maven writes its dependency cache there; a
     read-only mount would break builds.
   - Generated per-run vibe home → `/home/agent/.vibe` (**read-write**: the
-    session needs to write session logs and trusted-folder state). The
-    run directory holding it is a **sibling of the checkout**
-    (`{checkout_root}.run/`), so none of the generated configuration can
-    leak into the agents' commits.
+    session needs to write session logs, trusted-folder state, and the
+    run export). Only the run directory's `vibe/` subdirectory is
+    mounted (R6 layout); `env.txt` sits beside it **unmounted**, so the
+    API key never exists inside the container. The run directory is a
+    **sibling of the checkout** (`{checkout_root}.run/`), so none of the
+    generated configuration can leak into the agents' commits.
 - `~/.gitconfig` mounted read-only when present; identity resolution and
   the `GIT_AUTHOR_*`/`GIT_COMMITTER_*` fallback are specified in R3 step 1
   (the env vars are passed whenever the clone lacks a resolvable identity,
@@ -225,10 +243,21 @@ in the unattended prompt template are examples, not defaults.
 ### R6 — Generated per-run container configuration
 
 - Everything generated per run is written to a run directory
-  `{checkout_root}.run/` (sibling of the checkout, never inside it):
-  the vibe home (`config.toml`, agent files, the rendered manager prompt,
-  `env.txt` mode 600, session logs, the run export). It is mounted at
-  `/home/agent/.vibe`.
+  `{checkout_root}.run/` (sibling of the checkout, never inside it).
+  Only its `vibe/` subdirectory is mounted (at `/home/agent/.vibe`);
+  `env.txt` is an unmounted, host-only sibling:
+
+  ```
+  {checkout_root}.run/
+  ├── vibe/                # mounted rw at /home/agent/.vibe
+  │   ├── config.toml
+  │   ├── agents/          # generated agent files
+  │   ├── manager-prompt.md
+  │   └── export.json      # written by the session (--output-dir)
+  └── env.txt              # mode 600; never mounted — Docker reads it on
+                           # the host, so the API key never exists
+                           # inside the container
+  ```
 - The generated `config.toml`:
   - `[[models]]` presets on the `mistral` provider with aliases
     `architect`, `reviewer-advanced`, `reviewer-basic`, `coder`, `manager`
@@ -294,7 +323,7 @@ requirement).
 
 | Agent | `agent_type` | Model (alias) | Thinking | Tasks |
 | --- | --- | --- | --- | --- |
-| Manager | `agent` | DeepSeek v4.1 Flash (`manager`) | max | Orchestrate the whole workflow (below); the only agent with `git commit`; commits every phase/round/step; on session start, reconstruct the current phase from `git log` (commit messages map 1:1 to phases) plus `summary.md` and continue from there (resume clause, R8) |
+| Manager | `agent` | DeepSeek v4.1 Flash (`manager`) | max | Orchestrate the whole workflow (below); the only agent with `git commit`; commits every phase/round/step; on session start, reconstruct the current phase from `git log` (commit messages map 1:1 to phases) plus `summary.md`, finish and commit any interrupted round/step, and continue from there (resume clause, R8) |
 | Architect | `subagent` | Mistral Large 4 (`architect`) | high | Codebase summary (create/refresh via `codebase-summary` skill; monorepos: read the right ones); interleave requirements clarification and research autonomously; produce the design; address design reviews with rebuttals; write implementation plan + summary phases after design approval |
 | Reviewer | `subagent` | GLM 5.3 (`reviewer-advanced`) — Mistral Large 4 (`reviewer-basic`) for basic code-review rounds | max | Review design (design + rough-idea compliance + clarification consistency), implementation steps (plan compliance), and final review, via the `ponytail-review` skill; take rebuttals into account |
 | Coder | `subagent` | DeepSeek v4.1 Flash (`coder`) | max | Implement plan steps; address code reviews with fixes + rebuttals; address final reviews |
@@ -347,30 +376,39 @@ flowchart TD
 Loop semantics:
 
 - A **round** = one review plus the corresponding rebuttal/fixes.
-- **Early stop**: each loop ends as soon as `verdict.sh` reports approval
-  for the review file; otherwise it runs at most the configured rounds.
+- **Early stop**: each loop ends as soon as the round's review is
+  approved — `verdict.sh` first, the Manager judgment fallback (below)
+  when it exits 1 — otherwise it runs at most the configured rounds.
 - **Per-step code reviews are sequential**: the basic reviewer completes
   all of its rounds (approval or budget exhausted) before the advanced
   reviewer starts; the step's loop ends when **both** have approved or
   exhausted their budgets. Budget split: `floor(n/2)` basic rounds,
   `n - floor(n/2)` advanced rounds (n = `max_impl_step_review_rounds`).
-- **Approval detection is deterministic**: a baked helper script
-  (`bin/verdict.sh`, part of the skill's `scripts/` copied into the image)
-  parses the review file; the Manager MUST use it rather than eyeballing
-  prose. Approval is either a `Verdict: Ship` line **or** the skill's
-  no-findings ending `Looks good. Ship.` (markdown bold tolerated,
-  case-insensitive) — `ponytail-review` omits the `Verdict:` line entirely
-  when it finds nothing, so both forms are approvals. A `Verdict: fix …`
-  line is a fix; as a fallback, any numbered finding under a `Must fix`
-  heading counts as a fix even without a parseable verdict line. A review
-  with no parseable signal exits 1 (Manager retries once, then records
-  and proceeds per the error table).
+- **Approval detection is deterministic first**: a baked helper script
+  (`bin/verdict.sh`, part of the skill's `scripts/` copied into the
+  image) parses the review file; the Manager MUST use it as the first
+  check rather than eyeballing prose. Approval is either a
+  `Verdict: Ship` line **or** the skill's no-findings ending
+  `Looks good. Ship.` (markdown bold tolerated, case-insensitive) —
+  `ponytail-review` omits the `Verdict:` line entirely when it finds
+  nothing, so both forms are approvals. A `Verdict: fix …` line is a
+  fix; as a fallback, any numbered finding under a `Must fix` heading
+  counts as a fix even without a parseable verdict line. A review with
+  no parseable signal exits 1 and triggers the **judgment fallback**:
+  the Manager reads the review file itself and decides approval
+  against the same grammar, **biased to safety** — only an unambiguous
+  approval counts as ship; must-fix findings or genuine ambiguity
+  count as a fix (the round is consumed, or its findings recorded per
+  the budget rules). The judgment call, its basis, and the parser
+  failure are recorded in `summary.md`.
 - **Resume**: all durable state is in `/workspace` (artifacts plus git
-  history). If a Manager session stops early (exit 2/3), re-running
-  `launch-container.sh` with the same parameters starts a fresh container
-  over the same checkout; the Manager's resume clause makes it reconstruct
-  its phase from `git log` + `summary.md` and continue without redoing
-  completed phases.
+  history). If a Manager session stops early (exit 2/3), resume re-runs
+  **only SOP steps 3–4** — `launch-container.sh` — with the same
+  parameters; steps 1–2 are not re-run, so a checkout left dirty by a
+  mid-phase crash does not block it. The fresh container runs over the
+  same checkout; the Manager's resume clause makes it reconstruct its
+  phase from `git log` + `summary.md`, finish and commit the interrupted
+  round/step, and continue without redoing completed phases.
 - When a budget is exhausted without approval, the Manager proceeds to the
   next phase and records the open findings in `summary.md` (never blocks
   forever; never silently drops findings).
@@ -498,9 +536,9 @@ stdout/stderr discipline from `run-review.sh`).
 | --- | --- | --- |
 | `create-project.sh` | params R2 | creates `{checkout_root}` clone (`git clone --no-local`) + branch; verifies an existing `{checkout_root}` (git repo, clean, on `{project_git_branch}`) or exits 2; copies untracked files; resolves git identity (exit 3 when neither config nor parameters yield one); exits 2 with a stash/commit hint on dirty tracked source files |
 | `scaffold-pdd.sh` | `{checkout_root}`, `branch`, `rough_idea_path` | creates `{project_dir}` tree, copies rough idea, writes `summary.md` with `## Project parameters`; prints the initial commit message (commit performed by host agent) |
-| `gen-container-config.sh` | params R2 | writes the run directory `{checkout_root}.run/` (config, agent files, manager prompt, `env.txt` mode 600); prints the env-var table for `docker run` |
+| `gen-container-config.sh` | params R2 | writes the run directory `{checkout_root}.run/` — its `vibe/` subtree (config, agent files, manager prompt) plus unmounted `env.txt` (mode 600); prints the env-var table for `docker run` |
 | `launch-container.sh` | params R2 | verifies image (exit 3 with setup instructions if missing), sanitizes the container name from the branch, builds the `docker run` invocation (bind mounts rw/ro, `--env-file`, env vars), starts it detached, prints follow-along and branch-publish commands |
-| `run-manager.sh` (baked into the image) | env contract | execs the Manager session: programmatic mode, `--output streaming`, `--add-dir` per `PDD_RO_PATHS`, `--output-dir` export; stdout is what `docker logs` shows |
+| `run-manager.sh` (baked into the image) | env contract | execs the Manager session: programmatic mode, `--output streaming`, `--prompt-file` from the vibe home, `--add-dir` per `PDD_RO_PATHS`, `--output-dir /home/agent/.vibe` (Vibe writes `export.json` there); stdout is what `docker logs` shows |
 | `verdict.sh` | path to a review file | exit 0 + `ship` on approval (`Verdict: Ship.` **or** `Looks good. Ship.`); exit 0 + `fix` on a `Verdict: fix …` line or any numbered `Must fix` finding; exit 1 on a file with no parseable signal |
 | `setup.sh` / `build-image.sh` | `-g`, `-harness`, TARGET | install files; build + tag the image (`autonomous-pdd:v{version}`, plus `:latest`) |
 
@@ -528,8 +566,10 @@ summary-review-v{n}.md[-rebuttal]
   `Looks good. Ship.` (case-insensitive, markdown bold tolerated).
 - Fix: a `Verdict: fix …` line; fallback: any numbered finding under a
   `Must fix` heading.
-- Anything else: no parseable signal (exit 1; the Manager retries once,
-  then records the failure and proceeds or stops per the error table).
+- Anything else: no parseable signal (exit 1) → **judgment fallback**:
+  the Manager reads the review and decides per this grammar, biased to
+  not-ship on ambiguity; the call and its basis are recorded in
+  `summary.md`.
 
 ### Commit message grammar
 
@@ -549,8 +589,8 @@ summary-review-v{n}.md[-rebuttal]
 | Container name taken | Suffix `-1`, `-2`, … (after sanitization) |
 | Mount path in `read_only_mount_paths` missing | Fail fast with the offending path (explicit beats silent for data the agents need); `tools_mount_paths` and defaults skip missing paths silently |
 | Review budget exhausted without approval | Proceed; record open findings in `summary.md` |
-| Review file with no parseable verdict signal | `verdict.sh` exit 1; Manager retries the round once, then records the failure in `summary.md` and proceeds if the phase allows, otherwise stops cleanly |
-| Manager session exit 2/3 (API/runtime failure, limit reached) | Container persists; **resume = re-run `launch-container.sh` with the same parameters** — the Manager reconstructs its phase from `git log` + `summary.md` and continues; the README documents this |
+| Review file with no parseable verdict signal | `verdict.sh` exit 1 → judgment fallback: the Manager reads the review and decides per the verdict grammar, biased to not-ship on ambiguity; the call and its basis are recorded in `summary.md` |
+| Manager session exit 2/3 (API/runtime failure, limit reached) | Container persists; **resume = re-run `launch-container.sh` only (SOP steps 3–4) with the same parameters** — a mid-phase-dirty checkout does not block it; the Manager reconstructs its phase from `git log` + `summary.md`, commits the interrupted work, and continues; the README documents this |
 | Subagent returns nothing usable | Manager retries once, then records the failure in `summary.md` and proceeds if the phase allows, otherwise stops cleanly |
 
 ## Testing Strategy
@@ -569,7 +609,8 @@ summary-review-v{n}.md[-rebuttal]
     (`config.toml` + agent files): denylists present for every agent; only
     Manager has `git commit`; union rule in the Manager file; `--add-dir`
     entries for every `PDD_RO_PATHS`; reviewer write-allowlist excludes
-    rebuttal files; `env.txt` mode 600.
+    rebuttal files; `env.txt` mode 600 as an unmounted sibling of `vibe/`
+    (never inside the mounted subtree).
   - `launch-container.sh`: image-missing fail fast (exit 3 + hint);
     name sanitization (`feature/login` → `feature-login`) and suffixing;
     `docker run` argument construction (mounts rw/ro flags, `--env-file`,
@@ -582,7 +623,11 @@ summary-review-v{n}.md[-rebuttal]
 - **E2E suite** `tests/test-e2e-autonomous-pdd.sh` (runs only with
   `--e2e`, spends tokens, needs docker + auth): builds the image, runs a
   minimal Manager session against a tiny fixture repo with
-  `max_*_review_rounds = 1`, and asserts the artifact tree + verdict flow.
+  `max_*_review_rounds = 1`, and asserts the artifact tree + verdict
+  flow. It also smoke-checks the entrypoint's flags against the pinned
+  CLI version: `--prompt-file`, the export landing at
+  `/home/agent/.vibe/export.json`, and `--add-dir` composition with
+  the generated config (the open caveat both rounds flagged).
 - **Compliance**: REUSE annotations for all new files; `uvx reuse lint`
   passes; the skill is added to the root `Makefile` `SKILLS` list (install
   fails loudly otherwise).
@@ -600,7 +645,7 @@ summary-review-v{n}.md[-rebuttal]
 | Explicit allow/deny lists | `--yolo`/auto-approve | repo convention; keeps `git push`/branch-creation denylisted; least privilege |
 | Union rule: Manager session carries the union of subagent permissions | per-subagent grants alone | Vibe subagent rules only narrow the parent's, never widen — without the union the Coder's first write is denied |
 | `--add-dir` for read-only mounts | `outside_workdir = "deny"` alone | `deny` blocks reads too; `--add-dir` grants reads while `:ro` mounts and the deny rule keep writes blocked |
-| `--env-file` (mode 600, run dir) for `MISTRAL_API_KEY` | `-e` | keeps the key out of `docker inspect` metadata; the file lives outside the checkout so it cannot leak into commits |
+| `--env-file` (mode 600, unmounted in the run dir) for `MISTRAL_API_KEY` | `-e` | keeps the key out of `docker inspect` metadata; Docker reads the file on the host, so the key never exists inside the container — no agent can read or copy it into a commit |
 | Baked skills + pinned harness in image | runtime mounts of host skills | reproducibility and host independence; image rebuild is a deliberate, supervised step |
 | `env`-driven fixed paths | per-run host-path mirroring | generated config stays nearly templatable; artifacts protected by the checkout-relative-path rule |
 | One skill, `harness/<name>/` subtree (R1) | separate per-harness skills | agent instructions are harness-dependent by requirement; a directory boundary is the smallest extension point |
@@ -669,7 +714,8 @@ summary-review-v{n}.md[-rebuttal]
   support claimed).
 - The generated run directory (`{checkout_root}.run/`, including
   `env.txt` with the API key) is a host sibling of the checkout, outside
-  the repo, and never committed.
+  the repo, and never committed; only its `vibe/` subtree is mounted
+  into the container, so the key file is host-only.
 - Publishing the branch is a host-side push from `{checkout_root}`; while
   a run is active the operator should treat `{checkout_root}` as read-only
   from the host (races with the Manager's commits).
