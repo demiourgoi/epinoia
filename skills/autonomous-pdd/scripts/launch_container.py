@@ -20,6 +20,7 @@ MISTRAL_API_KEY, or a failed docker invocation.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shlex
@@ -247,13 +248,51 @@ def identity_env(
         )
 
     values: list[tuple[str, str]] = []
-    if identity.name_source != "clone":
-        values.append(("GIT_AUTHOR_NAME", identity.name))
-        values.append(("GIT_COMMITTER_NAME", identity.name))
-    if identity.email_source != "clone":
-        values.append(("GIT_AUTHOR_EMAIL", identity.email))
-        values.append(("GIT_COMMITTER_EMAIL", identity.email))
+    # Pass both resolved fields unconditionally: the clone may have resolved
+    # them from a scope the container cannot see (~/.config/git/config, the
+    # system config, or a redirected GIT_CONFIG_GLOBAL). When the mounted
+    # ~/.gitconfig also provides them, the env vars are redundant but
+    # harmless. R3 requires this fallback regardless of a ~/.gitconfig.
+    values.append(("GIT_AUTHOR_NAME", identity.name))
+    values.append(("GIT_COMMITTER_NAME", identity.name))
+    values.append(("GIT_AUTHOR_EMAIL", identity.email))
+    values.append(("GIT_COMMITTER_EMAIL", identity.email))
     return values
+
+
+def check_generated_parameters(run_dir: Path, args: argparse.Namespace) -> None:
+    """Refuse to launch with parameters the run directory was not generated for."""
+    params_path = run_dir / "params.json"
+    if not params_path.is_file():
+        die(
+            2,
+            f"the generated run directory is incomplete ({params_path}); run "
+            "gen_container_config.py with the same parameters first",
+        )
+    try:
+        generated = json.loads(params_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        die(
+            2,
+            f"cannot read {params_path}: {exc}; re-run gen_container_config.py "
+            "with the same parameters",
+        )
+
+    given = {
+        "project_git_branch": args.project_git_branch,
+        "max_design_review_rounds": args.max_design_review_rounds,
+        "max_impl_step_review_rounds": args.max_impl_step_review_rounds,
+        "max_final_review_rounds": args.max_final_review_rounds,
+        "read_only_mount_paths": split_csv(args.read_only_mount_paths),
+    }
+    for field, value in given.items():
+        if generated.get(field) != value:
+            die(
+                2,
+                "the run directory was generated with different parameters "
+                f"({field}: {generated.get(field)!r} != {value!r}); re-run "
+                "gen_container_config.py with the current parameters",
+            )
 
 
 def source_repo_root(project_git_repo: str) -> Path | None:
@@ -345,6 +384,8 @@ def main(argv: list[str]) -> int:
 
     if shutil.which("docker") is None:
         die(3, "docker is required")
+    if shutil.which("git") is None:
+        die(3, "git is required")
 
     if not image_exists():
         setup_py = Path(__file__).resolve().parent / "setup.py"
@@ -382,6 +423,8 @@ def main(argv: list[str]) -> int:
             f"missing {env_file}; run gen_container_config.py with the same "
             "parameters to regenerate it",
         )
+
+    check_generated_parameters(run_dir, args)
 
     mounts = build_mounts(checkout_root, run_dir, args)
     read_only_pairs = [

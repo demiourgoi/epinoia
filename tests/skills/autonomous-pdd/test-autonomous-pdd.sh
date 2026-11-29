@@ -767,6 +767,15 @@ assert_missing "$GC_RUN/vibe/env.txt" "never puts env.txt inside the mounted sub
 assert_mode 600 "$GC_RUN/env.txt" "env.txt is mode 600"
 assert_file_grep '^MISTRAL_API_KEY=fixture-key-123$' "$GC_RUN/env.txt" \
     "env.txt carries the key"
+assert_exists "$GC_RUN/params.json" "writes the parameter record"
+assert_missing "$GC_RUN/vibe/params.json" \
+    "keeps the parameter record outside the mounted subtree"
+assert_file_grep '"project_git_branch": "feature/gen"' "$GC_RUN/params.json" \
+    "records the branch"
+assert_file_grep '"max_design_review_rounds": 4' "$GC_RUN/params.json" \
+    "records the design budget"
+assert_file_grep '"/deps/alpha"' "$GC_RUN/params.json" \
+    "records the read-only mount paths"
 
 group "gen_container_config.py: golden files"
 
@@ -1206,8 +1215,14 @@ assert_file_grep "-v $LAUNCH_RUN/vibe:/home/agent/.vibe:rw" "$LAUNCH_LOG" \
     "mounts the run directory's vibe subtree"
 assert_file_grep 'run -d -i -t' "$LAUNCH_LOG" "starts the container detached"
 assert_file_grep '^run .*autonomous-pdd:latest$' "$LAUNCH_LOG" "uses the built image"
-assert_file_not_grep 'GIT_AUTHOR_NAME' "$LAUNCH_LOG" \
-    "passes no identity vars when the clone has an identity"
+assert_file_grep '-e GIT_AUTHOR_NAME=Fixture User' "$LAUNCH_LOG" \
+    "passes the clone-resolved author name"
+assert_file_grep '-e GIT_COMMITTER_NAME=Fixture User' "$LAUNCH_LOG" \
+    "passes the clone-resolved committer name"
+assert_file_grep '-e GIT_AUTHOR_EMAIL=fixture@example.com' "$LAUNCH_LOG" \
+    "passes the clone-resolved author email"
+assert_file_grep '-e GIT_COMMITTER_EMAIL=fixture@example.com' "$LAUNCH_LOG" \
+    "passes the clone-resolved committer email"
 
 group "launch_container.py: container name sanitization and suffixing"
 
@@ -1261,15 +1276,6 @@ assert_err_grep 'MISTRAL_API_KEY is not set' "explains the missing key"
 assert_out_is "" "prints no report without the key"
 assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start the container without the key"
 
-: > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
-    "${LAUNCH_ARGS[@]}" \
-    --read-only-mount-paths "$LAUNCH_DIR/no-such-mount"
-assert_rc 2 "a missing read-only mount exits 2"
-assert_err_grep "read_only_mount_paths entry does not exist: $LAUNCH_DIR/no-such-mount" \
-    "names the missing read-only mount"
-assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a missing read-only mount"
-
 LAUNCH_BARE="$LAUNCH_DIR/bare-checkout"
 git clone --no-local "$LAUNCH_SRC" "$LAUNCH_BARE" >/dev/null 2>&1
 git -C "$LAUNCH_BARE" checkout -q feature/login
@@ -1280,6 +1286,57 @@ run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
 assert_rc 2 "a missing generated run directory exits 2"
 assert_err_grep 'gen_container_config\.py' "points at the generator"
 assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start without the generated config"
+
+# Generate a matching run directory for a read-only path that does not exist,
+# then launch with the same parameters: the mount check must fire, not the
+# parameter-drift check.
+run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
+    --checkout-root "$LAUNCH_BARE" --project-git-branch feature/login \
+    --read-only-mount-paths "$LAUNCH_DIR/no-such-mount"
+assert_rc 0 "the missing-mount fixture's run directory generates"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    --checkout-root "$LAUNCH_BARE" --project-git-branch feature/login \
+    --project-git-repo "$LAUNCH_SRC" \
+    --read-only-mount-paths "$LAUNCH_DIR/no-such-mount"
+assert_rc 2 "a missing read-only mount exits 2"
+assert_err_grep "read_only_mount_paths entry does not exist: $LAUNCH_DIR/no-such-mount" \
+    "names the missing read-only mount"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a missing read-only mount"
+
+rm "$LAUNCH_BARE.run/params.json"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    --checkout-root "$LAUNCH_BARE" --project-git-branch feature/login \
+    --project-git-repo "$LAUNCH_SRC" \
+    --read-only-mount-paths "$LAUNCH_DIR/no-such-mount"
+assert_rc 2 "a run directory without params.json exits 2"
+assert_err_grep 'params\.json' "names the missing parameter record"
+assert_err_grep 'gen_container_config\.py' "points at the generator"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start without the parameter record"
+
+group "launch_container.py: generated-parameter drift"
+
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    "${LAUNCH_ARGS[@]}" --max-design-review-rounds 5
+assert_rc 2 "a drifted design budget exits 2"
+assert_err_grep 'max_design_review_rounds' "names the drifted design budget"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a drifted budget"
+
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    "${LAUNCH_ARGS[@]}" --project-git-branch other
+assert_rc 2 "a drifted branch exits 2"
+assert_err_grep 'project_git_branch' "names the drifted branch"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a drifted branch"
+
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    "${LAUNCH_ARGS[@]}" --read-only-mount-paths "$LAUNCH_DIR/other-dep"
+assert_rc 2 "drifted read-only paths exit 2"
+assert_err_grep 'read_only_mount_paths' "names the drifted read-only paths"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with drifted read-only paths"
 
 : > "$LAUNCH_LOG"
 run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" DOCKER_STUB_RUN_FAIL=1 \
@@ -1295,6 +1352,14 @@ ln -sf "$(command -v python3)" "$LAUNCH_NO_DOCKER/python3"
 run_split env PATH="$LAUNCH_NO_DOCKER" "$LAUNCH" "${LAUNCH_ARGS[@]}"
 assert_rc 3 "a missing docker exits 3"
 assert_err_grep 'docker is required' "explains the missing docker"
+
+LAUNCH_NO_GIT="$LAUNCH_DIR/no-git-bin"
+mkdir -p "$LAUNCH_NO_GIT"
+ln -sf "$(command -v python3)" "$LAUNCH_NO_GIT/python3"
+ln -sf "$LAUNCH_BIN/docker" "$LAUNCH_NO_GIT/docker"
+run_split env PATH="$LAUNCH_NO_GIT" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "a missing git exits 3"
+assert_err_grep 'git is required' "explains the missing git"
 
 group "launch_container.py: conditional git identity"
 
@@ -1331,10 +1396,30 @@ LAUNCH_NAMEONLY_ENV=(env -u MISTRAL_API_KEY PATH="$LAUNCH_BIN:$PATH" HOME="$LAUN
 run_split "${LAUNCH_NAMEONLY_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}" --git-user-email param@example.com
 assert_rc 0 "a per-field identity mix launches the container"
+assert_file_grep '-e GIT_AUTHOR_NAME=Global Name' "$LAUNCH_LOG" \
+    "passes the clone-derived name"
+assert_file_grep '-e GIT_COMMITTER_NAME=Global Name' "$LAUNCH_LOG" \
+    "passes the clone-derived committer name"
 assert_file_grep '-e GIT_AUTHOR_EMAIL=param@example.com' "$LAUNCH_LOG" \
     "passes the parameter email"
-assert_file_not_grep 'GIT_AUTHOR_NAME' "$LAUNCH_LOG" \
-    "does not override the clone-derived name"
+assert_file_grep '-e GIT_COMMITTER_EMAIL=param@example.com' "$LAUNCH_LOG" \
+    "passes the parameter committer email"
+
+LAUNCH_XDG="$LAUNCH_DIR/xdg-home"
+mkdir -p "$LAUNCH_XDG/.config/git"
+git config --file "$LAUNCH_XDG/.config/git/config" user.name "XDG User"
+git config --file "$LAUNCH_XDG/.config/git/config" user.email xdg@example.com
+LAUNCH_XDG_ENV=(env -u MISTRAL_API_KEY -u GIT_CONFIG_GLOBAL PATH="$LAUNCH_BIN:$PATH" \
+    HOME="$LAUNCH_XDG" XDG_CONFIG_HOME="$LAUNCH_XDG/.config" \
+    GIT_CONFIG_NOSYSTEM=1 DOCKER_STUB_LOG="$LAUNCH_LOG")
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_XDG_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    "${LAUNCH_ARGS[@]}"
+assert_rc 0 "an XDG-scoped identity launches the container"
+assert_file_grep '-e GIT_AUTHOR_NAME=XDG User' "$LAUNCH_LOG" \
+    "passes an identity the container cannot otherwise see"
+assert_file_grep '-e GIT_AUTHOR_EMAIL=xdg@example.com' "$LAUNCH_LOG" \
+    "passes the XDG-resolved email"
 
 group "launch_container.py: publish command cases"
 

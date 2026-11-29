@@ -398,7 +398,8 @@ starts the session from.
   `{checkout_root}.run/` (`vibe/config.toml`, `vibe/agents/*.toml`,
   `vibe/manager-prompt.md`) and the unmounted `env.txt` (mode 600, written
   only when `MISTRAL_API_KEY` is set), then prints the R6 env-var table on
-  stdout. It accepts the three R2 budgets and `read_only_mount_paths`, maps
+  stdout. Step 5 added the host-only `params.json` beside `env.txt`; the
+  launcher uses it to reject a drifted invocation. It accepts the three R2 budgets and `read_only_mount_paths`, maps
   each read-only path to `/ro/{basename}` with `_2`, `_3` collision suffixes,
   and prints the matching `--add-dir` grants in the table. Exit codes: 0
   success, 2 bad parameters, 3 incomplete installation or filesystem failure.
@@ -519,12 +520,15 @@ the Step 6 image for real.
   `--harness` (vibe only), the three budgets, `--read-only-mount-paths`,
   `--tools-mount-paths`, `--git-user-name`/`--git-user-email`. stdout is only
   the operator report; docker output, hints and errors go to stderr. Exit
-  codes: 0 success; 2 bad parameters, a missing generated run directory or
-  `env.txt`, or a missing read-only mount; 3 missing docker/image/identity,
-  an unset `MISTRAL_API_KEY`, or a failed docker invocation.
+  codes: 0 success; 2 bad parameters, a missing or drifted generated run
+  directory or parameter record, or a missing read-only mount; 3 missing
+  docker/git/image/identity, an unset `MISTRAL_API_KEY`, or a failed docker
+  invocation.
 - Behavior:
-  - The image check runs first: `docker image inspect autonomous-pdd:latest`;
-    on failure, exit 3 with `python3 <absolute>/scripts/setup.py`.
+  - `docker` and `git` are required up front (exit 3); the image check
+    follows them and precedes the key, run-directory, and identity checks.
+  - The image check: `docker image inspect autonomous-pdd:latest`; on
+    failure, exit 3 with `python3 <absolute>/scripts/setup.py`.
   - Container name: invalid characters become `-`; the branch parameter is
     never modified. Docker's rule needs an alphanumeric first character and
     at least two characters, so such names get a `pdd-` prefix; `docker ps -a
@@ -539,9 +543,19 @@ the Step 6 image for real.
     `vibe/` rw at `/home/agent/.vibe`.
   - Env: `--env-file <run>/env.txt` for `MISTRAL_API_KEY` (unset → exit 3);
     `-e` the R6 env vars (`PDD_RO_PATHS` is an empty value, never a
-    placeholder, without reference mounts); per-field
-    `GIT_AUTHOR_*`/`GIT_COMMITTER_*` only for fields whose identity source is
-    the parameter (via the Step 2 helper); no identity → exit 3.
+    placeholder, without reference mounts); all four resolved
+    `GIT_AUTHOR_*`/`GIT_COMMITTER_*` values whenever the identity is resolved
+    (clone or parameter), not only parameter-sourced fields: the clone may
+    have resolved them from `~/.config/git/config`, the system config, or a
+    redirected `GIT_CONFIG_GLOBAL`, none of which the container can see, so
+    the env vars are the fallback R3 requires regardless of `~/.gitconfig`;
+    no identity → exit 3.
+  - Drift guard: the generator writes the host-only `params.json` (branch,
+    the three budgets, and the read-only paths) beside `env.txt`, outside the
+    mounted `vibe/` subtree. The launcher compares the fields it also holds
+    and exits 2 on any mismatch, so a copy-paste slip between SOP steps 3a
+    and 3b cannot produce an unattended run with two budget sets. A missing
+    or unreadable record exits 2 with the generator hint.
   - Report: container name, image, logs/shell commands, PR summary path, the
     live-mount caution, and the publish commands with the three origin cases
     (local clone + source origin → `remote set-url` then push; remote clone →
@@ -558,18 +572,26 @@ the Step 6 image for real.
   - The `pdd-` prefix and two-character minimum enforce Docker's name rule for
     branches such as `a` or `_feature`; the plan's `feature/login` case is
     unchanged.
-- Tests: the suite is now 559 checks. A docker stub records argv and
+- Tests: the suite is now 588 checks. A docker stub records argv and
   simulates `image inspect`, `ps`, and `run`; the cases cover image-missing,
   the full invocation (mounts, env file, env vars, defaults, tool mounts,
   skip semantics), name sanitization/suffixing/padding, the unset key, a
-  missing run directory, a missing read-only mount, docker-run failure,
-  missing docker, the identity cases (clone, parameters, per-field mix,
+  missing run directory, a missing read-only mount, a missing or unreadable
+  `params.json`, parameter drift (branch, budget, read-only paths),
+  docker-run failure, missing docker/git, the identity cases (clone via
+  `GIT_CONFIG_GLOBAL`, parameters, per-field mix, an XDG-only identity,
   neither), and the three publish cases.
 - Compliance: `launch_container.py` and `run_config.py` are in the
   original-content REUSE annotation; `uvx reuse lint` passes.
 - Implications: Step 6 bakes `run_manager.py` and consumes this env contract;
   Step 7's setup script calls the launcher; Step 8 verifies the real docker
   run and the entrypoint flags end to end.
+- Review round 1 (`step-5-review-v1.md`): verdict `fix 1 first`. All three
+  findings addressed: identity env vars are now passed for every resolved
+  field (the XDG/system/redirected-global case is tested), the missing-`git`
+  guard exits 3 instead of crashing, and the new `params.json` record plus
+  the launcher's comparison closes the generator/launcher parameter drift.
+  See `step-5-review-v1-rebuttal.md`.
 
 ## Step 6: Docker image — `assets/Dockerfile`, `build_image.py`, `run_manager.py`
 

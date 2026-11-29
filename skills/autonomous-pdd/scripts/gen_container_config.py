@@ -9,7 +9,8 @@ Writes the run directory sibling of the checkout, `{checkout_root}.run/`:
 only its `vibe/` subtree (config.toml, agents/*.toml, manager-prompt.md) is
 mounted into the container; `env.txt` (mode 600) sits beside it, unmounted,
 so the API key never exists inside the container. The file is written only
-when MISTRAL_API_KEY is set in the environment.
+when MISTRAL_API_KEY is set in the environment. A host-only `params.json`
+records the parameter set so the launcher can refuse a drifted invocation.
 
 stdout carries the R6 env-var table for `docker run` (including the
 `--add-dir` grants derived from read_only_mount_paths); progress, warnings,
@@ -22,6 +23,7 @@ or a filesystem failure.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -336,6 +338,17 @@ def main(argv: list[str]) -> int:
     write_text(
         vibe_dir / "manager-prompt.md",
         render_template(template_root / "manager-prompt.md.tpl", values),
+    )
+
+    params = {
+        "project_git_branch": branch,
+        "max_design_review_rounds": args.max_design_review_rounds,
+        "max_impl_step_review_rounds": args.max_impl_step_review_rounds,
+        "max_final_review_rounds": args.max_final_review_rounds,
+        "read_only_mount_paths": split_csv(args.read_only_mount_paths),
+    }
+    write_text(
+        run_dir / "params.json", json.dumps(params, indent=2, sort_keys=True) + "\n"
     )
 
     write_env_file(run_dir)
