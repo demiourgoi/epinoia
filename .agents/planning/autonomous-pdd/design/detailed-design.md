@@ -580,7 +580,7 @@ summary-review-v{n}.md[-rebuttal]
 | Condition | Behavior |
 | --- | --- |
 | Dirty tracked files in source repo | Exit 2, tell operator to commit or stash |
-| `{checkout_root}` exists but is not a git repo / not on `{project_git_branch}` / dirty | Exit 2 with a hint (same-parameter rerun = resume; otherwise fix the parameter or remove the directory) |
+| `{checkout_root}` exists but is not a git repo / not on `{project_git_branch}` / dirty | Exit 2 with a hint: not a repo or wrong branch → fix the parameter or remove the directory; dirty with `{checkout_root}.run/` present → interrupted run, resume via the launcher only (R8 "Resume"); dirty otherwise → commit or stash first |
 | No resolvable git identity (clone config and parameters both empty) | Exit 3 before `docker run` — commits would fail mid-run unattended |
 | Rough idea path missing / not a file | Exit 2 before any side effect |
 | Image missing | Exit 3, print absolute-path `setup.sh` command |
