@@ -7,7 +7,8 @@
 # Exit 1 means "no parseable signal" (a missing or unreadable file included);
 # the Manager answers it with its judgment fallback. Exit 2 is a usage error.
 #
-# Verdict grammar (case-insensitive; markdown **bold** tolerated):
+# Verdict grammar (case-insensitive; markdown **bold** tolerated; the
+# verdict and no-findings lines must start at column zero):
 #   ship  a "Verdict: Ship..." line, or the no-findings ending
 #         "Looks good. Ship."
 #   fix   a "Verdict: fix..." line, or a numbered finding under a "Must fix"
@@ -37,17 +38,19 @@ if [[ ! -r "$review_file" ]]; then
     exit 1
 fi
 
-# The patterns live in variables because bash parses an unquoted `>` inside
-# [[ =~ ]] as its string-comparison operator, not as part of the regex.
+# Exact-line patterns for the verdict grammar. Verdict and no-findings
+# lines must start at column zero: a bullet, blockquote, or indented example
+# is a quotation, not the reviewer's verdict, and falls through to the
+# judgment fallback.
 re_must_fix_header='^[[:space:]]*(#+[[:space:]]+|[-+][[:space:]]+)?must[[:space:]]+fix([[:space:]]*:|[[:space:]]*$)'
 re_group_end='^[[:space:]]*(-[[:space:]]+)?(should[[:space:]]+fix|nice[[:space:]]+to[[:space:]]+have)([[:space:]]*:|[[:space:]]*$)'
 re_heading='^[[:space:]]*#+[[:space:]]'
-re_verdict_line='^[[:space:]]*(-[[:space:]]+)?[>]?[[:space:]]*verdict[[:space:]]*:'
+re_verdict_line='^verdict[[:space:]]*:'
 re_numbered='^[[:space:]]*[0-9]+[.)]([[:space:]]|$)'
-re_verdict='^[[:space:]]*(-[[:space:]]+)?[>]?[[:space:]]*verdict[[:space:]]*:[[:space:]]*(.*)$'
+re_verdict='^verdict[[:space:]]*:[[:space:]]*(.*)$'
 re_ship='^ship([^[:alnum:]]|$)'
 re_fix='^fix([^[:alnum:]]|$)'
-re_looks_good='^[[:space:]]*(-[[:space:]]+)?[>]?[[:space:]]*looks[[:space:]]+good\.[[:space:]]+ship\.?[[:space:]]*$'
+re_looks_good='^looks[[:space:]]+good\.[[:space:]]+ship\.?[[:space:]]*$'
 
 ship_line=0
 fix_line=0
@@ -92,7 +95,7 @@ while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
     fi
 
     if [[ $lower =~ $re_verdict ]]; then
-        value=${BASH_REMATCH[2]}
+        value=${BASH_REMATCH[1]}
         if [[ $value =~ $re_ship ]]; then
             ship_line=1
         fi

@@ -107,6 +107,12 @@ a fix review, showing the printed verdict and exit codes.
 - Implications: later steps extend this suite and its `lib.sh`; the image
   must copy `verdict.sh` and keep it executable (Step 6); Step 7 must replace
   the `SKILL.md` placeholder and add `README.md` and the `LICENSE` sidecar.
+- Review round 1 (`step-1-review-v1.md`): fixed both Should-fix findings —
+  added fixtures that pin the precedence order, and restricted the verdict
+  and no-findings patterns to column zero (no bullet, quote, or indent),
+  which is stricter than the suggested edit so the cited indented-example
+  case is actually closed. Adopted the Nice-to-have: Step 4's guidance now
+  pins exit 2 as a caller bug. See `step-1-review-v1-rebuttal.md`.
 
 ## Step 2: `create-project.sh`
 
@@ -191,7 +197,10 @@ workaround instructions in every template, and reviewer `write_file`
 allowlists that match review files but **never** `-rebuttal` files; and
 `manager-prompt.md.tpl` (basic context + unattended clause + the R8
 mermaid workflow + the resume clause + the judgment-fallback rules +
-"always use `verdict.sh` first"). Use a simple placeholder scheme
+"always use `verdict.sh` first" + the verdict exit-code contract: exit 0
+carries the verdict, exit 1 triggers the judgment fallback, and exit 2 is a
+caller bug — stop cleanly and record it, never treat it as approval or
+fallback input). Use a simple placeholder scheme
 (`{{param}}`) — no templating dependency. Then
 `gen-container-config.sh`: render into the run directory
 `{checkout_root}.run/` — `vibe/` (config, `agents/`, `manager-prompt.md`)

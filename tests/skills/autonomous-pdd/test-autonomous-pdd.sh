@@ -99,6 +99,77 @@ run "$VERDICT" "$FIXTURES/should-fix-only.md"
 assert_rc 1 "Should fix findings without a verdict line exit 1"
 assert_grep "no approval or fix verdict" "explains the missing signal"
 
+group "precedence"
+
+cat > "$FIXTURES/ship-and-fix.md" <<'EOF'
+Verdict: Ship.
+Verdict: fix 1 first.
+EOF
+run "$VERDICT" "$FIXTURES/ship-and-fix.md"
+assert_rc 0 "a contradictory review exits 0"
+assert_out_is fix "an explicit fix verdict wins over an explicit ship verdict"
+
+cat > "$FIXTURES/ship-and-must-fix.md" <<'EOF'
+Verdict: Ship.
+
+## Must fix
+
+1. **Crash on empty input**
+EOF
+run "$VERDICT" "$FIXTURES/ship-and-must-fix.md"
+assert_rc 0 "an explicit ship verdict with Must fix findings exits 0"
+assert_out_is ship "an explicit ship verdict wins over the Must fix fallback"
+
+cat > "$FIXTURES/looks-good-and-must-fix.md" <<'EOF'
+Looks good. Ship.
+
+## Must fix
+
+1. **Crash on empty input**
+EOF
+run "$VERDICT" "$FIXTURES/looks-good-and-must-fix.md"
+assert_rc 0 "a no-findings line with Must fix findings exits 0"
+assert_out_is fix "a Must fix finding wins over the no-findings ending"
+
+group "off-format verdict lines do not count"
+
+cat > "$FIXTURES/indented-verdict.md" <<'EOF'
+    Verdict: Ship.
+
+## Must fix
+
+1. **Crash on empty input**
+EOF
+run "$VERDICT" "$FIXTURES/indented-verdict.md"
+assert_rc 0 "an indented verdict line with Must fix findings exits 0"
+assert_out_is fix "an indented (quoted) Verdict: Ship does not override the fallback"
+
+cat > "$FIXTURES/bulleted-verdict.md" <<'EOF'
+- Verdict: Ship.
+
+## Must fix
+
+1. **Crash on empty input**
+EOF
+run "$VERDICT" "$FIXTURES/bulleted-verdict.md"
+assert_rc 0 "a bulleted verdict line with Must fix findings exits 0"
+assert_out_is fix "a bulleted Verdict: Ship is not a verdict"
+
+cat > "$FIXTURES/quoted-verdict.md" <<'EOF'
+> Verdict: Ship.
+
+## Must fix
+
+1. **Crash on empty input**
+EOF
+run "$VERDICT" "$FIXTURES/quoted-verdict.md"
+assert_rc 0 "a blockquoted verdict line with Must fix findings exits 0"
+assert_out_is fix "a blockquoted Verdict: Ship is not a verdict"
+
+printf '    Verdict: Ship.\n' > "$FIXTURES/indented-only.md"
+run "$VERDICT" "$FIXTURES/indented-only.md"
+assert_rc 1 "an off-format verdict alone exits 1"
+
 group "no signal and missing files"
 
 printf 'What this change does: Adds a helper.\n' > "$FIXTURES/no-signal.md"
