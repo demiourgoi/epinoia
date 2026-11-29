@@ -40,6 +40,8 @@ path = [
     "skills/autonomous-pdd/scripts/create_project.py",
     "skills/autonomous-pdd/scripts/gen_container_config.py",
     "skills/autonomous-pdd/scripts/git_identity.py",
+    "skills/autonomous-pdd/scripts/launch_container.py",
+    "skills/autonomous-pdd/scripts/run_config.py",
     "skills/autonomous-pdd/scripts/scaffold_pdd.py",
     "skills/autonomous-pdd/scripts/verdict.py",
     "skills/edenai-zed-config/SKILL.md",

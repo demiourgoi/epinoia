@@ -9,6 +9,7 @@ VERDICT="$SKILL_DIR/scripts/verdict.py"
 CREATE_PROJECT="$SKILL_DIR/scripts/create_project.py"
 SCAFFOLD="$SKILL_DIR/scripts/scaffold_pdd.py"
 GEN_CONFIG="$SKILL_DIR/scripts/gen_container_config.py"
+LAUNCH="$SKILL_DIR/scripts/launch_container.py"
 GOLDEN_RUN="$REPO_ROOT/tests/skills/autonomous-pdd/fixtures/golden-run"
 
 # The suite rebuilds this workspace and keeps it afterwards for inspection,

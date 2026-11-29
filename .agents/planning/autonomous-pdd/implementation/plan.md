@@ -11,7 +11,7 @@ plan; deviations found during implementation are recorded per step in the
 - [x] Step 2: `create_project.py`
 - [x] Step 3: `scaffold_pdd.py`
 - [x] Step 4: Vibe harness templates and `gen_container_config.py`
-- [ ] Step 5: `launch_container.py`
+- [x] Step 5: `launch_container.py`
 - [ ] Step 6: Docker image — `assets/Dockerfile`, `build_image.py`, `run_manager.py`
 - [ ] Step 7: `setup.py`, `SKILL.md`, `README.md`, and repo wiring
 - [ ] Step 8: End-to-end suite and full validation
@@ -465,7 +465,9 @@ starts the session from.
   `git --git-dir`, `git --work-tree`, `cd`, and `pushd` entries; and the
   Manager template now uses the `{{verdict_script}}` placeholder instead of
   hardcoding the image path. The suite is 457 checks. See
-  `step-4-review-v1-rebuttal.md`.
+  `step-4-review-v1-rebuttal.md`. Step 5 later extracted the shared R6
+  run-directory/mount/env mapping into `scripts/run_config.py`; the generator
+  imports it and its output is unchanged.
 
 ## Step 5: `launch_container.py`
 
@@ -505,6 +507,69 @@ from Step 2; the only step that talks to Docker besides the build.
 **Demo:** With the stub: show the constructed `docker run` invocation and
 the operator report; if Docker is available, optionally run it against
 the Step 6 image for real.
+
+**Implementation notes:**
+
+- Implemented `scripts/launch_container.py` (Python 3 stdlib) and extracted
+  the shared R6 run-directory, `/ro` mapping, and env-var contract into
+  `scripts/run_config.py`, imported by both the Step 4 generator and the
+  launcher (bytecode writes disabled before the import). The generator's
+  output is unchanged; its suite and golden files still pass.
+- Interface: `--checkout-root`, `--project-git-branch`, `--project-git-repo`,
+  `--harness` (vibe only), the three budgets, `--read-only-mount-paths`,
+  `--tools-mount-paths`, `--git-user-name`/`--git-user-email`. stdout is only
+  the operator report; docker output, hints and errors go to stderr. Exit
+  codes: 0 success; 2 bad parameters, a missing generated run directory or
+  `env.txt`, or a missing read-only mount; 3 missing docker/image/identity,
+  an unset `MISTRAL_API_KEY`, or a failed docker invocation.
+- Behavior:
+  - The image check runs first: `docker image inspect autonomous-pdd:latest`;
+    on failure, exit 3 with `python3 <absolute>/scripts/setup.py`.
+  - Container name: invalid characters become `-`; the branch parameter is
+    never modified. Docker's rule needs an alphanumeric first character and
+    at least two characters, so such names get a `pdd-` prefix; `docker ps -a
+    --format '{{.Names}}'` then drives `-1`, `-2`, … suffixes.
+  - Mounts: workspace rw at `/workspace`; read-only references at
+    `/ro/{basename}` with the generator's `_2`/`_3` mapping (a missing path
+    exits 2 naming it); `~/.npmrc`, `~/.gitconfig`, `~/.cargo`, `~/.gradle`
+    ro when present; `tools_mount_paths` ro (home-relative paths map under
+    `/home/agent`, other paths at the same absolute path; missing entries are
+    skipped silently); `~/.m2` rw when present, skipped when missing so
+    Docker does not create a root-owned host directory; the run directory's
+    `vibe/` rw at `/home/agent/.vibe`.
+  - Env: `--env-file <run>/env.txt` for `MISTRAL_API_KEY` (unset → exit 3);
+    `-e` the R6 env vars (`PDD_RO_PATHS` is an empty value, never a
+    placeholder, without reference mounts); per-field
+    `GIT_AUTHOR_*`/`GIT_COMMITTER_*` only for fields whose identity source is
+    the parameter (via the Step 2 helper); no identity → exit 3.
+  - Report: container name, image, logs/shell commands, PR summary path, the
+    live-mount caution, and the publish commands with the three origin cases
+    (local clone + source origin → `remote set-url` then push; remote clone →
+    push only; source without origin → hint then push). A clone without an
+    origin gets a hint to add one.
+- Interpretations:
+  - A failed `docker ps`/`docker run` exits 3 (an environment failure);
+    parameter and mount problems exit 2. The image-missing hint is printed
+    even when the daemon is down; the suggested build then shows the real
+    error.
+  - The design does not specify the container path for `tools_mount_paths`;
+    home-relative paths are placed at the same `~/...` path inside the
+    container, and other paths at the same absolute path.
+  - The `pdd-` prefix and two-character minimum enforce Docker's name rule for
+    branches such as `a` or `_feature`; the plan's `feature/login` case is
+    unchanged.
+- Tests: the suite is now 559 checks. A docker stub records argv and
+  simulates `image inspect`, `ps`, and `run`; the cases cover image-missing,
+  the full invocation (mounts, env file, env vars, defaults, tool mounts,
+  skip semantics), name sanitization/suffixing/padding, the unset key, a
+  missing run directory, a missing read-only mount, docker-run failure,
+  missing docker, the identity cases (clone, parameters, per-field mix,
+  neither), and the three publish cases.
+- Compliance: `launch_container.py` and `run_config.py` are in the
+  original-content REUSE annotation; `uvx reuse lint` passes.
+- Implications: Step 6 bakes `run_manager.py` and consumes this env contract;
+  Step 7's setup script calls the launcher; Step 8 verifies the real docker
+  run and the entrypoint flags end to end.
 
 ## Step 6: Docker image — `assets/Dockerfile`, `build_image.py`, `run_manager.py`
 

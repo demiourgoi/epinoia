@@ -28,11 +28,21 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-PROG = "gen_container_config.py"
+# Importing the shared helper must not leave a __pycache__ directory in the
+# installed skill tree; that would be an unannotated generated file.
+sys.dont_write_bytecode = True
 
-CONTAINER_CHECKOUT = "/workspace"
-CONTAINER_SKILLS = "/opt/skills"
-VERDICT_SCRIPT = "/opt/skills/verdict.py"
+from run_config import (  # noqa: E402
+    CONTAINER_CHECKOUT,
+    CONTAINER_SKILLS,
+    VERDICT_SCRIPT,
+    map_read_only_mounts,
+    project_dir_for,
+    run_dir_for,
+    split_csv,
+)
+
+PROG = "gen_container_config.py"
 
 PLACEHOLDER_RE = re.compile(r"\{\{([a-z0-9_]+)\}\}")
 
@@ -113,34 +123,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return args
 
 
-def split_csv(raw: str) -> list[str]:
-    return [item.strip() for item in raw.split(",") if item.strip()]
-
-
 def normalize_checkout_root(raw: str) -> Path:
     while raw.endswith("/") and raw != "/":
         raw = raw[:-1]
     if raw == "/":
         die(2, "invalid --checkout-root: /")
     return Path(os.path.abspath(raw))
-
-
-def map_read_only_mounts(paths: list[str]) -> list[tuple[str, str]]:
-    """Map each host path to its container path, suffixing basename clashes."""
-    used: set[str] = set()
-    mapped: list[tuple[str, str]] = []
-    for host_path in paths:
-        base = os.path.basename(host_path.rstrip("/"))
-        if not base:
-            die(2, f"invalid read_only_mount_paths entry: {host_path}")
-        name = base
-        suffix = 1
-        while name in used:
-            suffix += 1
-            name = f"{base}_{suffix}"
-        used.add(name)
-        mapped.append((host_path, f"/ro/{name}"))
-    return mapped
 
 
 def render_mounts(mounts: list[tuple[str, str]]) -> str:
@@ -286,9 +274,12 @@ def main(argv: list[str]) -> int:
         die(2, f"checkout_root is not a directory: {checkout_root}")
 
     branch = args.project_git_branch
-    project_dir = f"{CONTAINER_CHECKOUT}/.agents/planning/{branch}"
+    project_dir = project_dir_for(branch)
 
-    mounts = map_read_only_mounts(split_csv(args.read_only_mount_paths))
+    try:
+        mounts = map_read_only_mounts(split_csv(args.read_only_mount_paths))
+    except ValueError as exc:
+        die(2, str(exc))
 
     template_root = Path(__file__).resolve().parent.parent / "harness" / "vibe"
     agents_template_root = template_root / "agents"
@@ -315,7 +306,7 @@ def main(argv: list[str]) -> int:
         "verdict_script": VERDICT_SCRIPT,
     }
 
-    run_dir = Path(f"{checkout_root}.run")
+    run_dir = run_dir_for(checkout_root)
     vibe_dir = run_dir / "vibe"
     agents_dir = vibe_dir / "agents"
     for directory in (vibe_dir, agents_dir):
