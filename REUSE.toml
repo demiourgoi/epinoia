@@ -34,6 +34,8 @@ path = [
     ".vibe/hooks.toml",
     ".vibe/hooks/aletheia_baseline.py",
     "skills/autonomous-pdd/SKILL.md",
+    "skills/autonomous-pdd/scripts/create-project.sh",
+    "skills/autonomous-pdd/scripts/git-identity.sh",
     "skills/autonomous-pdd/scripts/verdict.sh",
     "skills/edenai-zed-config/SKILL.md",
     ".github/workflows/tests.yml",

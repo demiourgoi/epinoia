@@ -6,15 +6,34 @@
 
 SKILL_DIR="$REPO_ROOT/skills/autonomous-pdd"
 VERDICT="$SKILL_DIR/scripts/verdict.sh"
+CREATE_PROJECT="$SKILL_DIR/scripts/create-project.sh"
 
 # The suite rebuilds this workspace and keeps it afterwards for inspection,
 # inside the repository's gitignored .local/ like the other skill suites.
 WORK_DIR="$REPO_ROOT/.local/autonomous-pdd-tests"
 FIXTURES="$WORK_DIR/reviews"
 
-# assert_out_is <expected> <description>: exact stdout+stderr content of the
-# last run() call. verdict.sh prints nothing but the verdict on success, so
-# this asserts both the value and that no stray output leaked into it.
+# stdout and stderr of the last run_split()/run_in_split() call. run() and
+# run_in() keep merging both streams into OUT_FILE.
+ERR_FILE="$(mktemp)"
+trap 'rm -f "$OUT_FILE" "$ERR_FILE"' EXIT
+
+run_split() {
+    "$@" >"$OUT_FILE" 2>"$ERR_FILE"
+    RC=$?
+}
+
+run_in_split() {
+    local dir="$1"
+    shift
+    ( cd "$dir" && "$@" ) >"$OUT_FILE" 2>"$ERR_FILE"
+    RC=$?
+}
+
+# assert_out_is <expected> <description>: exact content of $OUT_FILE (the
+# combined streams for run(), stdout only for run_split()). verdict.sh and
+# create-project.sh print only their result on stdout, so this asserts both
+# the value and that no stray output leaked into it.
 assert_out_is() {
     local want="$1" desc="$2" got
     got="$(cat "$OUT_FILE")"
@@ -23,4 +42,45 @@ assert_out_is() {
     else
         fail "$desc (got '$got', want '$want')"
     fi
+}
+
+assert_err_grep() {
+    local pattern="$1" desc="$2"
+    if grep -qE -- "$pattern" "$ERR_FILE"; then
+        ok "$desc"
+    else
+        fail "$desc"
+    fi
+}
+
+assert_err_not_grep() {
+    local pattern="$1" desc="$2"
+    if grep -qE -- "$pattern" "$ERR_FILE"; then
+        fail "$desc"
+    else
+        ok "$desc"
+    fi
+}
+
+assert_eq() {
+    local want="$1" got="$2" desc="$3"
+    if [[ "$want" == "$got" ]]; then
+        ok "$desc"
+    else
+        fail "$desc (got '$got', want '$want')"
+    fi
+}
+
+# new_repo <dir>: a fresh repository on branch main with one committed file
+# and a local identity (a clone intentionally does not inherit it).
+new_repo() {
+    local dir=$1
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    git -C "$dir" init -q -b main
+    git -C "$dir" config user.name "Fixture User"
+    git -C "$dir" config user.email "fixture@example.com"
+    printf 'tracked v1\n' > "$dir/tracked.txt"
+    git -C "$dir" add tracked.txt
+    git -C "$dir" commit -qm "initial"
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Hermetic tests for skills/autonomous-pdd/scripts/verdict.sh: the verdict
-# grammar that gates every review loop. No network, no model calls.
+# Hermetic tests for the autonomous-pdd helper scripts: the verdict grammar
+# that gates every review loop (verdict.sh) and the project-checkout script
+# (create-project.sh). No network, no model calls.
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -194,6 +195,358 @@ assert_grep "Usage: verdict\.sh" "no arguments prints usage"
 : > "$FIXTURES/empty.md"
 run "$VERDICT" "$FIXTURES/empty.md"
 assert_rc 1 "an empty review exits 1"
+
+# --- create-project.sh -----------------------------------------------------
+
+CP_DIR="$WORK_DIR/create-project"
+mkdir -p "$CP_DIR" "$WORK_DIR/home/.config"
+: > "$WORK_DIR/gitconfig-empty"
+printf '[user]\n\tname = Host User\n\temail = host@example.com\n' > "$WORK_DIR/gitconfig-host"
+# File-protocol submodules (the hermetic submodule fixture) need the explicit
+# allow; otherwise modern Git rejects the submodule clone.
+printf '[protocol "file"]\n\tallow = always\n' >> "$WORK_DIR/gitconfig-host"
+printf '[user]\n\tname = Config Name\n' > "$WORK_DIR/gitconfig-name-only"
+printf '[user]\n\temail = config@example.com\n' > "$WORK_DIR/gitconfig-email-only"
+
+# Git reads no identity from the developer's machine: no system config, no
+# home config, and an explicit (empty or host) global config per case.
+NO_ID_ENV=(env GIT_CONFIG_NOSYSTEM=1 HOME="$WORK_DIR/home" XDG_CONFIG_HOME="$WORK_DIR/home/.config" GIT_CONFIG_GLOBAL="$WORK_DIR/gitconfig-empty")
+HOST_ID_ENV=(env GIT_CONFIG_NOSYSTEM=1 HOME="$WORK_DIR/home" XDG_CONFIG_HOME="$WORK_DIR/home/.config" GIT_CONFIG_GLOBAL="$WORK_DIR/gitconfig-host")
+NAME_ONLY_ENV=(env GIT_CONFIG_NOSYSTEM=1 HOME="$WORK_DIR/home" XDG_CONFIG_HOME="$WORK_DIR/home/.config" GIT_CONFIG_GLOBAL="$WORK_DIR/gitconfig-name-only")
+EMAIL_ONLY_ENV=(env GIT_CONFIG_NOSYSTEM=1 HOME="$WORK_DIR/home" XDG_CONFIG_HOME="$WORK_DIR/home/.config" GIT_CONFIG_GLOBAL="$WORK_DIR/gitconfig-email-only")
+
+group "create-project.sh: fresh clone"
+
+CP_SRC="$CP_DIR/fresh-src"
+CP_DEST="$CP_DIR/fresh-dest"
+new_repo "$CP_SRC"
+git -C "$CP_SRC" checkout -qb feature/existing
+printf 'branch content\n' > "$CP_SRC/branch.txt"
+git -C "$CP_SRC" add branch.txt
+git -C "$CP_SRC" commit -qm "branch commit"
+CP_BRANCH_HEAD="$(git -C "$CP_SRC" rev-parse feature/existing)"
+
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch feature/existing \
+    --checkout-root "$CP_DEST"
+assert_rc 0 "a clean source clones and exits 0"
+assert_out_is "$CP_DEST" "prints the absolute checkout path"
+assert_exists "$CP_DEST/.git" "creates the checkout"
+assert_exists "$CP_DEST/branch.txt" "checks out the requested branch"
+assert_eq "feature/existing" "$(git -C "$CP_DEST" symbolic-ref --short HEAD)" "the checkout is on the branch"
+assert_eq "$CP_BRANCH_HEAD" "$(git -C "$CP_DEST" rev-parse HEAD)" "the checkout is at the branch head"
+assert_eq "$CP_SRC" "$(git -C "$CP_DEST" remote get-url origin)" "origin points at the source repo"
+
+group "create-project.sh: new branch"
+
+CP_SRC="$CP_DIR/new-branch-src"
+CP_DEST="$CP_DIR/new-branch-dest"
+new_repo "$CP_SRC"
+CP_MAIN_HEAD="$(git -C "$CP_SRC" rev-parse main)"
+
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch feature/new \
+    --checkout-root "$CP_DEST"
+assert_rc 0 "a new branch exits 0"
+assert_eq "feature/new" "$(git -C "$CP_DEST" symbolic-ref --short HEAD)" "creates and checks out the new branch"
+assert_eq "$CP_MAIN_HEAD" "$(git -C "$CP_DEST" rev-parse HEAD)" "the new branch starts at the default branch head"
+
+group "create-project.sh: untracked copy"
+
+CP_SRC="$CP_DIR/untracked-src"
+CP_DEST="$CP_DIR/untracked-dest"
+new_repo "$CP_SRC"
+printf '.local/\n' > "$CP_SRC/.gitignore"
+git -C "$CP_SRC" add .gitignore
+git -C "$CP_SRC" commit -qm "gitignore"
+printf 'keep me\n' > "$CP_SRC/notes.txt"
+printf 'skip me\n' > "$CP_SRC/skip.txt"
+mkdir -p "$CP_SRC/.local"
+printf 'cache\n' > "$CP_SRC/.local/cache.txt"
+printf 'secret\n' > "$CP_SRC/.local/secret.txt"
+
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_DEST" \
+    --untracked-include ".local/" \
+    --untracked-exclude "skip.txt, .local/secret.txt"
+assert_rc 0 "the untracked copy exits 0"
+assert_file_grep '^keep me$' "$CP_DEST/notes.txt" "copies untracked non-ignored files"
+assert_file_grep '^cache$' "$CP_DEST/.local/cache.txt" "copies gitignored include paths"
+assert_missing "$CP_DEST/skip.txt" "honors untracked_exclude for a file"
+assert_missing "$CP_DEST/.local/secret.txt" "honors untracked_exclude below an include"
+
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_DIR/untracked-missing-include-dest" \
+    --untracked-include "missing-dir"
+assert_rc 2 "a missing untracked_include path exits 2"
+assert_err_grep "untracked_include path not found" "names the missing include path"
+
+group "create-project.sh: tracked collision"
+
+CP_SRC="$CP_DIR/collision-src"
+CP_DEST="$CP_DIR/collision-dest"
+new_repo "$CP_SRC"
+git -C "$CP_SRC" checkout -qb feature/collision
+printf 'committed notes\n' > "$CP_SRC/notes.txt"
+git -C "$CP_SRC" add notes.txt
+git -C "$CP_SRC" commit -qm "track notes"
+git -C "$CP_SRC" checkout -q main
+printf 'untracked notes\n' > "$CP_SRC/notes.txt"
+
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch feature/collision \
+    --checkout-root "$CP_DEST"
+assert_rc 0 "a collision clone exits 0"
+assert_file_grep '^committed notes$' "$CP_DEST/notes.txt" "keeps the file tracked on the branch"
+assert_err_grep "skipping untracked file tracked in the checkout: notes.txt" "warns about the skipped collision"
+assert_out_is "$CP_DEST" "keeps stdout to the checkout path"
+CP_COLLISION_STATUS="$(git -C "$CP_DEST" status --porcelain)"
+assert_eq "" "$CP_COLLISION_STATUS" "the checkout stays clean"
+
+group "create-project.sh: remote URL source"
+
+CP_SRC="$CP_DIR/remote-src"
+CP_DEST="$CP_DIR/remote-dest"
+new_repo "$CP_SRC"
+printf 'remote untracked\n' > "$CP_SRC/remote-notes.txt"
+printf 'dirty\n' >> "$CP_SRC/tracked.txt"
+
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "file://$CP_SRC" \
+    --project-git-branch main
+assert_rc 2 "a remote URL without a checkout root exits 2"
+assert_err_grep "checkout-root is required" "names the missing checkout root"
+
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "file://$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_DEST"
+assert_rc 0 "a file:// source clones and exits 0"
+assert_exists "$CP_DEST/.git" "creates the remote checkout"
+assert_eq "main" "$(git -C "$CP_DEST" symbolic-ref --short HEAD)" "the remote checkout is on the branch"
+assert_file_not_grep '^dirty$' "$CP_DEST/tracked.txt" "clones committed content, not the dirty working copy"
+assert_missing "$CP_DEST/remote-notes.txt" "does not copy untracked files from a remote source"
+
+group "create-project.sh: source safety check"
+
+CP_SRC="$CP_DIR/dirty-source-src"
+CP_DEST="$CP_DIR/dirty-source-dest"
+new_repo "$CP_SRC"
+printf 'dirty\n' >> "$CP_SRC/tracked.txt"
+
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_DEST"
+assert_rc 2 "a dirty source exits 2"
+assert_err_grep "commit or stash" "hints to commit or stash"
+assert_missing "$CP_DEST" "creates no checkout"
+
+group "create-project.sh: existing checkout"
+
+CP_SRC="$CP_DIR/existing-src"
+CP_DEST="$CP_DIR/existing-dest"
+new_repo "$CP_SRC"
+
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_DEST"
+assert_rc 0 "the first run creates the checkout"
+
+git -C "$CP_DEST" checkout -qb other
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_DEST"
+assert_rc 2 "an existing checkout on the wrong branch exits 2"
+assert_err_grep "expected 'main'" "names the expected branch"
+assert_err_grep "fix --checkout-root or remove" "offers the parameter/removal hint"
+
+printf 'dirty\n' >> "$CP_DEST/tracked.txt"
+mkdir -p "${CP_DEST}.run"
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch other \
+    --checkout-root "$CP_DEST"
+assert_rc 2 "a dirty checkout with a run directory exits 2"
+assert_err_grep "interrupted run" "names the interrupted run"
+assert_err_grep "launch-container.sh" "points at the launcher-only resume"
+
+rm -rf "${CP_DEST}.run"
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch other \
+    --checkout-root "$CP_DEST"
+assert_rc 2 "a dirty checkout without a run directory exits 2"
+assert_err_grep "commit or stash" "hints to commit or stash"
+assert_err_grep "copied by create-project.sh" "explains that copied untracked files count"
+assert_err_grep "PDD setup commit" "says the setup commit clears the dirt"
+
+group "create-project.sh: git identity"
+
+CP_SRC="$CP_DIR/identity-src"
+new_repo "$CP_SRC"
+printf 'recover me\n' > "$CP_SRC/recover.txt"
+
+CP_HOST="$CP_DIR/identity-host"
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_HOST"
+assert_rc 0 "the host gitconfig resolves the identity"
+CP_HOST_NAME="$("${HOST_ID_ENV[@]}" git -C "$CP_HOST" config --get user.name)"
+assert_eq "Host User" "$CP_HOST_NAME" "the clone resolves the host identity"
+
+CP_PARAMS="$CP_DIR/identity-params"
+run_split "${NO_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_PARAMS" \
+    --git-user-name "Param User" \
+    --git-user-email "param@example.com"
+assert_rc 0 "the identity parameters resolve a missing identity"
+
+CP_NONE="$CP_DIR/identity-none"
+run_split "${NO_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_NONE"
+assert_rc 3 "no identity exits 3"
+assert_err_grep "no git identity" "explains the missing identity"
+assert_exists "$CP_NONE" "keeps the fresh clone for a parameterized rerun"
+assert_missing "$CP_NONE/recover.txt" "does not copy untracked files before the identity check"
+
+run_split "${NO_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_NONE" \
+    --git-user-name "Param User" \
+    --git-user-email "param@example.com"
+assert_rc 0 "a parameterized rerun completes the existing clean checkout"
+assert_file_grep '^recover me$' "$CP_NONE/recover.txt" "the rerun copies untracked files"
+
+group "create-project.sh: identity field mix"
+
+CP_SRC="$CP_DIR/identity-mix-src"
+new_repo "$CP_SRC"
+
+CP_MIX_NAME="$CP_DIR/identity-mix-name"
+run_split "${NAME_ONLY_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_MIX_NAME" \
+    --git-user-email "param@example.com"
+assert_rc 0 "the clone name plus the email parameter resolves"
+
+CP_MIX_EMAIL="$CP_DIR/identity-mix-email"
+run_split "${EMAIL_ONLY_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_MIX_EMAIL" \
+    --git-user-name "Param Name"
+assert_rc 0 "the clone email plus the name parameter resolves"
+
+CP_MIX_MISS_EMAIL="$CP_DIR/identity-mix-miss-email"
+run_split "${NAME_ONLY_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_MIX_MISS_EMAIL"
+assert_rc 3 "a missing email with a clone name exits 3"
+assert_err_grep "missing user.email" "names the missing email"
+assert_err_not_grep "missing user.name" "does not name the present name"
+
+CP_MIX_MISS_NAME="$CP_DIR/identity-mix-miss-name"
+run_split "${EMAIL_ONLY_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main \
+    --checkout-root "$CP_MIX_MISS_NAME"
+assert_rc 3 "a missing name with a clone email exits 3"
+assert_err_grep "missing user.name" "names the missing name"
+assert_err_not_grep "missing user.email" "does not name the present email"
+
+group "create-project.sh: submodules"
+
+SUBSRC="$CP_DIR/submodule-lib"
+SUBPARENT="$CP_DIR/submodule-parent"
+new_repo "$SUBSRC"
+new_repo "$SUBPARENT"
+git -C "$SUBPARENT" -c protocol.file.allow=always submodule add "$SUBSRC" lib >/dev/null 2>&1
+git -C "$SUBPARENT" commit -qm "add submodule"
+
+printf 'lib v2\n' >> "$SUBSRC/tracked.txt"
+git -C "$SUBSRC" commit -qam "v2"
+SUB_V2="$(git -C "$SUBSRC" rev-parse HEAD)"
+git -C "$SUBPARENT" checkout -qb feature/sub
+git -C "$SUBPARENT/lib" -c protocol.file.allow=always fetch -q origin
+git -C "$SUBPARENT/lib" checkout -q "$SUB_V2"
+git -C "$SUBPARENT" add lib
+git -C "$SUBPARENT" commit -qm "bump submodule"
+
+CP_SUB_DEST="$CP_DIR/submodule-dest"
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$SUBPARENT" \
+    --project-git-branch feature/sub \
+    --checkout-root "$CP_SUB_DEST"
+assert_rc 0 "the submodule clone exits 0"
+assert_exists "$CP_SUB_DEST/lib/tracked.txt" "initializes the submodule"
+assert_eq "$SUB_V2" "$(git -C "$CP_SUB_DEST/lib" rev-parse HEAD)" "the submodule follows the target branch"
+
+group "create-project.sh: parameter defaults"
+
+CP_SRC="$CP_DIR/default-src"
+new_repo "$CP_SRC"
+CP_DEFAULT_DEST="$CP_DIR/default-src-checkouts/main"
+run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-repo "$CP_SRC" \
+    --project-git-branch main
+assert_rc 0 "the default checkout_root exits 0"
+assert_out_is "$CP_DEFAULT_DEST" "defaults the checkout beside the source repo"
+assert_exists "$CP_DEFAULT_DEST/.git" "creates the default checkout"
+
+CP_SRC2="$CP_DIR/default-cwd-src"
+new_repo "$CP_SRC2"
+CP_CWD_DEST="$CP_DIR/default-cwd-dest"
+run_in_split "$CP_SRC2" "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
+    --project-git-branch main \
+    --checkout-root "$CP_CWD_DEST"
+assert_rc 0 "the default project_git_repo exits 0"
+assert_exists "$CP_CWD_DEST/.git" "resolves the repository containing the current directory"
+
+group "create-project.sh: guards"
+
+run_split "$CREATE_PROJECT" --help
+assert_rc 0 "--help exits 0"
+assert_grep "Usage: create-project\.sh" "--help prints usage"
+
+run_split "$CREATE_PROJECT"
+assert_rc 2 "a missing branch exits 2"
+assert_err_grep "project-git-branch is required" "names the missing branch"
+
+run_split "$CREATE_PROJECT" \
+    --project-git-branch main \
+    --project-git-repo "$CP_DIR/does-not-exist" \
+    --checkout-root "$CP_DIR/guard-dest"
+assert_rc 2 "a missing source repo exits 2"
+assert_err_grep "not found" "names the missing source repo"
+
+run_split "$CREATE_PROJECT" \
+    --project-git-branch "bad branch" \
+    --project-git-repo "$CP_SRC" \
+    --checkout-root "$CP_DIR/guard-dest2"
+assert_rc 2 "an invalid branch name exits 2"
+assert_err_grep "invalid branch name" "explains the invalid branch"
+
+run_split "$CREATE_PROJECT" --unknown
+assert_rc 2 "an unknown option exits 2"
+assert_err_grep "unknown option" "names the unknown option"
 
 echo
 echo "Test workspace (kept for inspection): $WORK_DIR"

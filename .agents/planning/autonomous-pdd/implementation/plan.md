@@ -7,7 +7,7 @@ plan; deviations found during implementation are recorded per step in the
 
 ## Checklist
 
-- [ ] Step 1: Skill scaffold and `verdict.sh`
+- [x] Step 1: Skill scaffold and `verdict.sh`
 - [ ] Step 2: `create-project.sh`
 - [ ] Step 3: `scaffold-pdd.sh`
 - [ ] Step 4: Vibe harness templates and `gen-container-config.sh`
@@ -113,6 +113,9 @@ a fix review, showing the printed verdict and exit codes.
   which is stricter than the suggested edit so the cited indented-example
   case is actually closed. Adopted the Nice-to-have: Step 4's guidance now
   pins exit 2 as a caller bug. See `step-1-review-v1-rebuttal.md`.
+- Review round 2 (`step-1-review-v2.md`): Ship. Its only Nice-to-have — use
+  the agreed commit grammar from Step 2 onward — is adopted; no code change
+  was needed.
 
 ## Step 2: `create-project.sh`
 
@@ -149,6 +152,56 @@ every later step operates on.
 
 **Demo:** Against a fixture repo: show the created checkout on the right
 branch with untracked files copied, then the two fail-fast behaviors.
+
+**Implementation notes:**
+
+- Implemented `scripts/create-project.sh` plus the shared
+  `scripts/git-identity.sh` (sourced here now and by `launch-container.sh`
+  in Step 5). Interface: `--project-git-repo`, `--project-git-branch`
+  (required), `--checkout-root`, `--untracked-include`,
+  `--untracked-exclude`, `--git-user-name`, `--git-user-email`. stdout is
+  the absolute checkout path; hints and errors go to stderr. Exit codes:
+  0 success, 2 parameter/safety/git failure, 3 no identity or missing git.
+- Interpretations and deviations:
+  - The untracked copy runs for a new clone **and** for an existing clean
+    checkout. R3 step 1 makes the copy part of the step; doing it on the
+    existing path also makes an exit-3 run recoverable: the identity check
+    runs before the copy, so the clone stays clean and a parameterized
+    rerun completes the copy.
+  - A remote-URL `project_git_repo` has no working copy, so it skips the
+    source-dirty check and the untracked copy, and requires an explicit
+    `--checkout-root` (there is no local sibling to derive the default
+    from). Submodules are initialized after the branch switch when
+    `.gitmodules` appears.
+  - Local submodules get `--recurse-submodules` on the clone (per the
+    plan) plus a post-checkout `git submodule update --init --recursive`
+    so the target branch's submodule pointers win.
+  - The branch is validated with `git check-ref-format refs/heads/...`,
+    and a leading `-` is rejected (exit 2) before any side effect.
+  - The existing-checkout hints implement R3's three-way split verbatim; a
+    detached HEAD counts as the wrong branch. The dirty check uses
+    `git status --porcelain`, so untracked files count as dirty.
+  - The checkout path is made absolute, trailing slashes are stripped, and
+    a new clone's parent directories are created recursively.
+- Tests: extended the Step 1 suite (per its integration note) to 92 checks;
+  `lib.sh` gained `run_split`/`run_in_split` (separate stdout and stderr),
+  `assert_eq`, `assert_err_grep`, and `new_repo`. Identity runs use a
+  controlled `GIT_CONFIG_GLOBAL`/`HOME`/`XDG_CONFIG_HOME` with
+  `GIT_CONFIG_NOSYSTEM=1`, so the developer's real identity cannot leak
+  into the fixtures.
+- Compliance: both new scripts are in the original-content REUSE
+  annotation; `uvx reuse lint` passes.
+- Implications: Step 3 consumes the printed checkout path. Step 5 sources
+  `git-identity.sh` and passes `GIT_AUTHOR_*`/`GIT_COMMITTER_*` from the
+  `GIT_ID_*` values whenever a field's source is `parameter` (or `missing`,
+  though that exits 3 first). The image (Step 6) bakes only `verdict.sh`;
+  the checkout scripts stay host-side.
+- Review round 1 (`step-2-review-v1.md`): fixed both Should-fix code
+  findings — the untracked copy now skips (with a warning) paths tracked in
+  the checkout, and the suite covers the remote-URL, per-field identity-mix,
+  and submodule branches (117 checks) — and adopted the Nice-to-have dirty
+  hint. The local step commit was amended to `PDD implementation step 2`;
+  see `step-2-review-v1-rebuttal.md`.
 
 ## Step 3: `scaffold-pdd.sh`
 
