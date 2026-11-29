@@ -277,6 +277,37 @@ Two clarifications recorded:
    clone`/`git clone` runs in the same supervised host step). If the repo
    needs submodules, `--recurse-submodules` runs in that same step.
 
+### Follow-up (raised while attending the design reviews)
+
+**Question:** Does the clone decision lock the agents' work inside the
+container — i.e. must the operator enter the container or use `docker cp`
+to read the work or send commits, where a `git worktree` would allow
+host-side access and easier pushing?
+
+**Answer: No — the premise does not hold.** `{worktree_root}` is a plain
+host directory that is bind-mounted read-write at `/workspace`; bind
+mounts are live in both directions, so every file the agents write is
+immediately readable — and editable — on the host at `{worktree_root}`,
+and host-side `git` works there directly. No container shell and no
+`docker cp` is needed at any point. Entering the container is only a
+debugging convenience.
+
+What a worktree would additionally give: worktree commits land in the main
+repo's object store, so the human could push the branch from the main repo
+with its existing remotes. With the clone, commits live in
+`{worktree_root}/.git` and the human pushes from `{worktree_root}` — the
+SOP report prints the exact commands, including pointing the clone's
+`origin` at the source repo's remote URL when the clone was made from a
+local path. That is one extra host-side command, not a container trip.
+
+Retaining the clone also avoids option (a)'s real cost: a worktree would
+force the main repo's `.git` to be mounted **read-write** into the
+unattended container (worktree commits write into the main repo), so
+container processes could rewrite refs in the host's main repo — a far
+worse blast radius than a disposable clone. Recommended hygiene while a
+run is active: treat `{worktree_root}` as read-only from the host (races
+with the Manager's commits); after the run it is an ordinary checkout.
+
 ## Question 9: Does the SOP run on any host agent (e.g. Zed), with only the autonomous part running in the vibe CLI inside the container?
 
 ### Answer

@@ -38,6 +38,8 @@ fragile. `debian:bookworm-slim` is the standard "small but boring" choice.
   (`~/.vibe`, `~/.sdkman`, `~/.nvm`) are home-directory based, and running
   the session as non-root is the secure default. HOME must be set
   consistently for `docker exec` shells.
+  (Superseded by the detailed design: the fixed non-root user is `agent`,
+  home `/home/agent`.)
 - A pinned tag (e.g. `FROM debian:bookworm-slim@sha256:...` or at least a
   fixed release tag) keeps builds reproducible; document digest pinning as a
   hardening follow-up.

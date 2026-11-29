@@ -1,8 +1,6 @@
 # Detailed Design — `autonomous-pdd` agent skill
 
-<!-- Standalone document: readable without the other PDD project files.
-     Consolidates rough-idea.md and idea-honing.md (Questions 1–9), informed
-     by research/*.md. -->
+<!-- Standalone document: readable without the other PDD project files. -->
 
 ## Overview
 
@@ -30,12 +28,16 @@ Key properties:
 - **Host-agnostic SOP**: deterministic logic lives in `scripts/`; the
   harness-specific surface is isolated in `harness/vibe/` templates and the
   generated container config.
-- **Artifact integrity**: all PDD artifacts use worktree-relative paths, so
+- **Artifact integrity**: all PDD artifacts use checkout-relative paths, so
   they read identically inside the container and on the host.
+- **Live host access**: the project checkout is a plain host directory
+  bind-mounted read-write into the container, so the operator can read (and,
+  once the run ends, edit) all agent work from outside the container at any
+  time; the branch is pushed from the host.
 
 ## Detailed Requirements
 
-Consolidated from `idea-honing.md` (question numbers in brackets).
+Consolidated from the rough idea and the nine clarification rounds.
 
 ### R1 — Scope and deliverables
 
@@ -49,7 +51,11 @@ Consolidated from `idea-honing.md` (question numbers in brackets).
 - Deliverables inside the skill directory:
   - `SKILL.md` — the SOP.
   - `README.md` — terse user manual: what it is, how to use it, how it works
-    (Q6).
+    (image, agents, review loops, the two scripts). It states that the
+    `max_*_review_rounds` parameters govern every loop (the prompt
+    template's "at most 3 review rounds" is an example, not a default), and
+    documents manual resume (re-run `launch-container.sh` with the same
+    parameters).
   - `scripts/` — `setup.sh`, `build-image.sh`, and SOP helper scripts (R4).
   - `assets/Dockerfile` — the image recipe (R5).
   - `harness/vibe/` — harness-specific templates (agent files, config,
@@ -57,44 +63,64 @@ Consolidated from `idea-honing.md` (question numbers in brackets).
   - `references/references.md` — links to the Docker CLI reference
     (https://docs.docker.com/reference/cli/docker.md) and the Vibe docs
     (https://docs.mistral.ai/llms/vibe/code/llms.txt).
-- No `assets/Makefile` (Q6). New files carry REUSE annotations; the skill
-  is listed in the root `Makefile` `SKILLS` variable; a hermetic test suite
-  is added under `tests/`.
+- No `assets/Makefile`. New files carry REUSE annotations; the skill is
+  listed in the root `Makefile` `SKILLS` variable; a hermetic test suite is
+  added under `tests/`.
 
 ### R2 — SOP parameters
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `project_git_repo` | git repo containing the current directory | Local path to the target repository |
-| `rough_idea_path` | (required) | Path to the rough idea markdown file |
-| `project_git_branch` | (required in practice; new or existing branch name) | Branch to check out; also used as the PDD `project_name` |
+| `rough_idea_path` | — | Path to the rough idea markdown file (required) |
+| `project_git_branch` | — | Branch to check out; also used as the PDD `project_name` (required in practice; new or existing branch name) |
 | `harness` | `"vibe"` | Target agent CLI harness; only `"vibe"` supported, extensible by design |
 | `max_design_review_rounds` | `5` | Max design review rounds |
 | `max_impl_step_review_rounds` | `5` | Max code review rounds per implementation step |
 | `max_final_review_rounds` | `3` | Max final review rounds |
-| `worktree_root` | `../{repo}-worktrees/{branch}` (sibling of the repo) | Root directory for the project checkout (Q2) |
-| `untracked_include` | empty | Comma-separated gitignored paths to also copy from the repo working copy (e.g. `.local/`) (Q2) |
-| `untracked_exclude` | empty | Comma-separated untracked paths to exclude from copying (Q2) |
+| `worktree_root` | `../{repo}-worktrees/{branch}` (sibling of the repo) | Root directory for the project checkout (the local clone; the name is historical from the worktree-based draft) |
+| `untracked_include` | empty | Comma-separated gitignored paths to also copy from the repo working copy (e.g. `.local/`) |
+| `untracked_exclude` | empty | Comma-separated untracked paths to exclude from copying |
 | `read_only_mount_paths` | empty | Comma-separated host paths to mount read-only in the container (e.g. dependency repos) |
-| `tools_mount_paths` | empty | Comma-separated extra tool-config host paths to mount read-only (Q5) |
-| `git_user_name`, `git_user_email` | empty | Git identity fallback when `~/.gitconfig` is absent (Q5) |
+| `tools_mount_paths` | empty | Comma-separated extra tool-config host paths to mount read-only |
+| `git_user_name`, `git_user_email` | empty | Git identity fallback when the clone has no resolvable identity (R3 step 1) |
+
+The three `max_*_review_rounds` parameters govern every review loop and
+their values are passed to the agents via env vars (R6); the round counts
+in the unattended prompt template are examples, not defaults.
 
 ### R3 — SOP steps (host-side, supervised)
 
-1. **Project checkout (not a git worktree)** (Q8): create the local clone
+1. **Project checkout (not a git worktree)**: create the local clone
    `{worktree_root}` from `project_git_repo` if it does not exist, with
-   `project_git_branch` checked out (`git clone --local <repo> <root>` +
-   `git checkout -b` if the branch is new). `git clone` / `gh repo clone`
-   runs on the host under human approval; if the parameter is a remote URL,
-   credentials are handled by the supervised host session. Submodules via
+   `project_git_branch` checked out (`git clone --no-local <repo> <root>` +
+   `git checkout -b` if the branch is new). `--no-local` forces a real file
+   copy; the default local clone's hardlinks do not cross the container
+   mount boundary sanely. `git clone` / `gh repo clone` runs on the host
+   under human approval; if the parameter is a remote URL, credentials are
+   handled by the supervised host session. Submodules via
    `--recurse-submodules` in the same step.
+   - **Existing `{worktree_root}`**: if the directory already exists, it
+     MUST be a git repository with a clean working tree on
+     `{project_git_branch}` — otherwise the step fails fast (exit 2) with
+     a hint. This makes a same-parameter rerun a resume, and parameter
+     drift loud instead of silently committing to the wrong branch.
    - **Fail fast** if tracked files in the source working copy have
      uncommitted modifications: abort and ask the operator to commit or
-     stash first (Q3).
+     stash first.
    - Copy untracked-but-not-gitignored files from the repo working copy
      into the checkout (`git ls-files --others --exclude-standard`),
      honoring `untracked_include` (add to the copy set) and
-     `untracked_exclude` (remove) (Q2).
+     `untracked_exclude` (remove).
+   - **Git identity resolution**: after the clone, run
+     `git config user.name` / `git config user.email` in `{worktree_root}`.
+     If either is empty, the `git_user_name` / `git_user_email` parameters
+     MUST be set; their values are passed into the container as
+     `GIT_AUTHOR_*` / `GIT_COMMITTER_*` env vars — regardless of whether a
+     `~/.gitconfig` exists (a present file may still lack identity). If
+     neither the effective config nor the parameters yield an identity,
+     fail fast (exit 3): the Manager's first `git commit` would otherwise
+     die mid-run with nobody inside the container to fix it.
 2. **PDD project scaffold**: as specified by `skills/pdd/SKILL.md` step 1,
    extended with:
    - create `{project_dir}/summary.md` containing a `## Project parameters`
@@ -108,11 +134,26 @@ Consolidated from `idea-honing.md` (question numbers in brackets).
      made on the host by the top-level agent (supervised).
 3. **Container launch**: verify the image exists (`docker image inspect`);
    **fail fast** if missing with the exact command to run
-   (`setup.sh` at its absolute path) (Q6). Then generate the per-run
-   container config and agent files (R6), and launch the container (R5).
-4. **Report**: print the container name and the commands to follow logs
+   (`setup.sh` at its absolute path). Then generate the per-run container
+   config and agent files (R6), and launch the container (R5). The
+   container's baked entrypoint starts the Manager session automatically —
+   there is no manual start step.
+4. **Report**: print the container name, the commands to follow logs
    (`docker logs -f <name>`) and open a shell (`docker exec -it <name>
-   bash`), and where the PR summary will appear.
+   bash`), where the PR summary will appear, and the exact host-side
+   commands to publish the branch (pushing happens **from
+   `{worktree_root}` on the host, never inside the container**):
+   - if the clone's `origin` is a local path (the default
+     `project_git_repo` case), print
+     `git -C {worktree_root} remote set-url origin <url>` first, with
+     `<url>` taken from the source repo's own `origin` (skipped when
+     `project_git_repo` was a remote URL, and when the source repo has no
+     `origin` — then a hint to add one);
+   - then `git -C {worktree_root} push -u origin {project_git_branch}`.
+   - The report also notes that `{worktree_root}` is live-mounted into the
+     running container: inspect freely, but do not run git or edit files
+     there while the run is active (races with the Manager's commits);
+     after the run ends it is an ordinary git checkout on the host.
 
 ### R4 — Setup and image build scripts
 
@@ -123,57 +164,81 @@ Consolidated from `idea-honing.md` (question numbers in brackets).
   `-harness vibe` is the only supported value today; any other value fails
   with an explicit error. The script calls `build-image.sh`.
 - `scripts/build-image.sh` — builds the Docker image (separate script so
-  the image can be rebuilt/updated quickly without a full setup run) (Q6).
+  the image can be rebuilt/updated quickly without a full setup run).
   Build context `skills/`, dockerfile
   `-f skills/autonomous-pdd/assets/Dockerfile` (the context must include
-  the sibling skill trees, which the Dockerfile `COPY`s) (Q6).
+  the sibling skill trees, which the Dockerfile `COPY`s).
 
 ### R5 — Docker image and container
 
 - Base image: `debian:bookworm-slim` (glibc; alpine/musl breaks sdkman/Java
   and Node tooling). Fixed non-root user `agent` (home `/home/agent`).
-- Preinstalled in the image: `uv`, Mistral Vibe CLI (pinned version), `opencode`,
-  `sdkman`, `nvm` + LTS Node, plus `git`, `curl`, `bash`, `ca-certificates`,
-  `unzip`, `zip`, `procps`, `ripgrep`.
+- Preinstalled in the image: `uv`, Mistral Vibe CLI (pinned version),
+  `opencode`, `sdkman`, `nvm` + LTS Node, plus `git`, `curl`, `bash`,
+  `ca-certificates`, `unzip`, `zip`, `procps`, `ripgrep`.
 - The image bakes the **three base skills** — `pdd`, `ponytail-review`,
   `codebase-summary` — at `/opt/skills/` (read-only). `ponytail-review-pdd`
   is deliberately **not** baked (agents must not have it).
 - Container launch:
-  - Name `{project_git_branch}`, suffix `-1`, `-2`, … if taken.
+  - Name: `{project_git_branch}` **sanitized to Docker's container-name
+    rule** (`[a-zA-Z0-9][a-zA-Z0-9_.-]+`; invalid characters become `-`,
+    e.g. `feature/login` → `feature-login`; the branch parameter itself is
+    never modified), suffix `-1`, `-2`, … if taken.
   - `docker run -d -it` (no `--rm`; optionally `--init`).
-  - The Manager session runs in **programmatic mode** with
-    `--output streaming` so `docker logs` is readable progress (not TUI
-    escape codes).
-  - Env: `-e MISTRAL_API_KEY` forwarded from the host (**fail fast** when
-    unset), plus the R6 env vars.
+  - **Entrypoint**: the image's ENTRYPOINT is a baked `run-manager.sh`
+    (from the skill's `scripts/`, copied into the image alongside the
+    skills). It starts the Manager session in programmatic mode with
+    cwd `/workspace`:
+    `vibe --agent pdd-manager --trust --output streaming --add-dir {each
+    PDD_RO_PATHS entry} --output-dir /home/agent/.vibe/export.json
+    --prompt "$(cat /home/agent/.vibe/manager-prompt.md)"`, plus run
+    bounding flags (`--max-turns`). `docker logs -f <name>` therefore
+    streams progress from the first message; no manual start step exists.
+  - Env: `MISTRAL_API_KEY` forwarded from the host via
+    `--env-file {run_dir}/env.txt` (**fail fast** when unset on the host;
+    the file is mode 600 so the key stays out of `docker inspect`
+    metadata), plus the R6 env vars and, when required by R3 step 1,
+    `GIT_AUTHOR_*` / `GIT_COMMITTER_*`.
 - Mounts (fixed internal paths; the variable external side binds at run
-  time) (Q7):
-  - `{worktree_root}` → `/workspace` (**read-write**).
+  time):
+  - `{worktree_root}` → `/workspace` (**read-write**). This is a plain
+    host directory bind-mounted live: every file the agents write is
+    immediately visible on the host at `{worktree_root}`, and vice versa.
   - Each `read_only_mount_paths` entry → `/ro/{basename}` (**read-only**;
     basename collisions get `_2`, `_3`, … suffixes).
-  - Default tool configs (**read-only**, missing paths silently skipped):
-    `~/.npmrc`, `~/.gitconfig`, `~/.cargo/`, `~/.sdkmanrc`-style dotfiles
-    as applicable; plus `tools_mount_paths` entries (Q5).
+  - **Fixed default tool-config mounts** (**read-only**, missing paths
+    silently skipped): `~/.npmrc`, `~/.gitconfig`, `~/.cargo/`,
+    `~/.gradle/`; plus `tools_mount_paths` entries.
   - **Read-write exception list (hardcoded in the skill)**: `~/.m2` →
     `/home/agent/.m2` — Maven writes its dependency cache there; a
-    read-only mount would break builds (Q5).
+    read-only mount would break builds.
   - Generated per-run vibe home → `/home/agent/.vibe` (**read-write**: the
-    session needs to write session logs and trusted-folder state).
-- `~/.gitconfig` mounted read-only when present; otherwise
-  `git_user_name`/`git_user_email` parameters set via `-e GIT_AUTHOR_NAME`,
-  `-e GIT_AUTHOR_EMAIL`, `-e GIT_COMMITTER_*` (Q5).
+    session needs to write session logs and trusted-folder state). The
+    run directory holding it is a **sibling of the checkout**
+    (`{worktree_root}.run/`), so none of the generated configuration can
+    leak into the agents' commits.
+- `~/.gitconfig` mounted read-only when present; identity resolution and
+  the `GIT_AUTHOR_*`/`GIT_COMMITTER_*` fallback are specified in R3 step 1
+  (the env vars are passed whenever the clone lacks a resolvable identity,
+  even if a `~/.gitconfig` exists without one).
 
 ### R6 — Generated per-run container configuration
 
-- A generated `config.toml` mounted at `/home/agent/.vibe/config.toml`:
+- Everything generated per run is written to a run directory
+  `{worktree_root}.run/` (sibling of the checkout, never inside it):
+  the vibe home (`config.toml`, agent files, the rendered manager prompt,
+  `env.txt` mode 600, session logs, the run export). It is mounted at
+  `/home/agent/.vibe`.
+- The generated `config.toml`:
   - `[[models]]` presets on the `mistral` provider with aliases
     `architect`, `reviewer-advanced`, `reviewer-basic`, `coder`, `manager`
     (GLM 5.3 = `zai-glm-5-3` precedent; Mistral Large 4; DeepSeek v4.1
     Flash), each with its thinking level (R8).
   - `skill_paths = ["/opt/skills"]` (baked skills).
-  - `max_subagents` / `max_concurrent_subagents` sized for the topology.
+  - `max_subagents = 4` (one per subagent role file),
+    `max_concurrent_subagents = 1` (the workflow is strictly sequential).
 - Generated agent files (`.vibe/agents/*.toml`), one per role (R8), with
-  **explicit allow/deny lists** — never `--yolo`/auto-approve (Q6):
+  **explicit allow/deny lists** — never `--yolo`/auto-approve:
   - denylisted for everyone: `git push`, branch creation, and remote
     operations (`git fetch`, `git pull`, `git remote`, `git clone`), plus
     destructive shell commands;
@@ -181,21 +246,40 @@ Consolidated from `idea-honing.md` (question numbers in brackets).
     `rev-parse`) allowed for all; only the **Manager** allows `git commit`
     and `git add`;
   - file tools (`read_file`, `write_file`, `edit`) allowed within
-    `/workspace` (`outside_workdir = "deny"` for the read-only mounts);
+    `/workspace`; writes outside `/workspace` stay denied
+    (`outside_workdir = "deny"` for the file tools), while read-only
+    mounts are **readable**: the session is launched with `--add-dir` for
+    every `PDD_RO_PATHS` entry (the repo's established
+    `outside_workdir = "deny"` + `--add-dir` pattern), and the `:ro` docker
+    mounts block writes at the kernel level regardless;
   - the no-grep-tool workaround from `.vibe/agents/ponytail-reviewer.toml`
     is copied into every agent's instructions: `rg` via bash for content
     search, `read_file` with offset/limit for line ranges, `sed`/`awk`
     denylisted.
-- Env var contract (set via `docker run -e`, referenced by all agent
-  prompts) (Q7):
+- **Union rule (session permissions)**: Vibe subagent tool rules only
+  **narrow** the parent session's permissions, never widen them. The
+  Manager session therefore carries the union of everything its subagents
+  need: file write tools within `/workspace`, `git add`/`git commit`, and
+  read access to every read-only mount. Each subagent file then narrows
+  from that union:
+  - **Reviewer**: `write_file` allowlist matches only its review artifacts
+    (`*-review-v{N}.md`), **never** rebuttal files (rebuttals belong to
+    the reviewed agent);
+  - **Architect** and **Coder**: file writes within `/workspace` (PDD
+    artifacts, rebuttals, code); no git commit;
+  - **Manager**: everything above plus `git add`/`git commit`; it is the
+    only committer.
+- Env var contract (set via `docker run -e` / the env file, referenced by
+  all agent prompts):
 
 | Env var | Fixed value | Meaning |
 | --- | --- | --- |
 | `PDD_PROJECT_DIR` | `/workspace/.agents/planning/{branch}` | PDD project directory |
 | `PDD_WORKTREE` | `/workspace` | Project checkout root (cwd of the session) |
 | `PDD_BRANCH` | `{branch}` | Branch name |
-| `PDD_RO_PATHS` | `/ro/{name},…` | Read-only reference mounts |
+| `PDD_RO_PATHS` | `/ro/{name},…` | Read-only reference mounts (drive the session's `--add-dir` grants) |
 | `PDD_MAX_*_ROUNDS` | values of the three round parameters | Review budgets |
+| `GIT_AUTHOR_*` / `GIT_COMMITTER_*` | values of `git_user_name`/`git_user_email` | Commit identity, passed only when R3 step 1 found no identity in the clone |
 
 ### R7 — Agents and their tasks (inside the container)
 
@@ -205,18 +289,28 @@ read-only/read-write flags) and the unattended clause ("You must complete
 this task fully unattended… research to figure out the answer, use your
 best judgement"). Inter-agent communication is via **artifacts on disk**;
 subagents return minimal text. Agent instructions stay harness-specific
-templates in `harness/vibe/` (not abstracted into skills) (rough idea).
+templates in `harness/vibe/` (not abstracted into skills — a hard
+requirement).
 
 | Agent | `agent_type` | Model (alias) | Thinking | Tasks |
 | --- | --- | --- | --- | --- |
-| Manager | `agent` | DeepSeek v4.1 Flash (`manager`) | max | Orchestrate the whole workflow (below); the only agent with `git commit`; commits every phase/round/step |
+| Manager | `agent` | DeepSeek v4.1 Flash (`manager`) | max | Orchestrate the whole workflow (below); the only agent with `git commit`; commits every phase/round/step; on session start, reconstruct the current phase from `git log` (commit messages map 1:1 to phases) plus `summary.md` and continue from there (resume clause, R8) |
 | Architect | `subagent` | Mistral Large 4 (`architect`) | high | Codebase summary (create/refresh via `codebase-summary` skill; monorepos: read the right ones); interleave requirements clarification and research autonomously; produce the design; address design reviews with rebuttals; write implementation plan + summary phases after design approval |
-| Reviewer | `subagent` | GLM 5.3 (`reviewer-advanced`) — Mistral Large 4 (`reviewer-basic`) for basic code-review rounds | max | Review design (design + rough-idea compliance + idea-honing consistency), implementation steps (plan compliance), and final review, via the `ponytail-review` skill; take rebuttals into account |
+| Reviewer | `subagent` | GLM 5.3 (`reviewer-advanced`) — Mistral Large 4 (`reviewer-basic`) for basic code-review rounds | max | Review design (design + rough-idea compliance + clarification consistency), implementation steps (plan compliance), and final review, via the `ponytail-review` skill; take rebuttals into account |
 | Coder | `subagent` | DeepSeek v4.1 Flash (`coder`) | max | Implement plan steps; address code reviews with fixes + rebuttals; address final reviews |
 
 Reviewer instance variants (basic vs advanced) are two generated agent
 files from the same template with different `active_model` and description
 (naming: `pdd-reviewer-basic`, `pdd-reviewer-advanced`).
+
+**Design-review scoping**: `ponytail-review` is a *code* review process;
+design reviews reuse it on a document, and the Reviewer template states
+the mapping explicitly — the reviewed "change" is
+`design/detailed-design.md` (its delta against the previous `-r{J}`
+revision, or the whole document in round 1), the "callers" are the rough
+idea and the clarification record (compliance + consistency), and the
+environment is the repo's conventions. Code reviews keep the ordinary
+diff-based reading.
 
 ### R8 — Manager workflow (review loops)
 
@@ -250,21 +344,33 @@ flowchart TD
     PRS --> E([End: human pushes branch,<br>opens PR])
 ```
 
-Loop semantics (Q4):
+Loop semantics:
 
 - A **round** = one review plus the corresponding rebuttal/fixes.
-- **Early stop**: each loop ends as soon as the Reviewer's verdict is an
-  approval ("ship it"); otherwise it runs at most the configured rounds.
+- **Early stop**: each loop ends as soon as `verdict.sh` reports approval
+  for the review file; otherwise it runs at most the configured rounds.
 - **Per-step code reviews are sequential**: the basic reviewer completes
-  all of its rounds (ship it or budget exhausted) before the advanced
+  all of its rounds (approval or budget exhausted) before the advanced
   reviewer starts; the step's loop ends when **both** have approved or
   exhausted their budgets. Budget split: `floor(n/2)` basic rounds,
   `n - floor(n/2)` advanced rounds (n = `max_impl_step_review_rounds`).
-- Approval detection is **deterministic**: a baked helper script
-  (`/opt/skills/...` sibling `bin/verdict.sh`, part of the skill's
-  `scripts/` copied into the image) parses the review file for the
-  `ponytail-review` verdict line (`Verdict: Ship.` and variants without
-  numbered fixes). The Manager must use it rather than eyeballing prose.
+- **Approval detection is deterministic**: a baked helper script
+  (`bin/verdict.sh`, part of the skill's `scripts/` copied into the image)
+  parses the review file; the Manager MUST use it rather than eyeballing
+  prose. Approval is either a `Verdict: Ship` line **or** the skill's
+  no-findings ending `Looks good. Ship.` (markdown bold tolerated,
+  case-insensitive) — `ponytail-review` omits the `Verdict:` line entirely
+  when it finds nothing, so both forms are approvals. A `Verdict: fix …`
+  line is a fix; as a fallback, any numbered finding under a `Must fix`
+  heading counts as a fix even without a parseable verdict line. A review
+  with no parseable signal exits 1 (Manager retries once, then records
+  and proceeds per the error table).
+- **Resume**: all durable state is in `/workspace` (artifacts plus git
+  history). If a Manager session stops early (exit 2/3), re-running
+  `launch-container.sh` with the same parameters starts a fresh container
+  over the same checkout; the Manager's resume clause makes it reconstruct
+  its phase from `git log` + `summary.md` and continue without redoing
+  completed phases.
 - When a budget is exhausted without approval, the Manager proceeds to the
   next phase and records the open findings in `summary.md` (never blocks
   forever; never silently drops findings).
@@ -275,9 +381,11 @@ Loop semantics (Q4):
   (`rough-idea.md`, `idea-honing.md`, `research/`, `design/`,
   `implementation/`, plus `summary.md` created at scaffold time).
 - **The latest version of every artifact has the canonical name**; older
-  versions carry a version qualifier. When an artifact is revised, the
-  current file is first moved to its `-v{J}` name (J = 1, 2, … in revision
-  order): `design/detailed-design.md` → `design/detailed-design-v1.md`, etc.
+  versions carry a **revision** qualifier `-r{J}` (J = 1, 2, … in revision
+  order): `design/detailed-design.md` → `design/detailed-design-r1.md`,
+  etc. The revision suffix is deliberately distinct from review-round
+  numbering: `detailed-design-review-v{n}.md` is a review round, `-r{J}`
+  an artifact revision.
 - Reviews (written by the Reviewer) and rebuttals (written by the reviewed
   agent) are named per round, never overwritten:
   - Design: `design/detailed-design-review-v{n}.md`,
@@ -285,19 +393,22 @@ Loop semantics (Q4):
   - Code, step m: `implementation/step-{m}-review-v{n}.md`,
     `implementation/step-{m}-review-v{n}-rebuttal.md`
   - Final: `summary-review-v{n}.md`, `summary-review-v{n}-rebuttal.md`
-- **Artifact-path rule** (Q7): all artifacts use worktree-relative paths;
+- **Artifact-path rule**: all artifacts use checkout-relative paths;
   absolute paths appear only in runtime config and env vars.
 - Commits: the Manager commits every new or modified file at each phase,
-  review round, and implementation step — **irrespective of repo
-  `.gitignore` files** (PDD artifacts are always committed, e.g. with
-  `git add -f` for ignored paths). Commit messages map 1:1 to phases:
+  review round, and implementation step. **`git add -f` only inside
+  `{project_dir}`** (PDD artifacts are always committed, irrespective of
+  repo `.gitignore` files); everywhere else a normal `git add` that
+  respects `.gitignore` — otherwise a single build would commit its whole
+  `dist/`/`.venv/` output. Commit messages map 1:1 to phases:
   `PDD project setup for {branch}` (host), `PDD design for {branch}`,
   `PDD design review round {n}`, `PDD implementation plan for {branch}`,
   `PDD implementation step {m}`, `PDD code review step {m} round {n}`,
   `PDD final review round {n}`, `PDD summary update`.
 - The flow ends with a `## PR summary` section appended to `summary.md`
-  (following any repo PR template); **a human pushes the branch and opens
-  the PR** (Q1).
+  (following any repo PR template); **a human pushes the branch from
+  `{worktree_root}` on the host and opens the PR** (the exact commands are
+  printed by SOP step 4; agents never push).
 
 ## Architecture Overview
 
@@ -310,6 +421,7 @@ graph TB
         GR[(project_git_repo<br>local clone source)]
     end
     subgraph DOCKER[Docker container — unattended]
+        EP[ENTRYPOINT run-manager.sh]
         subgraph VIBE[vibe CLI programmatic mode]
             M[Manager agent<br>only git commit access]
             M -->|delegates| AR[Architect subagent]
@@ -317,28 +429,32 @@ graph TB
             M -->|delegates| CO[Coder subagent]
         end
         OPT[(/opt/skills<br>baked: pdd, ponytail-review,<br>codebase-summary)]
-        CFG[(/home/agent/.vibe<br>generated config + agents)]
+        CFG[(/home/agent/.vibe<br>run dir mount: config + agents<br>+ env file + session logs)]
     end
-    WT[(/workspace<br>clone of project_git_repo<br>rw mount = worktree_root)]
+    WT[(/workspace<br>clone of project_git_repo<br>rw bind mount = worktree_root)]
     RO[(/ro/*<br>read-only reference mounts)]
     HU -->|approves shell| ZA
     ZA --- SOP
-    SOP -->|git clone| GR
+    SOP -->|git clone --no-local| GR
     GR --> WT
     SOP -->|docker run| DOCKER
+    EP -->|starts| VIBE
     WT --> DOCKER
     RO --> DOCKER
     OPT --> VIBE
     CFG --> VIBE
     M -->|artifacts + commits| WT
-    WT -->|PR summary| HU
+    WT -->|PR summary + host-side push| HU
 ```
 
 **Data flow**: all durable state lives in `/workspace` (the PDD project
 directory, code, reviews, rebuttals, commits). Subagents communicate through
 these on-disk artifacts and return only minimal text to the Manager, so the
 Manager's context stays small and every intermediate result is inspectable
-by the human after the run.
+by the human after the run — or during it, since `/workspace` is a live bind
+mount of `{worktree_root}`. The entrypoint starts the Manager session at
+launch, so its streaming output is on `docker logs` from the first message;
+publishing the branch is a host-side push from `{worktree_root}`.
 
 ## Components and Interfaces
 
@@ -347,22 +463,23 @@ by the human after the run.
 ```
 skills/autonomous-pdd/
 ├── SKILL.md                    # SOP: parameters, steps, RFC 2119 constraints
-├── README.md                   # user manual (Q6)
+├── README.md                   # user manual; parameters govern; manual resume
 ├── scripts/
 │   ├── setup.sh                # -g / -harness vibe; installs files; calls build-image.sh
 │   ├── build-image.sh          # docker build -f assets/Dockerfile (context: skills/)
-│   ├── create-project.sh       # SOP step 1: clone + untracked copy + fail-fast checks
+│   ├── create-project.sh       # SOP step 1: clone + untracked copy + fail-fast checks + identity
 │   ├── scaffold-pdd.sh         # SOP step 2: PDD dirs + summary.md + parameters section
-│   ├── gen-container-config.sh # SOP step 3a: vibe config + agent files from harness/vibe templates
-│   ├── launch-container.sh    # SOP step 3b: image check (fail fast) + docker run + report
-│   └── verdict.sh              # deterministic 'Verdict: Ship' parser (also baked into image)
+│   ├── gen-container-config.sh # SOP step 3a: run dir with vibe config + agent files + env.txt
+│   ├── launch-container.sh    # SOP step 3b: image check + name sanitization + docker run + report
+│   ├── run-manager.sh          # baked ENTRYPOINT: starts the Manager session (streaming)
+│   └── verdict.sh              # deterministic approval parser (also baked into image)
 ├── assets/
-│   └── Dockerfile              # debian:bookworm-slim base, pinned tools, baked skills
+│   └── Dockerfile              # debian:bookworm-slim base, pinned tools, baked skills + entrypoint
 ├── harness/
 │   └── vibe/
 │       ├── agents/             # .toml templates: manager, architect, reviewer-*, coder
 │       ├── config.toml.tpl     # models, skill_paths, subagent limits
-│       └── manager-prompt.md.tpl  # workflow prompt incl. the mermaid diagram
+│       └── manager-prompt.md.tpl  # workflow prompt incl. the mermaid diagram + resume clause
 └── references/
     └── references.md           # docker + vibe doc links
 ```
@@ -379,11 +496,12 @@ stdout/stderr discipline from `run-review.sh`).
 
 | Script | Inputs | Outputs / effects |
 | --- | --- | --- |
-| `create-project.sh` | params R2 | creates `{worktree_root}` clone + branch; copies untracked files; exits 2 with a stash/commit hint on dirty tracked files |
+| `create-project.sh` | params R2 | creates `{worktree_root}` clone (`git clone --no-local`) + branch; verifies an existing `{worktree_root}` (git repo, clean, on `{project_git_branch}`) or exits 2; copies untracked files; resolves git identity (exit 3 when neither config nor parameters yield one); exits 2 with a stash/commit hint on dirty tracked source files |
 | `scaffold-pdd.sh` | `{worktree_root}`, `branch`, `rough_idea_path` | creates `{project_dir}` tree, copies rough idea, writes `summary.md` with `## Project parameters`; prints the initial commit message (commit performed by host agent) |
-| `gen-container-config.sh` | params R2 | writes the generated config + agent files to a run directory; prints the env-var table for `docker run` |
-| `launch-container.sh` | params R2 | verifies image (exit 3 with setup instructions if missing), computes container name with `-1`/`-2` suffix, builds the `docker run` invocation, starts it detached, prints follow-along commands |
-| `verdict.sh` | path to a review file | exit 0 + `ship` on approval, exit 0 + `fix` otherwise; exit 1 on missing/unparseable verdict |
+| `gen-container-config.sh` | params R2 | writes the run directory `{worktree_root}.run/` (config, agent files, manager prompt, `env.txt` mode 600); prints the env-var table for `docker run` |
+| `launch-container.sh` | params R2 | verifies image (exit 3 with setup instructions if missing), sanitizes the container name from the branch, builds the `docker run` invocation (bind mounts rw/ro, `--env-file`, env vars), starts it detached, prints follow-along and branch-publish commands |
+| `run-manager.sh` (baked into the image) | env contract | execs the Manager session: programmatic mode, `--output streaming`, `--add-dir` per `PDD_RO_PATHS`, `--output-dir` export; stdout is what `docker logs` shows |
+| `verdict.sh` | path to a review file | exit 0 + `ship` on approval (`Verdict: Ship.` **or** `Looks good. Ship.`); exit 0 + `fix` on a `Verdict: fix …` line or any numbered `Must fix` finding; exit 1 on a file with no parseable signal |
 | `setup.sh` / `build-image.sh` | `-g`, `-harness`, TARGET | install files; build + tag the image (`autonomous-pdd:v{version}`, plus `:latest`) |
 
 ## Data Models
@@ -395,9 +513,9 @@ summary.md                      # parameters section; appended by Architect, Man
 rough-idea.md                   # copy of rough_idea_path content
 idea-honing.md                  # Architect's autonomous clarification log
 research/*.md
-design/detailed-design.md       # latest; -v{J} for older revisions
+design/detailed-design.md       # latest; -r{J} for older revisions
 design/detailed-design-review-v{n}.md[-rebuttal]
-implementation/plan.md          # latest; -v{J} for older revisions
+implementation/plan.md           # latest; -r{J} for older revisions
 implementation/step-{m}-review-v{n}.md[-rebuttal]
 summary-review-v{n}.md[-rebuttal]
 ```
@@ -406,9 +524,12 @@ summary-review-v{n}.md[-rebuttal]
 
 ### Verdict grammar (parsed by `verdict.sh`)
 
-- Approval: final verdict line starting `Verdict: Ship` (case-insensitive,
-  no trailing numbered fixes).
-- Otherwise: `fix` (the Manager records open findings).
+- Approval: a line matching `Verdict: Ship` **or** the no-findings ending
+  `Looks good. Ship.` (case-insensitive, markdown bold tolerated).
+- Fix: a `Verdict: fix …` line; fallback: any numbered finding under a
+  `Must fix` heading.
+- Anything else: no parseable signal (exit 1; the Manager retries once,
+  then records the failure and proceeds or stops per the error table).
 
 ### Commit message grammar
 
@@ -418,15 +539,18 @@ summary-review-v{n}.md[-rebuttal]
 
 | Condition | Behavior |
 | --- | --- |
-| Dirty tracked files in source repo (Q3) | Exit 2, tell operator to commit or stash |
+| Dirty tracked files in source repo | Exit 2, tell operator to commit or stash |
+| `{worktree_root}` exists but is not a git repo / not on `{project_git_branch}` / dirty | Exit 2 with a hint (same-parameter rerun = resume; otherwise fix the parameter or remove the directory) |
+| No resolvable git identity (clone config and parameters both empty) | Exit 3 before `docker run` — commits would fail mid-run unattended |
 | Rough idea path missing / not a file | Exit 2 before any side effect |
-| Image missing (Q6) | Exit 3, print absolute-path `setup.sh` command |
+| Image missing | Exit 3, print absolute-path `setup.sh` command |
 | `docker` or `rg` missing | Exit 3 at SOP start |
 | `MISTRAL_API_KEY` unset on host | Exit 3 before `docker run` |
-| Container name taken | Suffix `-1`, `-2`, … |
+| Container name taken | Suffix `-1`, `-2`, … (after sanitization) |
 | Mount path in `read_only_mount_paths` missing | Fail fast with the offending path (explicit beats silent for data the agents need); `tools_mount_paths` and defaults skip missing paths silently |
 | Review budget exhausted without approval | Proceed; record open findings in `summary.md` |
-| Manager session exit code 2/3 (API/runtime failure, limit reached) | Container persists; SOP report tells the operator how to inspect (`docker exec`), and the README documents manual resume |
+| Review file with no parseable verdict signal | `verdict.sh` exit 1; Manager retries the round once, then records the failure in `summary.md` and proceeds if the phase allows, otherwise stops cleanly |
+| Manager session exit 2/3 (API/runtime failure, limit reached) | Container persists; **resume = re-run `launch-container.sh` with the same parameters** — the Manager reconstructs its phase from `git log` + `summary.md` and continues; the README documents this |
 | Subagent returns nothing usable | Manager retries once, then records the failure in `summary.md` and proceeds if the phase allows, otherwise stops cleanly |
 
 ## Testing Strategy
@@ -436,16 +560,23 @@ summary-review-v{n}.md[-rebuttal]
 - **Hermetic suite** `tests/test-autonomous-pdd.sh` (discovered by
   `make test`), using fixture git repos under a temp dir and a stubbed
   `docker` binary:
-  - `create-project.sh`: clean clone; new branch; dirty tracked files
-    (exit 2); untracked copy with include/exclude.
+  - `create-project.sh`: clean clone (`--no-local`); new branch; dirty
+    tracked source files (exit 2); untracked copy with include/exclude;
+    existing `{worktree_root}` on the wrong branch / dirty (exit 2);
+    identity resolution (gitconfig; parameters; neither → exit 3).
   - `scaffold-pdd.sh`: tree layout; `## Project parameters` content.
-  - `gen-container-config.sh`: golden-file check of generated `config.toml`
-    and agent files; denylists present for every agent; only Manager has
-    `git commit`.
+  - `gen-container-config.sh`: golden-file check of the run directory
+    (`config.toml` + agent files): denylists present for every agent; only
+    Manager has `git commit`; union rule in the Manager file; `--add-dir`
+    entries for every `PDD_RO_PATHS`; reviewer write-allowlist excludes
+    rebuttal files; `env.txt` mode 600.
   - `launch-container.sh`: image-missing fail fast (exit 3 + hint);
-    name suffixing; `docker run` argument construction (mounts rw/ro flags,
-    env vars).
-  - `verdict.sh`: ship/fix/missing-verdict cases.
+    name sanitization (`feature/login` → `feature-login`) and suffixing;
+    `docker run` argument construction (mounts rw/ro flags, `--env-file`,
+    env vars); branch-publish command printing (set-url + push, with the
+    remote-URL cases).
+  - `verdict.sh`: `Verdict: Ship.`; `Looks good. Ship.`; `Verdict: fix …`;
+    `Must fix` fallback; missing signal (exit 1).
   - `setup.sh`: local/global targets with a temp TARGET; `-harness` unknown
     value error.
 - **E2E suite** `tests/test-e2e-autonomous-pdd.sh` (runs only with
@@ -462,45 +593,60 @@ summary-review-v{n}.md[-rebuttal]
 
 | Choice | Alternatives | Rationale |
 | --- | --- | --- |
-| `debian:bookworm-slim` base | alpine, ubuntu | glibc required by sdkman/Java/Node tooling; small and boring (research/docker.md) |
-| Manager in programmatic mode, `--output streaming` | interactive TUI in container, `--output text` | no approval prompts possible; readable `docker logs` progress (research/vibe-cli.md) |
-| Explicit allow/deny lists (Q6) | `--yolo`/auto-approve | repo convention; keeps `git push`/branch-creation denylisted; least privilege |
-| Plain local clone (Q8) | git worktree with mirrored layout (a) / same host paths (c) | trivial git plumbing inside the container, fixed `/workspace` mount; branch only exists in the clone until the human pushes — acceptable since agents never push |
-| Baked skills + pinned harness in image (Q6) | runtime mounts of host skills | reproducibility and host independence; image rebuild is a deliberate, supervised step |
-| `env`-driven fixed paths (Q7) | per-run host-path mirroring | generated config stays nearly templatable; artifacts protected by the worktree-relative-path rule |
-| One skill, `harness/<name>/` subtree (R1) | separate per-harness skills | the rough idea forbids abstracting agent instructions (harness-dependent); a directory boundary is the smallest extension point |
+| `debian:bookworm-slim` base | alpine, ubuntu | glibc required by sdkman/Java/Node tooling; small and boring |
+| Plain local clone, `git clone --no-local` | git worktree with mirrored layout (a) / same host paths (c) | trivial git plumbing inside the container; fixed `/workspace` mount. A worktree would force the main repo's `.git` into the container **read-write** (worktree commits write into the main repo), widening the blast radius of an unattended run; the clone confines damage to a disposable directory. The checkout stays a plain host directory bind-mounted rw, so the host retains live access to files and git at all times; the branch is pushed from the clone (printed commands) |
+| Manager started by the baked image entrypoint | `docker exec` from the SOP after launch; manual start | the run starts at launch; logs stream from the first message; resume = re-run the launcher |
+| Manager in programmatic mode, `--output streaming` | interactive TUI in container, `--output text` | no approval prompts possible; readable `docker logs` progress |
+| Explicit allow/deny lists | `--yolo`/auto-approve | repo convention; keeps `git push`/branch-creation denylisted; least privilege |
+| Union rule: Manager session carries the union of subagent permissions | per-subagent grants alone | Vibe subagent rules only narrow the parent's, never widen — without the union the Coder's first write is denied |
+| `--add-dir` for read-only mounts | `outside_workdir = "deny"` alone | `deny` blocks reads too; `--add-dir` grants reads while `:ro` mounts and the deny rule keep writes blocked |
+| `--env-file` (mode 600, run dir) for `MISTRAL_API_KEY` | `-e` | keeps the key out of `docker inspect` metadata; the file lives outside the checkout so it cannot leak into commits |
+| Baked skills + pinned harness in image | runtime mounts of host skills | reproducibility and host independence; image rebuild is a deliberate, supervised step |
+| `env`-driven fixed paths | per-run host-path mirroring | generated config stays nearly templatable; artifacts protected by the checkout-relative-path rule |
+| One skill, `harness/<name>/` subtree (R1) | separate per-harness skills | agent instructions are harness-dependent by requirement; a directory boundary is the smallest extension point |
 
 ### B. Research findings summary
 
 - Vibe subagents are delegation-only, text-returning, never wider than the
   parent session's permissions → the Manager session carries the union of
-  permissions; subagent files narrow them (research/vibe-cli.md).
-- `ponytail-review` ends with a machine-parseable `Verdict:` line → the
-  approval signal (research/existing-skills.md).
+  permissions; subagent files narrow them.
+- `ponytail-review` ends with a machine-parseable verdict line — but a
+  findings-free review ends `Looks good. Ship.` with **no** `Verdict:` line
+  at all, so the approval parser must accept both forms (and fall back to
+  `Must fix` findings).
 - Vibe has no `grep` tool; the `rg` + `read_file` offset/limit workaround
   from `.vibe/agents/ponytail-reviewer.toml` is reused in all agent
-  templates (research/vibe-cli.md, research/existing-skills.md).
+  templates.
 - `MISTRAL_API_KEY` must be forwarded into the container (no keyring/wizard
-  there) (research/vibe-cli.md).
+  there).
 - Git worktree pointers are absolute and commits write into the main
-  repo's `.git` → worktrees don't survive fixed-path container mounts;
-  clone chosen (research/docker.md, Q8).
+  repo's `.git` → worktrees don't survive fixed-path container mounts, and
+  making them survive would mean a read-write mount of the main repo's
+  `.git` inside the unattended container; clone chosen.
+- Docker container names must match `[a-zA-Z0-9][a-zA-Z0-9_.-]+` — branch
+  names with `/` must be sanitized before use as a container name (the
+  branch parameter itself is never modified).
 
 ### C. Alternative approaches considered
 
 - **Mount host harness dirs read-only at run time** (original rough idea):
-  rejected in favor of baking into the image (Q6) — reproducibility,
+  rejected in favor of baking into the image — reproducibility,
   fewer launch-time failure modes.
 - **`assets/Makefile` install target** (proposed mid-honing): dropped — the
   setup script plus separate `build-image.sh` is one implementation and
-  one entry point (Q6).
+  one entry point.
 - **Manager opens the PR via `gh`** — rejected: agents never push; the flow
-  ends at the PR summary (Q1).
+  ends at the PR summary.
 - **`git worktree`** — replaced by a local clone for container
-  compatibility (Q8).
+  compatibility: the worktree's `.git` pointer is host-absolute and its
+  commits write into the main repo's `.git`, which would have to be
+  mounted read-write into the unattended container (blast radius); the
+  alternative of mirroring host paths inside the container would work but
+  gives up fixed internal paths and per-run template-ability.
 - **Shared/rehardlinked clones** to save disk: `--shared` uses absolute
   alternates paths (same container-mount breakage) and `--local` hardlinks
-  don't cross the mount boundary sanely; a full clone is the robust choice.
+  don't cross the mount boundary sanely; `--no-local` (full copy) is the
+  robust choice.
 
 ### D. Constraints and limitations
 
@@ -512,6 +658,12 @@ summary-review-v{n}.md[-rebuttal]
 - The container needs the Docker daemon socket access implied by
   `docker run` from the host (standard local Docker; no remote/podman
   support claimed).
+- The generated run directory (`{worktree_root}.run/`, including
+  `env.txt` with the API key) is a host sibling of the checkout, outside
+  the repo, and never committed.
+- Publishing the branch is a host-side push from `{worktree_root}`; while
+  a run is active the operator should treat `{worktree_root}` as read-only
+  from the host (races with the Manager's commits).
 - Human cost: one supervised SOP run (approvals for clone + docker), then
   an unattended session; token spend is bounded by `--max-turns` on the
   Manager session and the review round budgets.
