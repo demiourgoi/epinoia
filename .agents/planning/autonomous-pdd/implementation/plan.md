@@ -313,6 +313,13 @@ basic context for every agent, R7).
   format check) and mypy via `uvx` over the skill scripts; the repo-level
   `ruff.toml` pins the rule set, CI installs uv, and the caches live under
   `.local/` (`.venv/`, `.ruff_cache/`, and `.mypy_cache/` are also ignored).
+- Review round 2 (`step-3-review-v2.md`): the round-1 fixes and the quality
+  gates landed in the pushed, ad-hoc-named
+  `autonomous-pdd: attend step 3 review 1` commit; it is not rewritten.
+  This round adopts the scaffold refactor (one local `run_git` helper) and
+  closes the step with the agreed grammar: `PDD implementation step 3` for
+  the implementation closure and `PDD code review step 3 round 2` for the
+  review artifacts. See `step-3-review-v2-rebuttal.md`.
 
 ## Step 4: Vibe harness templates and `gen_container_config.py`
 

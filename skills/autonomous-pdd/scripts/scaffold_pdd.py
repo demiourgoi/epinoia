@@ -32,6 +32,19 @@ def die(status: int, message: str) -> None:
     sys.exit(status)
 
 
+def run_git(
+    args: list[str], cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=None if cwd is None else str(cwd),
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=False,
+    )
+
+
 def positive_int(value: str) -> int:
     try:
         number = int(value)
@@ -72,13 +85,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def default_project_repo(fallback: str) -> str:
     if fallback:
         return fallback
-    result = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-        check=False,
-    )
+    result = run_git(["rev-parse", "--show-toplevel"])
     if result.returncode != 0:
         return ""
     return result.stdout.strip()
@@ -128,21 +135,11 @@ def main(argv: list[str]) -> int:
 
     if shutil.which("git") is None:
         die(3, "git is required")
-    ref = subprocess.run(
-        ["git", "check-ref-format", f"refs/heads/{args.project_git_branch}"],
-        capture_output=True,
-        check=False,
-    )
+    ref = run_git(["check-ref-format", f"refs/heads/{args.project_git_branch}"])
     if ref.returncode != 0:
         die(2, f"invalid branch name: {args.project_git_branch}")
 
-    top = subprocess.run(
-        ["git", "-C", str(checkout_root), "rev-parse", "--show-toplevel"],
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-        check=False,
-    )
+    top = run_git(["rev-parse", "--show-toplevel"], cwd=checkout_root)
     if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(
         checkout_root
     ):
@@ -151,13 +148,7 @@ def main(argv: list[str]) -> int:
             f"checkout_root is not the root of a git working tree: "
             f"{checkout_root} (fix --checkout-root or remove the directory)",
         )
-    current = subprocess.run(
-        ["git", "-C", str(checkout_root), "symbolic-ref", "--short", "-q", "HEAD"],
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-        check=False,
-    )
+    current = run_git(["symbolic-ref", "--short", "-q", "HEAD"], cwd=checkout_root)
     current_branch = current.stdout.strip() if current.returncode == 0 else ""
     if current_branch != args.project_git_branch:
         die(
