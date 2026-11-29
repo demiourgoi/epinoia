@@ -22,9 +22,10 @@ Key properties:
 - **Trust boundary**: remote git access, credentials, and the clone happen
   on the host under human supervision; inside the container git is
   local-only (`push`, branch creation, and remote operations denylisted).
-- **Reproducible toolkit**: the Docker image bakes the three base skills and
-  pinned harness CLIs; only per-run configuration and the project checkout
-  are mounted.
+- **Reproducible toolkit**: the Docker image bakes the three base skills
+  and the harness CLIs — Vibe pinned via a Dockerfile `ARG`, the rest
+  frozen per image by immutability; only per-run configuration and the
+  project checkout are mounted.
 - **Host-agnostic SOP**: deterministic logic lives in `scripts/`; the
   harness-specific surface is isolated in `harness/vibe/` templates and the
   generated container config.
@@ -53,9 +54,13 @@ Consolidated from the rough idea and the nine clarification rounds.
   - `README.md` — terse user manual: what it is, how to use it, how it works
     (image, agents, review loops, the two scripts). It states that the
     `max_*_review_rounds` parameters govern every loop (the prompt
-    template's "at most 3 review rounds" is an example, not a default), and
+    template's "at most 3 review rounds" is an example, not a default),
     documents manual resume (re-run `launch-container.sh` only — SOP
-    steps 3–4 — with the same parameters).
+    steps 3–4 — with the same parameters), and carries a **How-to**
+    section whose "Updating the Vibe CLI" subsection spells out the
+    procedure: bump `VIBE_VERSION` in `assets/Dockerfile`, run
+    `build-image.sh` (cached, fast rebuild), run the E2E smoke suite
+    against the new image before trusting it, and commit the bump.
   - `scripts/` — `setup.sh`, `build-image.sh`, and SOP helper scripts (R4).
   - `assets/Dockerfile` — the image recipe (R5).
   - `harness/vibe/` — harness-specific templates (agent files, config,
@@ -175,15 +180,32 @@ in the unattended prompt template are examples, not defaults.
   the image can be rebuilt/updated quickly without a full setup run).
   Build context `skills/`, dockerfile
   `-f skills/autonomous-pdd/assets/Dockerfile` (the context must include
-  the sibling skill trees, which the Dockerfile `COPY`s).
+  the sibling skill trees, which the Dockerfile `COPY`s). Updating the
+  Vibe CLI is a one-line `VIBE_VERSION` bump in the Dockerfile plus a
+  rebuild (R5 version policy).
 
 ### R5 — Docker image and container
 
 - Base image: `debian:bookworm-slim` (glibc; alpine/musl breaks sdkman/Java
   and Node tooling). Fixed non-root user `agent` (home `/home/agent`).
-- Preinstalled in the image: `uv`, Mistral Vibe CLI (pinned version),
-  `opencode`, `sdkman`, `nvm` + LTS Node, plus `git`, `curl`, `bash`,
+- Preinstalled in the image: `uv`, Mistral Vibe CLI, `opencode`,
+  `sdkman`, `nvm` + LTS Node, plus `git`, `curl`, `bash`,
   `ca-certificates`, `unzip`, `zip`, `procps`, `ripgrep`.
+- **Vibe CLI pinning and updates**: the Vibe CLI version is pinned by
+  `VIBE_VERSION` — an `ARG` default in `assets/Dockerfile`
+  (`uv tool install mistral-vibe==${VIBE_VERSION}`) — so a version bump
+  is a one-line, git-reviewable change; the Dockerfile is the single
+  source of truth for the pin (no duplicate flag on `build-image.sh`;
+  Docker's native `--build-arg` covers one-off overrides). The Vibe
+  install is the **last** layer of the Dockerfile (only the versions
+  stamp follows it): a bump rebuilds only the Vibe layer and reuses
+  the cached layers below (warm BuildKit cache assumed; a cold cache
+  is a full build). The versions stamp writes `vibe --version`,
+  `opencode --version`, `node --version` to `/opt/harness-versions.txt`
+  (validates the pin and records the unpinned-but-frozen tools), and
+  each run's `export.json` records the actual Vibe version. Only Vibe
+  gets an `ARG`; sdkman/nvm/Node/opencode are frozen per image by
+  image immutability. The README documents the update procedure (R1).
 - The image bakes the **three base skills** — `pdd`, `ponytail-review`,
   `codebase-summary` — at `/opt/skills/` (read-only). `ponytail-review-pdd`
   is deliberately **not** baked (agents must not have it).
@@ -512,7 +534,7 @@ skills/autonomous-pdd/
 │   ├── run-manager.sh          # baked ENTRYPOINT: starts the Manager session (streaming)
 │   └── verdict.sh              # deterministic approval parser (also baked into image)
 ├── assets/
-│   └── Dockerfile              # debian:bookworm-slim base, pinned tools, baked skills + entrypoint
+│   └── Dockerfile              # bookworm-slim base, Vibe pinned via ARG (install last), baked skills + entrypoint
 ├── harness/
 │   └── vibe/
 │       ├── agents/             # .toml templates: manager, architect, reviewer-*, coder
@@ -646,7 +668,7 @@ summary-review-v{n}.md[-rebuttal]
 | Union rule: Manager session carries the union of subagent permissions | per-subagent grants alone | Vibe subagent rules only narrow the parent's, never widen — without the union the Coder's first write is denied |
 | `--add-dir` for read-only mounts | `outside_workdir = "deny"` alone | `deny` blocks reads too; `--add-dir` grants reads while `:ro` mounts and the deny rule keep writes blocked |
 | `--env-file` (mode 600, unmounted in the run dir) for `MISTRAL_API_KEY` | `-e` | keeps the key out of `docker inspect` metadata; Docker reads the file on the host, so the key never exists inside the container — no agent can read or copy it into a commit |
-| Baked skills + pinned harness in image | runtime mounts of host skills | reproducibility and host independence; image rebuild is a deliberate, supervised step |
+| Baked skills + Vibe pinned via Dockerfile `ARG` (install last) | runtime mounts of host skills; unpinned harness; in-container runtime self-update | reproducibility and host independence; a bump is a one-line reviewable change and the install-last order makes the rebuild cheap via layer caching. Runtime self-update stays rejected: it mutates tooling on an unattended run at the exact moment nobody can fix a bad release, and in-container mutations are discarded anyway (resume starts a fresh container from the image) |
 | `env`-driven fixed paths | per-run host-path mirroring | generated config stays nearly templatable; artifacts protected by the checkout-relative-path rule |
 | One skill, `harness/<name>/` subtree (R1) | separate per-harness skills | agent instructions are harness-dependent by requirement; a directory boundary is the smallest extension point |
 

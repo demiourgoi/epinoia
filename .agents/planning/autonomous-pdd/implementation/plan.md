@@ -226,16 +226,23 @@ the Step 6 image for real.
 **Objective:** The reproducible image (R5): recipe, build script, and the
 baked entrypoint that starts the Manager session.
 
-**Guidance:** `assets/Dockerfile`: `FROM debian:bookworm-slim`; create
-non-root user `agent` (home `/home/agent`); apt-install
-`ca-certificates curl bash git unzip zip procps ripgrep`; install as
-`agent`: `uv` → pinned `uv tool install --python 3.14 mistral-vibe`
-(pick the current released version and pin it; note it in the README in
-Step 7) → sdkman → nvm + LTS Node → opencode; `COPY` the three base
+**Guidance:** `assets/Dockerfile`: `FROM debian:bookworm-slim`; apt-install
+`ca-certificates curl bash git unzip zip procps ripgrep` (root); create
+non-root user `agent` (home `/home/agent`) and switch `USER agent`
+before the per-user installs: `uv` → sdkman → nvm + LTS Node →
+opencode; `COPY` the three base
 skills (`pdd`, `ponytail-review`, `codebase-summary` — **not**
 `ponytail-review-pdd`) to `/opt/skills/`, and the skill's `verdict.sh`
-next to them; `COPY` + `ENTRYPOINT` `run-manager.sh`; `USER agent`;
-consistent `HOME` and `WORKDIR /workspace`. `scripts/build-image.sh`:
+next to them; `COPY` `run-manager.sh`; then, **as the last layers** —
+so a `VIBE_VERSION` bump rebuilds only them and reuses the cached
+layers below (warm BuildKit cache): `ARG VIBE_VERSION=<current>` +
+`RUN uv tool install --python 3.14 mistral-vibe==${VIBE_VERSION}`,
+followed by the versions stamp `RUN` (`vibe --version`,
+`opencode --version`, `node --version` > `/opt/harness-versions.txt`);
+finally the metadata: `ENTRYPOINT run-manager.sh`, consistent `HOME`,
+`WORKDIR /workspace`. The Dockerfile `ARG` is the single source of truth
+for the pin — no duplicate flag on `build-image.sh` (Docker's native
+`--build-arg` covers one-offs). `scripts/build-image.sh`:
 `docker build` with context `skills/` and
 `-f skills/autonomous-pdd/assets/Dockerfile` (the context must include
 the sibling skill trees), tags `autonomous-pdd:v{VERSION}` + `:latest`
@@ -250,7 +257,10 @@ stdout is what `docker logs` shows.
 construction (context, `-f`, both tags); Dockerfile content assertions
 (required COPY targets present including the three skills and **not**
 `ponytail-review-pdd`, `ENTRYPOINT run-manager.sh`, `USER agent`, no
-`USER root` after the switch); `run-manager.sh` flag construction from a
+`USER root` after the switch, `ARG VIBE_VERSION` present and used as
+`mistral-vibe==${VIBE_VERSION}`, the versions-stamp `RUN` present, and
+the Vibe install ordered after the other tool installs — install-last);
+`run-manager.sh` flag construction from a
 fixed env contract (multiple `--add-dir`, `--prompt-file`, `--output-dir`
 directory).
 
@@ -260,7 +270,8 @@ suite's territory (Step 8).
 
 **Demo:** `bash skills/autonomous-pdd/scripts/build-image.sh` succeeds
 locally (needs Docker); `docker run --rm autonomous-pdd:latest ls
-/opt/skills` shows the three skills.
+/opt/skills` shows the three skills, and `cat /opt/harness-versions.txt`
+shows the pinned Vibe version and the frozen tool versions.
 
 ## Step 7: `setup.sh`, `SKILL.md`, `README.md`, and repo wiring
 
@@ -274,8 +285,12 @@ pitfalls section (dirty source, name sanitization, resume =
 launcher-only, parameters govern round budgets), all under 500 lines —
 deterministic logic stays in `scripts/`, never prose. `README.md`: what
 it is, how to use it (setup, parameters, run), how it works (image,
-agents, loops), the pinned CLI versions, "parameters govern", and manual
-resume. `references/references.md`: the Docker CLI and Vibe doc links
+agents, loops), "parameters govern", manual resume, and a **How-to**
+section whose "Updating the Vibe CLI" subsection spells out the
+procedure: bump `VIBE_VERSION` in `assets/Dockerfile`, run
+`build-image.sh` (cached, fast rebuild), run the E2E smoke suite
+against the new image before trusting it, and commit the bump.
+`references/references.md`: the Docker CLI and Vibe doc links
 (R1). `scripts/setup.sh`: `-g` → `~/.agents/skills/` + `~/.vibe/`,
 else `TARGET_DIR/.agents/skills/` + `TARGET_DIR/.vibe/`; `-harness` —
 only `vibe` accepted, anything else exits with an explicit error; then
