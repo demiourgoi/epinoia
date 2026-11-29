@@ -76,6 +76,38 @@ helpers that later steps extend.
 **Demo:** `make test` green; run `verdict.sh` by hand on a ship review and
 a fix review, showing the printed verdict and exit codes.
 
+**Implementation notes:**
+
+- Created the skill skeleton (`scripts/`, `assets/`, `harness/vibe/agents/`,
+  `references/`) and `scripts/verdict.sh`, plus the hermetic suite
+  `tests/skills/autonomous-pdd/test-autonomous-pdd.sh` and its `lib.sh`
+  (26 checks). `verdict.sh` is pure bash (no external tools), prints exactly
+  `ship` or `fix`, exits 1 on a missing/unreadable/no-signal file, and 2 on
+  a usage error.
+- Deviation (sequencing): the Makefile `SKILLS` entry, the mirrored
+  `SKILLS_LIST` in `tests/test-install.sh`, and a minimal `SKILL.md`
+  placeholder were pulled forward from Step 7. Creating the skill directory
+  fails `test-install.sh`'s registry-completeness guard, and its "every
+  listed skill installs" check requires `SKILL.md`. Step 7 replaces the
+  placeholder with the real SOP; its Makefile wiring is already in place.
+- Grammar interpretation: the reviewer's actual group label is the bold
+  bullet `- **Must fix:** ...` (`skills/ponytail-review/SKILL.md` §4), so the
+  fallback accepts that as well as a `## Must fix` heading. Precedence is
+  explicit fix > explicit ship > numbered Must fix finding > `Looks good.
+  Ship.`; the fallback decides only when no verdict line exists, per R8.
+  `Looks good. Ship.` is matched as a standing line, not as the file's last
+  line, because the reviewer appends a "what I checked" line after it.
+  Bold stripping, case folding, and CR stripping keep the parser robust to
+  the reviewer's markdown.
+- Compliance: besides the new files, annotated the `autonomous-pdd` planning
+  docs (same treatment as the existing planning folder) and the pre-existing
+  unannotated `aletheia/.agents/planning/add_agent_instructions/` files in
+  `REUSE.toml`; `uvx reuse lint` passes. The planning glob also covers the
+  per-step review files this workflow adds.
+- Implications: later steps extend this suite and its `lib.sh`; the image
+  must copy `verdict.sh` and keep it executable (Step 6); Step 7 must replace
+  the `SKILL.md` placeholder and add `README.md` and the `LICENSE` sidecar.
+
 ## Step 2: `create-project.sh`
 
 **Objective:** SOP step 1 as a script (R3 step 1 + script contract): the

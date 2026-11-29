@@ -64,7 +64,7 @@ group "install target: every listed skill installs"
 # The SKILLS list in the Makefile is the contract: each of its entries must
 # land as a SKILL.md in the target. SKILLS_LIST mirrors the Makefile's list
 # and is compared against it below, so the two cannot drift apart silently.
-SKILLS_LIST="codebase-summary edenai-zed-config mistral-vibe-cli pdd ponytail-review ponytail-review-pdd"
+SKILLS_LIST="autonomous-pdd codebase-summary edenai-zed-config mistral-vibe-cli pdd ponytail-review ponytail-review-pdd"
 
 for SKILL in $SKILLS_LIST; do
     assert_exists "$PKG/.agents/skills/$SKILL/SKILL.md" "installs the listed skill $SKILL"

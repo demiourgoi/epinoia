@@ -14,8 +14,8 @@ TARGET_DIR ?= $(PWD)
 # TARGET_DIR/.agents/skills/. Every listed directory must exist under
 # skills/, so a rename or a missing skill fails the install with an explicit
 # error instead of shipping a partial set. Adding a skill means adding it here.
-SKILLS := codebase-summary edenai-zed-config mistral-vibe-cli pdd \
-	ponytail-review ponytail-review-pdd
+SKILLS := autonomous-pdd codebase-summary edenai-zed-config mistral-vibe-cli \
+	pdd ponytail-review ponytail-review-pdd
 
 help: ## Show the available targets
 	@echo "Available targets:"
