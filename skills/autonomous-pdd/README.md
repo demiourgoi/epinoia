@@ -1,0 +1,272 @@
+# autonomous-pdd
+
+Run [Prompt-Driven Development](../pdd/SKILL.md) (PDD) **fully unattended** on a
+repository branch. A supervised host-side SOP clones the target repository,
+scaffolds the PDD project, and launches a Docker container. Inside, a Mistral
+Vibe **Manager** agent drives Architect, Reviewer, and Coder subagents through
+the design, implementation, and review phases, commits every phase/round/step,
+and leaves a `## PR summary` in `summary.md`. A human pushes the branch and
+opens the PR.
+
+The host agent only runs the scripts in `scripts/`; every deterministic
+decision (clone, scaffold, run configuration, container launch, approval
+parsing) lives there.
+
+## Requirements
+
+- `python3` 3.11+, `git`, Docker, and `ripgrep` on the host.
+- Network access for the image build, the model API, and package installs
+  inside the container.
+- A Mistral API key in `MISTRAL_API_KEY`. Get it from
+  <https://chat.mistral.ai/code/extensions>: open the page, click
+  **Advanced**, copy the Mistral key, and export it in the host shell:
+
+  ```bash
+  export MISTRAL_API_KEY=...
+  ```
+
+The source repository should be clean (no uncommitted tracked changes). The
+run image bakes the `pdd`, `ponytail-review`, and `codebase-summary` skills and
+a pinned Vibe CLI; the container has no remote git access and no credentials
+it could use to push, so publishing stays on the host.
+
+## Setup
+
+Run setup from the epinoia repository checkout: the image build uses the
+repository's `skills/` directory as its build context and needs the sibling
+skills.
+
+```bash
+# Install into the current project and build the image
+python3 skills/autonomous-pdd/scripts/setup.py
+
+# Install into a specific project
+python3 skills/autonomous-pdd/scripts/setup.py /path/to/project
+
+# Install globally: ~/.agents/skills/ + ~/.vibe/
+python3 skills/autonomous-pdd/scripts/setup.py -g
+```
+
+`setup.py` installs:
+
+- `TARGET_DIR/.agents/skills/autonomous-pdd/` (or
+  `~/.agents/skills/autonomous-pdd/` with `-g`): the whole skill.
+- `TARGET_DIR/.vibe/autonomous-pdd/` (or `~/.vibe/autonomous-pdd/` with
+  `-g`): the Vibe harness templates. These are the sources for the per-run
+  configuration; the active config is generated into
+  `{checkout_root}.run/vibe/` for each run, never installed statically.
+
+It then calls `scripts/build_image.py`, which builds and tags
+`autonomous-pdd:v{VERSION}` and `autonomous-pdd:latest`. `-harness vibe` is
+the only accepted value today; any other value exits with an explicit error.
+The repository's `make install` also copies the skill into a target project
+without building the image.
+
+## Parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `project_git_repo` | git repository containing the current directory | Local path to the target repository, or a remote URL (then `checkout_root` is required) |
+| `rough_idea_path` | — (required) | Path to the rough idea markdown file |
+| `project_git_branch` | — (required) | Branch to check out; also the PDD project name |
+| `harness` | `"vibe"` | Agent CLI harness; only `vibe` is supported |
+| `max_design_review_rounds` | `5` | Maximum design review rounds |
+| `max_impl_step_review_rounds` | `5` | Maximum code review rounds per implementation step |
+| `max_final_review_rounds` | `3` | Maximum final review rounds |
+| `checkout_root` | `../{repo}-checkouts/{branch}` | Root directory of the local project checkout |
+| `untracked_include` | empty | Comma-separated ignored paths to copy from the source working copy (for example `.local/`) |
+| `untracked_exclude` | empty | Comma-separated untracked paths to exclude from that copy |
+| `read_only_mount_paths` | empty | Comma-separated host paths mounted read-only at `/ro/{basename}` |
+| `tools_mount_paths` | empty | Comma-separated extra tool-config host paths mounted read-only |
+| `git_user_name`, `git_user_email` | empty | Identity fallback when the checkout has no resolvable git identity |
+
+**Parameters govern.** The three `max_*_review_rounds` values are passed to
+the container and bound every loop. The example round counts in the Manager
+prompt and in this manual are examples, not defaults.
+
+## Running
+
+The full SOP is in [`SKILL.md`](SKILL.md). For a manual run, use the same
+values everywhere. The commands below use `<skill_dir>` for this directory
+(for example `skills/autonomous-pdd` in the epinoia repository, or
+`.agents/skills/autonomous-pdd` in an installed project):
+
+```bash
+export MISTRAL_API_KEY=...
+
+# 1. Clone or verify the checkout; stdout is the absolute checkout path
+python3 <skill_dir>/scripts/create_project.py \
+  --project-git-repo /path/to/repo --project-git-branch feature/login
+
+# 2. Scaffold .agents/planning/feature/login; stdout is the commit message
+python3 <skill_dir>/scripts/scaffold_pdd.py \
+  --checkout-root /path/to/repo-checkouts/feature/login \
+  --project-git-branch feature/login \
+  --rough-idea-path /path/to/rough-idea.md \
+  --project-git-repo /path/to/repo
+
+# Make the initial commit in the checkout
+git -C /path/to/repo-checkouts/feature/login add -A
+git -C /path/to/repo-checkouts/feature/login add -f .agents/planning/feature/login
+git -C /path/to/repo-checkouts/feature/login commit \
+  -m "PDD project setup for feature/login"
+
+# 3. Generate the per-run Vibe config, then launch
+python3 <skill_dir>/scripts/gen_container_config.py \
+  --checkout-root /path/to/repo-checkouts/feature/login \
+  --project-git-branch feature/login
+
+python3 <skill_dir>/scripts/launch_container.py \
+  --checkout-root /path/to/repo-checkouts/feature/login \
+  --project-git-branch feature/login \
+  --project-git-repo /path/to/repo
+```
+
+The launcher prints the operator report: the container name, `docker logs -f`,
+`docker exec -it … bash`, the PR summary path, the live-mount caution, and the
+host-side publish commands. Follow the logs; the Manager starts at launch. When
+the run ends, push from the host with the printed commands and open the PR.
+
+## How it works
+
+### Image
+
+`assets/Dockerfile` starts from `debian:bookworm-slim`, installs the base
+packages and a fixed unprivileged `agent` user, then installs `uv`, sdkman,
+nvm with the LTS Node line, and opencode. It bakes the three base skills at
+`/opt/skills` plus `verdict.py` and the `run_manager.py` entrypoint. The Vibe
+CLI is pinned by `ARG VIBE_VERSION` and installed as the last layer; the
+versions stamp at `/opt/harness-versions.txt` records Vibe, opencode, and Node.
+
+### Agents
+
+| Agent | Type | Role |
+| --- | --- | --- |
+| Manager | agent | Orchestrates the phases, runs `verdict.py`, and is the only committer |
+| Architect | subagent | Codebase summary, idea honing, research, design, implementation plan |
+| Reviewer (basic) | subagent | Early per-step code-review rounds |
+| Reviewer (advanced) | subagent | Design reviews, late code-review rounds, final review |
+| Coder | subagent | Implements steps and review fixes/rebuttals |
+
+The Manager session carries the union of the subagents' permissions; each
+subagent file narrows it. `git push`, branch creation, and remote operations
+are denylisted for everyone.
+
+### Review loops
+
+The design review runs up to `max_design_review_rounds`; each implementation
+step runs `floor(n/2)` basic then `n - floor(n/2)` advanced rounds, with
+`n = max_impl_step_review_rounds`; the final review runs up to
+`max_final_review_rounds`. A round is a review plus the matching
+rebuttal/fixes. `verdict.py` decides first (`ship` on `Verdict: Ship.` or
+`Looks good. Ship.`, `fix` on `Verdict: fix …` or a numbered `Must fix`
+finding); if it exits 1, the Manager applies a safety-biased judgment fallback
+and records it in `summary.md`. An exhausted budget proceeds to the next phase
+and records the open findings; it never blocks forever.
+
+### State and resume
+
+All state is in the live-mounted checkout: PDD artifacts, code, reviews,
+rebuttals, and git history. The Manager commits after every phase, review
+round, and implementation step, and appends `## PR summary` to `summary.md` at
+the end. Pushing happens from the host.
+
+If the session stops, **resume by re-running `launch_container.py` only** with
+the same parameters. The fresh Manager reconstructs the phase from `git log`
+plus `summary.md`, finishes the interrupted work, and continues. Do not re-run
+`create_project.py` or `scaffold_pdd.py`. If the run directory is missing or
+the parameters changed, re-run `gen_container_config.py` first.
+
+### API key boundary
+
+`MISTRAL_API_KEY` reaches the container through a mode-600 `--env-file` whose
+file is never mounted. The key is therefore never a file inside the container
+and never appears in the live-mounted checkout. It is still a container
+process environment variable (Vibe needs it to call the API), so it is visible
+in `docker inspect .Config.Env` to anyone with Docker access, and a shell
+command inside the container can read `/proc/self/environ`. Agent allowlists
+and instructions keep it out of commits; they are not a cryptographic
+boundary.
+
+### Run directory
+
+`{checkout_root}.run/` is a sibling of the checkout, never inside it. Only its
+`vibe/` subtree (config, agent files, Manager prompt, session logs, and
+`export.json`) is mounted at `/home/agent/.vibe`. `env.txt` and the host-only
+`params.json` sit beside it, unmounted, so the key and the parameter record
+cannot leak into the agents' commits.
+
+## How-to
+
+### Get a Mistral API key
+
+1. Open <https://chat.mistral.ai/code/extensions>.
+2. Click **Advanced**.
+3. Copy the Mistral key and export it as `MISTRAL_API_KEY` in the host shell.
+
+The generator writes the key to the run directory's `env.txt`; the launcher
+refuses to start without it.
+
+### Update the Vibe CLI
+
+1. Bump `VIBE_VERSION` in `assets/Dockerfile` (the single source of the pin).
+2. Rebuild from the epinoia repository:
+   `python3 skills/autonomous-pdd/scripts/build_image.py` (the install-last
+   layer reuses the cached layers below, so the rebuild is fast).
+3. Run the E2E smoke suite against the new image before trusting it: from the
+   epinoia repository, `make test-e2e` (or `tests/run.sh --e2e-only`).
+4. Commit the bump together with the verified build.
+
+### Install globally
+
+From the epinoia repository, `python3 skills/autonomous-pdd/scripts/setup.py -g`
+installs `~/.agents/skills/autonomous-pdd/` and
+`~/.vibe/autonomous-pdd/`. Skills in `~/.agents/skills/` are discovered by
+Zed, Vibe, and opencode.
+
+### Use additional read-only references
+
+Pass the same `read_only_mount_paths` value to `scaffold_pdd.py`,
+`gen_container_config.py`, and `launch_container.py`. Each path mounts at
+`/ro/{basename}` (collisions get `_2`, `_3`, …) and the container session gets
+one `--add-dir` grant per entry.
+
+### Inspect the built image
+
+The image has its own `ENTRYPOINT`, so use `--entrypoint` for utilities:
+
+```bash
+docker run --rm --entrypoint ls autonomous-pdd:latest /opt/skills
+docker run --rm --entrypoint cat autonomous-pdd:latest /opt/harness-versions.txt
+```
+
+## Scripts
+
+| Script | Purpose |
+| --- | --- |
+| `scripts/setup.py` | Install the skill and harness templates; build the image |
+| `scripts/build_image.py` | Build and tag the Docker image |
+| `scripts/create_project.py` | SOP step 1: clone/verify the checkout, copy untracked files, resolve identity |
+| `scripts/scaffold_pdd.py` | SOP step 2: create the PDD tree and `summary.md`; print the initial commit message |
+| `scripts/gen_container_config.py` | SOP step 3a: write the run directory and print the environment table |
+| `scripts/launch_container.py` | SOP step 3b: verify the image, start the container, print the report |
+| `scripts/run_manager.py` | Baked entrypoint: start the Manager session in streaming mode |
+| `scripts/verdict.py` | Deterministic review-approval parser |
+| `scripts/git_identity.py`, `scripts/run_config.py` | Shared helpers (`git_identity.py` and `run_config.py` are imported by the scripts) |
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `docker image autonomous-pdd:latest not found` | Run the absolute-path `setup.py` command the launcher prints, then re-run the launcher. Check `docker info` if the build fails. |
+| `MISTRAL_API_KEY is not set` | Get the key from <https://chat.mistral.ai/code/extensions> (**Advanced**), export it, re-run the generator, then the launcher. |
+| `checkout_root is dirty` / wrong branch | Commit or stash and re-run, or fix `--checkout-root`. If `{checkout_root}.run/` exists, resume with the launcher only. |
+| `no git identity` | Pass `git_user_name`/`git_user_email`, or configure them in the checkout. |
+| `read_only_mount_paths entry does not exist` | Correct or remove the path; do not substitute an empty placeholder directory. |
+| `the run directory was generated with different parameters` | Re-run the generator with the same branch, budgets, and read-only paths. |
+| `unsupported harness` | Only `harness: vibe` is supported. |
+
+## References
+
+See [`references/references.md`](references/references.md) for the Docker CLI
+and Mistral Vibe documentation links.

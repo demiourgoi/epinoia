@@ -12,7 +12,7 @@ plan; deviations found during implementation are recorded per step in the
 - [x] Step 3: `scaffold_pdd.py`
 - [x] Step 4: Vibe harness templates and `gen_container_config.py`
 - [x] Step 5: `launch_container.py`
-- [ ] Step 6: Docker image — `assets/Dockerfile`, `build_image.py`, `run_manager.py`
+- [x] Step 6: Docker image — `assets/Dockerfile`, `build_image.py`, `run_manager.py`
 - [ ] Step 7: `setup.py`, `SKILL.md`, `README.md`, and repo wiring
 - [ ] Step 8: End-to-end suite and full validation
 
@@ -730,6 +730,9 @@ shows the pinned Vibe version and the frozen tool versions.
   - Finding 2 (Nice to have): added the `check_installation` fixture — a
     copied `skills/` tree with `pdd` removed exits 3, names the missing
     path, and invokes no docker build. The suite is now 652 checks.
+- Review round 2 (`step-6-review-v2.md`): Ship with no findings. The
+  round-1 record, the corrected generator docstring, and the Step 7 README
+  binding were confirmed; the suite stays at 652 checks. Step 6 is complete.
 
 ## Step 7: `setup.py`, `SKILL.md`, `README.md`, and repo wiring
 
@@ -774,6 +777,77 @@ skill; `make install` picking it up is the repo's distribution gate.
 
 **Demo:** `setup.py` into a temp project shows the installed tree;
 validator, `make test`, and `uvx reuse lint` all green in one pass.
+
+**Implementation notes:**
+
+- Implemented `scripts/setup.py`, the full `SKILL.md` (353 lines), `README.md`,
+  `references/references.md`, and the MIT `LICENSE` sidecar. The Makefile
+  `SKILLS` entry and the `test-install.sh` mirror were already in place from
+  Step 1; the REUSE annotation now covers the new files.
+- `setup.py` behavior: local mode installs to
+  `TARGET_DIR/.agents/skills/autonomous-pdd/` and
+  `TARGET_DIR/.vibe/autonomous-pdd/`; `-g` installs to
+  `~/.agents/skills/autonomous-pdd/` and `~/.vibe/autonomous-pdd/`. It copies
+  the whole skill (ignoring `__pycache__`/bytecode), copies the selected
+  harness templates, prints both destinations, then calls `build_image.py`.
+  It rejects an unsupported harness, `-g` combined with `TARGET_DIR`, a
+  missing target directory, the skill's own repository as target, and a
+  source/destination overlap. Exit codes: 0 success, 2 bad parameters, 3 an
+  incomplete installation or failed build. After a failed build the files
+  remain installed and the error says so.
+- Interpretations and deviations:
+  - `TARGET_DIR` defaults to the current directory and must already exist;
+    creating a missing project directory is left to the user, matching the
+    Makefile's install guard.
+  - R4's "harness-specific agent configuration" is the `harness/vibe/`
+    template tree. It is installed under `.vibe/autonomous-pdd/` rather than
+    directly into `.vibe/`, because the files are `.toml.tpl` templates with
+    run-time placeholders: installing them as active `config.toml`/`agents/`
+    files would be ignored at best and would collide with a user's real Vibe
+    configuration. The per-run generator still writes the active config into
+    `{checkout_root}.run/vibe/`; the installed templates are the sources.
+  - `setup.py` calls the source `build_image.py`, so it must run from the
+    epinoia repository checkout (the build context needs the sibling `pdd`,
+    `ponytail-review`, and `codebase-summary` trees). The README states this;
+    an incomplete sibling set produces `build_image.py`'s explicit exit-3
+    message.
+  - `SKILL.md` metadata version `0.1.0` matches `build_image.py`'s `VERSION`;
+    the suite pins the equality.
+- `SKILL.md`: the `agent-sop-author` structure with the R2 parameter table,
+  the four acquisition directives, four numbered R3 steps, pitfalls
+  (dirty source, slash branches, parameters govern, launcher-only resume,
+  the API-key boundary, live mount), examples (full run and resume), and
+  troubleshooting. It is 353 lines, under the 500-line limit. The key
+  acquisition is documented where the operator needs it:
+  <https://chat.mistral.ai/code/extensions> → **Advanced** → copy the Mistral
+  key → export `MISTRAL_API_KEY`.
+- `README.md` carries the user manual: requirements and the key page, setup,
+  the parameter table with "parameters govern", a manual run, how it works
+  (image, agents, review loops, resume, the correct API-key boundary, the run
+  directory), the How-to section (get a key, update the Vibe CLI, global
+  install, read-only references, inspect the image), scripts, and
+  troubleshooting. The "Updating the Vibe CLI" procedure is
+  bump `VIBE_VERSION` → `build_image.py` → E2E suite (`make test-e2e`) →
+  commit the bump. The README deliberately states the corrected key
+  boundary (never a file in the container; still a process env var visible in
+  `docker inspect` and `/proc/self/environ`) and the suite guards against
+  the old "never exists inside the container" wording returning.
+- Tests: extended the suite to 703 checks. New groups cover the shipped
+  documents, `SKILL.md` under 500 lines, the real `validate-skill.py` run
+  (0 errors, 0 warnings), the metadata/`VERSION` equality, the key page and
+  the corrected key wording, `setup.py` local and global installs, the
+  installed skill and template paths, the build-context invocation, the
+  harness/`-g`/missing-target guards, `--help`, and the failed-build path.
+- Demo/validation: `setup.py .local/setup-demo` installed the complete skill
+  and `.vibe/autonomous-pdd/{config.toml.tpl,agents/*.toml.tpl,
+  manager-prompt.md.tpl}`, then rebuilt `autonomous-pdd:v0.1.0` and
+  `:latest`. `make test` (five suites), the validator, and
+  `uvx reuse lint` (235 files) pass.
+- Compliance: `LICENSE`, `README.md`, `references/**`, and `scripts/setup.py`
+  joined the original-content REUSE annotation.
+- Implications: Step 8's E2E suite drives the installed scripts and the real
+  image; `make install` ships the complete skill; the README's Vibe update
+  procedure is the documented bump path.
 
 ## Step 8: End-to-end suite and full validation
 

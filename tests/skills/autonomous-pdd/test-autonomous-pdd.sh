@@ -1713,6 +1713,138 @@ assert_err_grep 'PDD_CHECKOUT is not a directory' "names the unusable checkout"
 run_split "${RUNNER_ENV[@]}" PDD_RO_PATHS="" VIBE_STUB_EXIT=2 "$RUN_MANAGER"
 assert_rc 2 "propagates vibe's exit code"
 
+# --- Step 7 deliverables ----------------------------------------------------
+
+group "skill documents: SOP, manual, references, license"
+
+assert_exists "$SKILL_DIR/SKILL.md" "ships the SOP"
+assert_exists "$SKILL_DIR/README.md" "ships the user manual"
+assert_exists "$SKILL_DIR/LICENSE" "ships the license sidecar"
+assert_exists "$SKILL_DIR/references/references.md" "ships the references"
+
+SKILL_LINES="$(wc -l < "$SKILL_DIR/SKILL.md")"
+if [[ "$SKILL_LINES" -lt 500 ]]; then
+    ok "SKILL.md is under 500 lines ($SKILL_LINES)"
+else
+    fail "SKILL.md is under 500 lines ($SKILL_LINES)"
+fi
+
+run_split python3 "$VALIDATOR" "$SKILL_DIR"
+assert_rc 0 "validate-skill.py exits 0"
+assert_grep 'Errors: 0' "the validator reports no errors"
+assert_grep 'Warnings: 0' "the validator reports no warnings"
+assert_not_grep '❌' "the validator reports no failures"
+
+SKILL_VERSION="$(sed -n 's/^  version: "\(.*\)"$/\1/p' "$SKILL_DIR/SKILL.md" | head -n 1)"
+SCRIPT_VERSION="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$SKILL_DIR/scripts/build_image.py")"
+assert_eq "$SCRIPT_VERSION" "$SKILL_VERSION" \
+    "the skill metadata version matches build_image.py VERSION"
+assert_eq "0.1.0" "$SCRIPT_VERSION" "the image version is pinned to 0.1.0"
+
+assert_file_grep 'chat\.mistral\.ai/code/extensions' "$SKILL_DIR/README.md" \
+    "the manual documents where to get the API key"
+assert_file_grep 'Advanced' "$SKILL_DIR/README.md" \
+    "the manual names the Advanced button"
+assert_file_grep 'chat\.mistral\.ai/code/extensions' "$SKILL_DIR/SKILL.md" \
+    "the SOP documents where to get the API key"
+assert_file_grep 'chat\.mistral\.ai/code/extensions' \
+    "$SKILL_DIR/references/references.md" "the references list the key page"
+assert_file_not_grep 'never exists inside the container' "$SKILL_DIR/README.md" \
+    "the manual does not repeat the overstated key-file claim"
+assert_file_not_grep 'stays out of `docker inspect`' "$SKILL_DIR/README.md" \
+    "the manual does not claim the key is absent from docker inspect"
+
+group "setup.py: local install"
+
+SETUP_DIR="$WORK_DIR/setup"
+SETUP_TARGET="$SETUP_DIR/target"
+SETUP_LOG="$SETUP_DIR/docker.log"
+rm -rf "$SETUP_DIR"
+mkdir -p "$SETUP_TARGET"
+: > "$SETUP_LOG"
+run_split env PATH="$LAUNCH_BIN:$PATH" DOCKER_STUB_LOG="$SETUP_LOG" \
+    "$SETUP" "$SETUP_TARGET"
+assert_rc 0 "the local setup exits 0"
+assert_exists "$SETUP_TARGET/.agents/skills/autonomous-pdd/SKILL.md" \
+    "installs the skill"
+assert_exists "$SETUP_TARGET/.agents/skills/autonomous-pdd/README.md" \
+    "installs the manual"
+assert_exists "$SETUP_TARGET/.agents/skills/autonomous-pdd/LICENSE" \
+    "installs the license sidecar"
+assert_exists "$SETUP_TARGET/.agents/skills/autonomous-pdd/references/references.md" \
+    "installs the references"
+assert_exists "$SETUP_TARGET/.agents/skills/autonomous-pdd/scripts/setup.py" \
+    "installs the setup script"
+assert_exists "$SETUP_TARGET/.agents/skills/autonomous-pdd/scripts/build_image.py" \
+    "installs the build script"
+assert_exists "$SETUP_TARGET/.agents/skills/autonomous-pdd/assets/Dockerfile" \
+    "installs the Dockerfile"
+assert_exists "$SETUP_TARGET/.agents/skills/autonomous-pdd/harness/vibe/config.toml.tpl" \
+    "installs the harness templates with the skill"
+assert_exists "$SETUP_TARGET/.vibe/autonomous-pdd/config.toml.tpl" \
+    "installs the Vibe config template"
+assert_exists "$SETUP_TARGET/.vibe/autonomous-pdd/agents/pdd-manager.toml.tpl" \
+    "installs the Vibe agent templates"
+assert_exists "$SETUP_TARGET/.vibe/autonomous-pdd/manager-prompt.md.tpl" \
+    "installs the Manager prompt template"
+assert_grep '^Installed skill: ' "prints the installed skill path"
+assert_grep '^Installed vibe templates: ' "prints the installed template path"
+assert_grep 'autonomous-pdd:v0\.1\.0' "builds the versioned image"
+assert_file_grep "^build .*$REPO_ROOT/skills$" "$SETUP_LOG" \
+    "builds from the repository skills context"
+
+group "setup.py: global install"
+
+SETUP_HOME="$SETUP_DIR/home"
+SETUP_CWD="$SETUP_DIR/cwd"
+mkdir -p "$SETUP_HOME" "$SETUP_CWD"
+: > "$SETUP_LOG"
+run_in_split "$SETUP_CWD" env PATH="$LAUNCH_BIN:$PATH" HOME="$SETUP_HOME" \
+    DOCKER_STUB_LOG="$SETUP_LOG" "$SETUP" -g
+assert_rc 0 "the global setup exits 0"
+assert_exists "$SETUP_HOME/.agents/skills/autonomous-pdd/SKILL.md" \
+    "installs the skill under the home skills root"
+assert_exists "$SETUP_HOME/.vibe/autonomous-pdd/config.toml.tpl" \
+    "installs the templates under the home Vibe root"
+assert_missing "$SETUP_CWD/.agents" "does not install into the current directory with -g"
+assert_missing "$SETUP_CWD/.vibe" "does not create a local Vibe directory with -g"
+
+group "setup.py: guards"
+
+SETUP_BAD="$SETUP_DIR/bad-target"
+mkdir -p "$SETUP_BAD"
+run_split env PATH="$LAUNCH_BIN:$PATH" DOCKER_STUB_LOG="$SETUP_LOG" \
+    "$SETUP" -harness opencode "$SETUP_BAD"
+assert_rc 2 "an unsupported harness exits 2"
+assert_err_grep 'unsupported harness: opencode' "names the unsupported harness"
+assert_missing "$SETUP_BAD/.agents" "installs nothing for an unsupported harness"
+
+run_split env PATH="$LAUNCH_BIN:$PATH" DOCKER_STUB_LOG="$SETUP_LOG" \
+    "$SETUP" -g "$SETUP_BAD"
+assert_rc 2 "-g with a target exits 2"
+assert_err_grep 'cannot be combined with -g' "explains the -g conflict"
+
+run_split env PATH="$LAUNCH_BIN:$PATH" DOCKER_STUB_LOG="$SETUP_LOG" \
+    "$SETUP" "$SETUP_DIR/missing-target"
+assert_rc 2 "a missing TARGET_DIR exits 2"
+assert_err_grep 'TARGET_DIR is not a directory' "names the missing target"
+
+run_split "$SETUP" --help
+assert_rc 0 "setup.py --help exits 0"
+assert_grep 'usage: setup\.py' "setup.py --help prints usage"
+
+SETUP_FAIL_TARGET="$SETUP_DIR/fail-target"
+mkdir -p "$SETUP_FAIL_TARGET"
+: > "$SETUP_LOG"
+run_split env PATH="$LAUNCH_BIN:$PATH" DOCKER_STUB_LOG="$SETUP_LOG" \
+    DOCKER_STUB_BUILD_FAIL=1 "$SETUP" "$SETUP_FAIL_TARGET"
+assert_rc 3 "a failed image build exits 3"
+assert_err_grep 'docker build failed' "passes through the build failure"
+assert_err_grep 'the files are installed, but the image build failed' \
+    "says the files were installed before the build failure"
+assert_exists "$SETUP_FAIL_TARGET/.agents/skills/autonomous-pdd/SKILL.md" \
+    "keeps the installed files after a failed build"
+
 echo
 echo "Test workspace (kept for inspection): $WORK_DIR"
 finish

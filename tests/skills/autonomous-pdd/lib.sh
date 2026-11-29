@@ -12,7 +12,9 @@ GEN_CONFIG="$SKILL_DIR/scripts/gen_container_config.py"
 LAUNCH="$SKILL_DIR/scripts/launch_container.py"
 BUILD_IMAGE="$SKILL_DIR/scripts/build_image.py"
 RUN_MANAGER="$SKILL_DIR/scripts/run_manager.py"
+SETUP="$SKILL_DIR/scripts/setup.py"
 DOCKERFILE="$SKILL_DIR/assets/Dockerfile"
+VALIDATOR="$REPO_ROOT/.agents/skills/agent-sop-author/validate-skill.py"
 GOLDEN_RUN="$REPO_ROOT/tests/skills/autonomous-pdd/fixtures/golden-run"
 
 # The suite rebuilds this workspace and keeps it afterwards for inspection,
