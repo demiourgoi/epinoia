@@ -1,0 +1,328 @@
+# Implementation Plan: autonomous-pdd agent skill
+
+Design reference: `../design/detailed-design.md` (latest revision; R1–R9 are
+its requirement sections). The design governs on any conflict with this
+plan; deviations found during implementation are recorded per step in the
+"Implementation notes" subsections.
+
+## Checklist
+
+- [ ] Step 1: Skill scaffold and `verdict.sh`
+- [ ] Step 2: `create-project.sh`
+- [ ] Step 3: `scaffold-pdd.sh`
+- [ ] Step 4: Vibe harness templates and `gen-container-config.sh`
+- [ ] Step 5: `launch-container.sh`
+- [ ] Step 6: Docker image — `assets/Dockerfile`, `build-image.sh`, `run-manager.sh`
+- [ ] Step 7: `setup.sh`, `SKILL.md`, `README.md`, and repo wiring
+- [ ] Step 8: End-to-end suite and full validation
+
+## Working agreements
+
+Proceed step by step:
+
+- After each step, ask me for confirmation before completing it
+- When completing a step, add an "Implementation notes" subsection to its section in the plan, summarizing what we did, focusing on deviations from the plan, why we made them, and implications for subsequent steps
+
+Additional working agreements:
+
+- All scripts: bash, `set -euo pipefail`; stdout carries the result, errors
+  and hints go to stderr, non-zero exit on failure (the repo's
+  stdout/stderr discipline from `run-review.sh`).
+- Run `make test` after each step and keep it green; run
+  `.agents/skills/agent-sop-author/validate-skill.py skills/autonomous-pdd`
+  after any change to the skill tree once `SKILL.md` exists (Step 7 onward)
+  and fix all errors.
+- Compliance is per step, not a final dump: add every new file to the
+  original-content `[[annotations]]` block in `REUSE.toml` in the step that
+  creates it (the repo keeps annotations out of file headers); finish with
+  `uvx reuse lint`.
+- One commit per step with the design's grammar: `PDD implementation step
+  {m}`; after each step a ponytail review of the change, at most three
+  rounds per review target, files named `step-{m}-review-v{n}.md` (+
+  `-rebuttal`) next to this plan; commit reviews as
+  `PDD code review step {m} round {n}`.
+- Tests live under `tests/skills/autonomous-pdd/` (the repo's convention —
+  `tests/run.sh` discovers any `test-*.sh` recursively; the design's literal
+  `tests/test-autonomous-pdd.sh` name is a placement choice, recorded here
+  as the agreed deviation).
+
+## Step 1: Skill scaffold and `verdict.sh`
+
+**Objective:** Create `skills/autonomous-pdd/` with the design's directory
+layout (R1, "Skill directory layout") and the deterministic verdict parser
+(R8, verdict grammar) — the approval signal for every review loop — plus
+the hermetic test suite bootstrap.
+
+**Guidance:** Empty skeleton: `scripts/`, `assets/`, `harness/vibe/agents/`,
+`references/`. Implement `scripts/verdict.sh` exactly per the verdict
+grammar: approval = a line matching `Verdict: Ship` **or** the
+no-findings ending `Looks good. Ship.` (both case-insensitive, markdown
+`**` bold tolerated); fix = a `Verdict: fix …` line, with the fallback that
+any numbered finding under a `Must fix` heading counts as a fix even
+without a parseable verdict line; anything else exits 1 (missing file also
+exits 1). On success print exactly `ship` or `fix` on stdout and exit 0.
+Plain bash + `grep`; no dependencies beyond coreutils.
+
+**Tests:** New suite `tests/skills/autonomous-pdd/test-autonomous-pdd.sh`
+(discovered by `make test`): fixture review files asserting —
+`Verdict: Ship.`, `**Verdict: Ship.**`, `Looks good. Ship.`,
+`Verdict: fix 1 and 3 first.`, a `Must fix` section with numbered findings
+and no verdict line (→ `fix`), and a no-signal file plus a missing file
+(→ exit 1). Add a `lib.sh` there if fixture helpers start duplicating.
+
+**Integration:** Standalone; establishes the suite file and fixture
+helpers that later steps extend.
+
+**Demo:** `make test` green; run `verdict.sh` by hand on a ship review and
+a fix review, showing the printed verdict and exit codes.
+
+## Step 2: `create-project.sh`
+
+**Objective:** SOP step 1 as a script (R3 step 1 + script contract): the
+local checkout, its safety checks, the untracked copy, and git identity
+resolution.
+
+**Guidance:** `git clone --no-local <repo> <checkout_root>` (real file
+copy; add `--recurse-submodules` when the source has submodules), then
+`git checkout` the branch or `git checkout -b` for a new one. Before
+cloning, fail fast (exit 2, stash/commit hint) if the source working copy
+has modified tracked files. Copy untracked-but-not-gitignored files
+(`git ls-files --others --exclude-standard`), honoring
+`untracked_include`/`untracked_exclude`. If `{checkout_root}` exists,
+require: git repo, on `{project_git_branch}`, clean — else exit 2 with the
+three-way hint from R3 (wrong branch/not a repo → fix parameter or remove;
+dirty with `{checkout_root}.run/` present → interrupted run, resume via
+the launcher only; dirty otherwise → commit or stash). Identity
+resolution: `git config user.name`/`user.email` read **in the clone**;
+empty → require the `git_user_name`/`git_user_email` parameters; neither
+source yields identity → exit 3. Implement the identity check as a small
+helper function sourced by both `create-project.sh` and, later,
+`launch-container.sh` (it needs the same env values for `docker run`);
+keep it in one place to avoid drift.
+
+**Tests:** Fixture git repos under a temp dir: clean clone; new branch;
+dirty source (exit 2 + hint); untracked copy with include/exclude;
+existing directory on the wrong branch (exit 2 + hint); dirty existing
+directory with a `.run/` sibling (hint names the launcher-only resume);
+identity cases — host gitconfig, parameters-only, neither (exit 3).
+
+**Integration:** Consumes the R2 parameters; produces the checkout that
+every later step operates on.
+
+**Demo:** Against a fixture repo: show the created checkout on the right
+branch with untracked files copied, then the two fail-fast behaviors.
+
+## Step 3: `scaffold-pdd.sh`
+
+**Objective:** SOP step 2 as a script (R3 step 2 + script contract): the
+PDD project tree inside the checkout and the initial commit message.
+
+**Guidance:** Create `{checkout_root}/.agents/planning/{branch}/` with
+`research/`, `design/`, `implementation/`; copy `rough_idea_path` content
+to `rough-idea.md`; write `summary.md` starting with a
+`## Project parameters` section listing every SOP parameter and its value.
+Missing or non-file `rough_idea_path` → exit 2 before any side effect
+(create nothing). Print the initial commit message
+`PDD project setup for {branch}` on stdout — the commit itself is made by
+the host agent, not the script.
+
+**Tests:** Tree layout assertions; `summary.md` contains the parameters
+section with all R2 parameters and their values; the printed commit
+message; missing rough idea → exit 2 and no directory created (nested
+branch names, e.g. `feature/login` → `.agents/planning/feature/login/`,
+create parents recursively).
+
+**Integration:** Runs on the Step 2 checkout; its output is the
+`{project_dir}` that the container agents will read (`summary.md` is the
+basic context for every agent, R7).
+
+**Demo:** Scaffold the fixture checkout; show the tree and
+`summary.md`'s parameters section.
+
+## Step 4: Vibe harness templates and `gen-container-config.sh`
+
+**Objective:** The per-run container configuration (R6): the run directory
+with its `vibe/` subtree and unmounted `env.txt`, generated from the
+`harness/vibe/` templates.
+
+**Guidance:** Templates first, in `harness/vibe/`:
+`config.toml.tpl` (five `[[models]]` presets with the R7 aliases and
+thinking levels, `skill_paths = ["/opt/skills"]`,
+`max_subagents = 4`, `max_concurrent_subagents = 1`), one agent template
+per role in `agents/` (`pdd-manager`, `pdd-architect`,
+`pdd-reviewer-basic`, `pdd-reviewer-advanced`, `pdd-coder`) carrying the
+R6 permission design — denylists for everyone (`git push`, branch
+creation, `git fetch`/`pull`/`remote`/`clone`, destructive commands,
+`sed`/`awk`), read-only git allowlist for all, `git add`/`git commit`
+only in the manager, the union rule in the manager file, the no-grep
+workaround instructions in every template, and reviewer `write_file`
+allowlists that match review files but **never** `-rebuttal` files; and
+`manager-prompt.md.tpl` (basic context + unattended clause + the R8
+mermaid workflow + the resume clause + the judgment-fallback rules +
+"always use `verdict.sh` first"). Use a simple placeholder scheme
+(`{{param}}`) — no templating dependency. Then
+`gen-container-config.sh`: render into the run directory
+`{checkout_root}.run/` — `vibe/` (config, `agents/`, `manager-prompt.md`)
+plus `env.txt` (mode 600, unmounted sibling, written only when
+`MISTRAL_API_KEY` is set) — and print the R6 env-var table to stdout.
+
+**Tests:** Golden-file checks of the generated run directory: snapshot
+`config.toml` and the agent files for a fixed parameter set; assert
+denylists present for every agent; only the manager has `git commit`; the
+union rule is in the manager file; the printed `--add-dir`/`PDD_RO_PATHS`
+pairs match the `read_only_mount_paths` input; the reviewer allowlist
+globs match `-review-v{1..99}.md` files and reject `-rebuttal` files;
+`env.txt` is mode 600 and sits outside `vibe/`; multiple
+`read_only_mount_paths` basename collisions get `_2`, `_3` suffixes.
+
+**Integration:** Consumes R2 parameters; its output is what
+`launch-container.sh` mounts (Step 5) and what `run-manager.sh` (Step 6)
+starts the session from.
+
+**Demo:** Generate a run directory for the fixture; show the tree,
+`config.toml`, one agent file, and the env-var table.
+
+## Step 5: `launch-container.sh`
+
+**Objective:** SOP steps 3b–4 as a script (R5 + R3 step 4 + script
+contract): verify the image, build and start the container, print the
+operator report.
+
+**Guidance:** Image check via `docker image inspect` → exit 3 with the
+absolute-path `setup.sh` command when missing. Container name: sanitize
+the branch to `[a-zA-Z0-9][a-zA-Z0-9_.-]+` (invalid → `-`), suffix
+`-1`, `-2`, … from `docker ps -a` when taken; never modify the branch
+parameter itself. `docker run -d -it` with the mounts: workspace rw at
+`/workspace`; each `read_only_mount_paths` entry ro at
+`/ro/{basename}`; the fixed default tool configs ro, silently skipping
+missing (`~/.npmrc`, `~/.gitconfig`, `~/.cargo/`, `~/.gradle/`) plus
+`tools_mount_paths`; `~/.m2` rw (hardcoded exception); the run dir's
+`vibe/` subtree rw at `/home/agent/.vibe`. Env: `--env-file
+{run_dir}/env.txt` (exit 3 when `MISTRAL_API_KEY` is unset), `-e` the R6
+env vars, and — via the Step 2 identity helper — `GIT_AUTHOR_*`/
+`GIT_COMMITTER_*` when the clone lacks identity. Then print the report:
+container name, `docker logs -f`, `docker exec -it … bash`, the PR
+summary location, the live-mount caution, and the publish commands with
+their three cases (`remote set-url` from the source repo's `origin` when
+the clone's origin is a local path; no set-url when it is already a
+remote; a hint when the source has no `origin`), then
+`git -C {checkout_root} push -u origin {branch}`.
+
+**Tests:** Stubbed `docker` binary capturing argv: image-missing →
+exit 3 + hint; sanitization (`feature/login` → `feature-login`) and
+suffixing; argument construction (rw/ro mount flags, `--env-file`,
+env vars, conditional identity vars); unset key → exit 3; publish-command
+printing for the three origin cases.
+
+**Integration:** The mount of Step 4's run directory and the checkout
+from Step 2; the only step that talks to Docker besides the build.
+
+**Demo:** With the stub: show the constructed `docker run` invocation and
+the operator report; if Docker is available, optionally run it against
+the Step 6 image for real.
+
+## Step 6: Docker image — `assets/Dockerfile`, `build-image.sh`, `run-manager.sh`
+
+**Objective:** The reproducible image (R5): recipe, build script, and the
+baked entrypoint that starts the Manager session.
+
+**Guidance:** `assets/Dockerfile`: `FROM debian:bookworm-slim`; create
+non-root user `agent` (home `/home/agent`); apt-install
+`ca-certificates curl bash git unzip zip procps ripgrep`; install as
+`agent`: `uv` → pinned `uv tool install --python 3.14 mistral-vibe`
+(pick the current released version and pin it; note it in the README in
+Step 7) → sdkman → nvm + LTS Node → opencode; `COPY` the three base
+skills (`pdd`, `ponytail-review`, `codebase-summary` — **not**
+`ponytail-review-pdd`) to `/opt/skills/`, and the skill's `verdict.sh`
+next to them; `COPY` + `ENTRYPOINT` `run-manager.sh`; `USER agent`;
+consistent `HOME` and `WORKDIR /workspace`. `scripts/build-image.sh`:
+`docker build` with context `skills/` and
+`-f skills/autonomous-pdd/assets/Dockerfile` (the context must include
+the sibling skill trees), tags `autonomous-pdd:v{VERSION}` + `:latest`
+with a `VERSION` constant. `scripts/run-manager.sh`: `cd /workspace`;
+split `PDD_RO_PATHS` into repeated `--add-dir` flags; exec
+`vibe --agent pdd-manager --trust --output streaming
+--output-dir /home/agent/.vibe
+--prompt-file /home/agent/.vibe/manager-prompt.md --max-turns {N}` —
+stdout is what `docker logs` shows.
+
+**Tests:** Hermetic, with the stubbed docker: `build-image.sh` invocation
+construction (context, `-f`, both tags); Dockerfile content assertions
+(required COPY targets present including the three skills and **not**
+`ponytail-review-pdd`, `ENTRYPOINT run-manager.sh`, `USER agent`, no
+`USER root` after the switch); `run-manager.sh` flag construction from a
+fixed env contract (multiple `--add-dir`, `--prompt-file`, `--output-dir`
+directory).
+
+**Integration:** The entrypoint consumes Step 4's generated prompt and
+config and Step 5's env contract; the real build + live run is the E2E
+suite's territory (Step 8).
+
+**Demo:** `bash skills/autonomous-pdd/scripts/build-image.sh` succeeds
+locally (needs Docker); `docker run --rm autonomous-pdd:latest ls
+/opt/skills` shows the three skills.
+
+## Step 7: `setup.sh`, `SKILL.md`, `README.md`, and repo wiring
+
+**Objective:** The user-facing surface and install wiring (R1, R4): the SOP
+itself, the manual, the references, the installer, the Makefile entry, and
+the compliance artifacts.
+
+**Guidance:** `SKILL.md` per the `agent-sop-author` SOP structure: the R2
+parameter table, the four numbered R3 steps with RFC 2119 constraints, a
+pitfalls section (dirty source, name sanitization, resume =
+launcher-only, parameters govern round budgets), all under 500 lines —
+deterministic logic stays in `scripts/`, never prose. `README.md`: what
+it is, how to use it (setup, parameters, run), how it works (image,
+agents, loops), the pinned CLI versions, "parameters govern", and manual
+resume. `references/references.md`: the Docker CLI and Vibe doc links
+(R1). `scripts/setup.sh`: `-g` → `~/.agents/skills/` + `~/.vibe/`,
+else `TARGET_DIR/.agents/skills/` + `TARGET_DIR/.vibe/`; `-harness` —
+only `vibe` accepted, anything else exits with an explicit error; then
+call `build-image.sh`. Repo wiring: add `autonomous-pdd` to the root
+`Makefile` `SKILLS` variable; add the skill's `LICENSE` sidecar (MIT,
+matching the sibling skills) and the REUSE.toml entries for every file
+created in Steps 1–7 (if not already added per step).
+
+**Tests:** `validate-skill.py skills/autonomous-pdd` exits 0 with no
+errors; `SKILL.md` under 500 lines; `setup.sh` against a temp TARGET
+installs the skill and vibe config in the right places, `-g` variant with
+an overridden `HOME`, unknown `-harness` errors; `make install
+TARGET_DIR=<tmp>` copies the skill (the guarded install list now includes
+it); `uvx reuse lint` passes.
+
+**Integration:** Wires everything from Steps 1–6 into the distributable
+skill; `make install` picking it up is the repo's distribution gate.
+
+**Demo:** `setup.sh` into a temp project shows the installed tree;
+validator, `make test`, and `uvx reuse lint` all green in one pass.
+
+## Step 8: End-to-end suite and full validation
+
+**Objective:** The E2E suite deliverable (design, Testing Strategy) — the
+only place the container-internal integration can be verified for real —
+plus the final full-repo validation pass.
+
+**Guidance:** `tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh`
+(discovered only with `--e2e`; spends tokens; needs Docker + auth; assert
+prerequisites loudly, no silent skip): build the image, prepare a tiny
+fixture repo with `max_*_review_rounds = 1`, run the real SOP scripts,
+launch the real container, and assert: the Manager session started from
+the entrypoint (logs show streaming output from the first message); the
+PDD artifact tree exists under `{project_dir}`; commit messages follow
+the R9 grammar; a review round ran and `verdict.sh` approved it; the run
+export landed at `/home/agent/.vibe/export.json`; and the entrypoint flag
+smoke checks both reviews flagged as "Not checked" — `--prompt-file` +
+`--agent` in programmatic mode and multi-`--add-dir` composition with the
+generated config. Finish with the full gate: `make test`,
+`uvx reuse lint`, `validate-skill.py`, and a `make install` smoke into a
+temp dir.
+
+**Tests:** The suite is this step's deliverable; its fixture helpers reuse
+the hermetic suite's where possible. The final gate is the test.
+
+**Integration:** Verifies Steps 1–7 as one system, closes the design's
+testing strategy, and produces the evidence for the final review.
+
+**Demo:** `tests/run.sh --e2e-only` passes end to end against the built
+image; all hermetic gates green in the same run.
