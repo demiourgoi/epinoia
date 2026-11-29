@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Hermetic tests for the autonomous-pdd helper scripts: the verdict grammar
 # that gates every review loop (verdict.py), the project-checkout script
-# (create_project.py), and the PDD project scaffold (scaffold_pdd.py). No
-# network, no model calls.
+# (create_project.py), the PDD project scaffold (scaffold_pdd.py), the run
+# configuration generator and container launcher, and the image build and
+# container entrypoint. No network, no model calls.
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -1105,6 +1106,14 @@ case "${1:-}" in
         fi
         exit 0
         ;;
+    build)
+        if [[ "${DOCKER_STUB_BUILD_FAIL:-0}" == "1" ]]; then
+            echo "simulated docker build failure" >&2
+            exit 1
+        fi
+        echo "stub build progress"
+        exit 0
+        ;;
     run)
         if [[ "${DOCKER_STUB_RUN_FAIL:-0}" == "1" ]]; then
             echo "simulated docker run failure" >&2
@@ -1506,6 +1515,186 @@ assert_err_grep 'positive integer' "explains the positive integer requirement"
 run_split "$LAUNCH" --unknown
 assert_rc 2 "an unknown launcher option exits 2"
 assert_err_grep 'unknown option' "names the unknown launcher option"
+
+# --- build_image.py ---------------------------------------------------------
+
+group "build_image.py: build invocation"
+
+BUILD_LOG="$LAUNCH_DIR/build.log"
+: > "$BUILD_LOG"
+run_split env PATH="$LAUNCH_BIN:$PATH" DOCKER_STUB_LOG="$BUILD_LOG" "$BUILD_IMAGE"
+assert_rc 0 "the image build exits 0"
+assert_out_is $'autonomous-pdd:v0.1.0\nautonomous-pdd:latest' \
+    "prints the version and latest tags on stdout"
+assert_err_grep 'stub build progress' "forwards docker's build output to stderr"
+assert_file_grep \
+    "^build -f $SKILL_DIR/assets/Dockerfile -t autonomous-pdd:v0\\.1\\.0 -t autonomous-pdd:latest $REPO_ROOT/skills$" \
+    "$BUILD_LOG" "builds the skills context with the skill Dockerfile and both tags"
+
+: > "$BUILD_LOG"
+run_split env PATH="$LAUNCH_BIN:$PATH" DOCKER_STUB_LOG="$BUILD_LOG" \
+    DOCKER_STUB_BUILD_FAIL=1 "$BUILD_IMAGE"
+assert_rc 3 "a failed image build exits 3"
+assert_err_grep 'simulated docker build failure' \
+    "passes through docker's build error"
+assert_err_grep 'docker build failed' "explains the failed build"
+assert_out_is "" "prints no tags when the build fails"
+
+BUILD_NO_DOCKER="$LAUNCH_DIR/build-no-docker-bin"
+mkdir -p "$BUILD_NO_DOCKER"
+ln -sf "$(command -v python3)" "$BUILD_NO_DOCKER/python3"
+run_split env PATH="$BUILD_NO_DOCKER" "$BUILD_IMAGE"
+assert_rc 3 "a missing docker exits the build with 3"
+assert_err_grep 'docker is required' "explains the missing docker for the build"
+
+run_split "$BUILD_IMAGE" --help
+assert_rc 0 "build_image.py --help exits 0"
+assert_grep 'usage: build_image\.py' "build_image.py --help prints usage"
+
+run_split "$BUILD_IMAGE" --unknown
+assert_rc 2 "an unknown build option exits 2"
+assert_err_grep 'unrecognized arguments' "names the unknown build option"
+
+# --- assets/Dockerfile ------------------------------------------------------
+
+group "Dockerfile: base image and user"
+
+assert_file_grep '^FROM debian:bookworm-slim$' "$DOCKERFILE" \
+    "uses the bookworm-slim base"
+assert_file_grep '^[[:space:]]+python3 \\$' "$DOCKERFILE" \
+    "installs python3 for the entrypoint"
+assert_file_grep 'useradd .*--home-dir /home/agent' "$DOCKERFILE" \
+    "creates the agent user with a fixed home"
+assert_file_grep '^USER agent$' "$DOCKERFILE" "switches to the agent user"
+assert_file_grep '^ENV HOME=/home/agent \\$' "$DOCKERFILE" "fixes HOME"
+assert_file_grep 'PATH=/home/agent/\.local/bin:/home/agent/\.opencode/bin' \
+    "$DOCKERFILE" "puts the per-user tool installs on PATH"
+assert_file_not_grep '^USER root' "$DOCKERFILE" "never returns to root"
+assert_file_grep '^WORKDIR /workspace$' "$DOCKERFILE" \
+    "starts sessions in the checkout"
+
+assert_file_grep '^[[:space:]]+procps \\$' "$DOCKERFILE" \
+    "installs procps for sdkman"
+assert_file_grep '^[[:space:]]+libatomic1 \\$' "$DOCKERFILE" \
+    "installs libatomic1 for the LTS Node binary"
+assert_file_grep '^[[:space:]]+ripgrep \\$' "$DOCKERFILE" "installs ripgrep"
+
+assert_file_grep '^RUN curl -LsSf https://astral\.sh/uv/install\.sh \| sh$' \
+    "$DOCKERFILE" "installs uv as the agent user"
+assert_file_grep '^RUN curl -s "https://get\.sdkman\.io" \| bash$' "$DOCKERFILE" \
+    "installs sdkman"
+assert_file_grep 'nvm-sh/nvm/v0\.41\.0/install\.sh' "$DOCKERFILE" \
+    "installs the pinned nvm version"
+assert_file_grep 'nvm install --lts' "$DOCKERFILE" \
+    "installs the LTS Node line"
+assert_file_grep '^RUN curl -fsSL https://opencode\.ai/install \| bash$' \
+    "$DOCKERFILE" "installs opencode"
+
+group "Dockerfile: baked skills and scripts"
+
+assert_file_grep '^COPY pdd /opt/skills/pdd$' "$DOCKERFILE" \
+    "bakes the pdd skill"
+assert_file_grep '^COPY ponytail-review /opt/skills/ponytail-review$' \
+    "$DOCKERFILE" "bakes the ponytail-review skill"
+assert_file_grep '^COPY codebase-summary /opt/skills/codebase-summary$' \
+    "$DOCKERFILE" "bakes the codebase-summary skill"
+assert_file_not_grep 'ponytail-review-pdd' "$DOCKERFILE" \
+    "does not bake ponytail-review-pdd"
+assert_file_grep \
+    '^COPY autonomous-pdd/scripts/verdict\.py /opt/skills/verdict\.py$' \
+    "$DOCKERFILE" "bakes verdict.py"
+assert_file_grep \
+    '^COPY autonomous-pdd/scripts/run_manager\.py /opt/skills/run_manager\.py$' \
+    "$DOCKERFILE" "bakes the entrypoint script"
+assert_file_grep \
+    '^ENTRYPOINT \["python3", "/opt/skills/run_manager\.py"\]$' \
+    "$DOCKERFILE" "runs run_manager.py through python3"
+
+group "Dockerfile: Vibe pin and layer order"
+
+assert_file_grep '^ARG VIBE_VERSION=3\.1\.5$' "$DOCKERFILE" \
+    "pins the Vibe CLI via ARG"
+assert_file_grep \
+    'uv tool install --python 3\.14 mistral-vibe==\$\{VIBE_VERSION\}' \
+    "$DOCKERFILE" "installs the pinned Vibe CLI"
+assert_file_grep "^RUN bash -c 'set -e; source .*nvm\.sh; nvm use --lts" \
+    "$DOCKERFILE" "stamps the versions from a shell that loads nvm"
+assert_file_grep 'vibe --version;' "$DOCKERFILE" "records vibe --version"
+assert_file_grep 'opencode --version;' "$DOCKERFILE" "records opencode --version"
+assert_file_grep 'node --version;' "$DOCKERFILE" "records node --version"
+assert_line_after 'astral\.sh/uv/install\.sh' \
+    'uv tool install --python 3\.14 mistral-vibe' "$DOCKERFILE" \
+    "installs Vibe after uv"
+assert_line_after 'get\.sdkman\.io' \
+    'uv tool install --python 3\.14 mistral-vibe' "$DOCKERFILE" \
+    "installs Vibe after sdkman"
+assert_line_after 'nvm-sh/nvm' \
+    'uv tool install --python 3\.14 mistral-vibe' "$DOCKERFILE" \
+    "installs Vibe after nvm and Node"
+assert_line_after 'opencode\.ai/install' \
+    'uv tool install --python 3\.14 mistral-vibe' "$DOCKERFILE" \
+    "installs Vibe after opencode"
+assert_line_after 'uv tool install --python 3\.14 mistral-vibe' \
+    '^RUN bash -c .*harness-versions' "$DOCKERFILE" \
+    "stamps the versions after the Vibe install"
+
+# --- run_manager.py ---------------------------------------------------------
+
+group "run_manager.py: entrypoint flag construction"
+
+RUNNER_DIR="$WORK_DIR/run-manager"
+RUNNER_BIN="$RUNNER_DIR/bin"
+RUNNER_WORK="$RUNNER_DIR/work"
+RUNNER_LOG="$RUNNER_DIR/vibe.log"
+rm -rf "$RUNNER_DIR"
+mkdir -p "$RUNNER_BIN" "$RUNNER_WORK"
+
+cat > "$RUNNER_BIN/vibe" <<'STUB'
+#!/usr/bin/env bash
+{
+    printf '%s\n' "$*"
+    printf 'cwd=%s\n' "$PWD"
+} > "${VIBE_STUB_LOG:?}"
+echo "stub vibe streaming output"
+exit "${VIBE_STUB_EXIT:-0}"
+STUB
+chmod +x "$RUNNER_BIN/vibe"
+
+RUNNER_ENV=(env -u PDD_RO_PATHS PATH="$RUNNER_BIN:$PATH" \
+    PDD_CHECKOUT="$RUNNER_WORK" VIBE_STUB_LOG="$RUNNER_LOG")
+
+: > "$RUNNER_LOG"
+run_split "${RUNNER_ENV[@]}" PDD_RO_PATHS="/ro/dep,/ro/other" "$RUN_MANAGER"
+assert_rc 0 "the manager session exits 0"
+assert_out_is "stub vibe streaming output" "forwards the session's stdout"
+assert_err_grep 'starting pdd-manager' "announces the session on stderr"
+assert_eq \
+    "--agent pdd-manager --trust --output streaming --add-dir /ro/dep --add-dir /ro/other --output-dir /home/agent/.vibe --prompt-file /home/agent/.vibe/manager-prompt.md --max-turns 400" \
+    "$(sed -n 1p "$RUNNER_LOG")" "composes the R5 session flags in order"
+assert_eq "cwd=$RUNNER_WORK" "$(sed -n 2p "$RUNNER_LOG")" \
+    "runs in the project checkout"
+
+: > "$RUNNER_LOG"
+run_split "${RUNNER_ENV[@]}" PDD_RO_PATHS=' , ' "$RUN_MANAGER"
+assert_rc 0 "an empty PDD_RO_PATHS exits 0"
+assert_file_not_grep '--add-dir' "$RUNNER_LOG" \
+    "adds no --add-dir grants without reference mounts"
+
+RUNNER_NO_VIBE="$RUNNER_DIR/no-vibe-bin"
+mkdir -p "$RUNNER_NO_VIBE"
+ln -sf "$(command -v python3)" "$RUNNER_NO_VIBE/python3"
+run_split env PATH="$RUNNER_NO_VIBE" PDD_CHECKOUT="$RUNNER_WORK" "$RUN_MANAGER"
+assert_rc 3 "a missing vibe exits 3"
+assert_err_grep 'vibe is not installed' "explains the missing vibe"
+
+run_split env PATH="$RUNNER_BIN:$PATH" PDD_CHECKOUT="$RUNNER_DIR/missing" \
+    VIBE_STUB_LOG="$RUNNER_LOG" "$RUN_MANAGER"
+assert_rc 3 "a missing PDD_CHECKOUT exits 3"
+assert_err_grep 'PDD_CHECKOUT is not a directory' "names the unusable checkout"
+
+: > "$RUNNER_LOG"
+run_split "${RUNNER_ENV[@]}" PDD_RO_PATHS="" VIBE_STUB_EXIT=2 "$RUN_MANAGER"
+assert_rc 2 "propagates vibe's exit code"
 
 echo
 echo "Test workspace (kept for inspection): $WORK_DIR"

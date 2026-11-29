@@ -647,6 +647,69 @@ locally (needs Docker); `docker run --rm autonomous-pdd:latest ls
 /opt/skills` shows the three skills plus `verdict.py` and `run_manager.py`, and `cat /opt/harness-versions.txt`
 shows the pinned Vibe version and the frozen tool versions.
 
+**Implementation notes:**
+
+- Implemented `assets/Dockerfile`, `scripts/build_image.py`, and
+  `scripts/run_manager.py`. The Dockerfile follows R5: `debian:bookworm-slim`,
+  a root apt layer, the fixed unprivileged `agent` user, the per-user
+  uv → sdkman → nvm + LTS Node → opencode installs, the three base skills
+  plus `verdict.py`/`run_manager.py` copied into `/opt/skills`, then the
+  pinned Vibe install (`ARG VIBE_VERSION=3.1.5`) and the versions stamp as
+  the final layers. `ENTRYPOINT ["python3", "/opt/skills/run_manager.py"]`,
+  `WORKDIR /workspace`, `HOME=/home/agent`.
+- `build_image.py` builds with `skills/` as the context and the skill's
+  Dockerfile, tags `autonomous-pdd:v0.1.0` and `autonomous-pdd:latest`,
+  forwards Docker's build progress to stderr, and prints the two tags on
+  stdout. It passes no `--build-arg`, so the Dockerfile ARG remains the single
+  source of the pin. Exit codes: 0 success, 2 usage, 3 missing docker,
+  incomplete installation, or failed build.
+- `run_manager.py` reads `PDD_CHECKOUT` (default `/workspace`) and
+  `PDD_RO_PATHS`, maps each path to one `--add-dir`, and execs
+  `vibe --agent pdd-manager --trust --output streaming … --output-dir
+  /home/agent/.vibe --prompt-file /home/agent/.vibe/manager-prompt.md
+  --max-turns 400`. It stays standalone (the image copies only it and
+  `verdict.py`) and inherits stdio so `docker logs` streams.
+- Interpretations and deviations:
+  - `VIBE_VERSION = 3.1.5`: the version this repository already runs (the
+    rough idea names it) and the local CLI reports.
+  - `VERSION = "0.1.0"` in `build_image.py`; Step 7's `SKILL.md` metadata
+    version must match it.
+  - `MAX_TURNS = 400` is the fixed turn bound — the design names the flag but
+    not its value. Review loops stay bounded by the `max_*_review_rounds`
+    parameters; a run that exhausts the turn bound stops cleanly and is
+    resumed by re-running the launcher.
+  - The working directory comes from `PDD_CHECKOUT` (default `/workspace`)
+    instead of a hardcoded `chdir("/workspace")`. In the container the two
+    coincide; the env indirection keeps R6 as the single contract and makes
+    the entrypoint hermetically testable.
+  - The real build exposed two additions to the plan's package list:
+    `~/.local/bin` and `~/.opencode/bin` are added to `PATH` (uv and opencode
+    install there; without it the Vibe layer failed with `uv: not found`),
+    and `libatomic1` is apt-installed (the LTS Node binary cannot load
+    `libatomic.so.1` without it). `libatomic1` is the only package beyond the
+    plan's list.
+- Tests: extended the suite to 648 checks — build invocation (context,
+  Dockerfile, both tags), failed build, missing docker, usage; Dockerfile
+  content and layer order (base, user, apt packages, baked skills, Vibe pin
+  and install-last); and the entrypoint's flag composition, empty
+  `PDD_RO_PATHS`, missing vibe, unusable checkout, and exit-code propagation.
+  The stubbed docker gained a `build` branch.
+- Demo/validation: `build_image.py` built `autonomous-pdd:v0.1.0` and
+  `:latest`; `/opt/skills` holds exactly `pdd`, `ponytail-review`,
+  `codebase-summary`, `verdict.py`, and `run_manager.py`; the versions stamp
+  reads `vibe 3.1.5`, `1.19.6` (opencode), `v26.13.1` (node); the container
+  runs as uid 1000 `agent`. The inspection commands use `--entrypoint ls` /
+  `--entrypoint cat`, because the image's own ENTRYPOINT would otherwise
+  receive them as arguments to `run_manager.py`. `make test` and
+  `uvx reuse lint` pass.
+- Compliance: the Dockerfile and both scripts are in the original-content
+  REUSE annotation.
+- Implications: Step 7's setup script calls `build_image.py` and must keep
+  the skill metadata version equal to `VERSION`; Step 8's E2E suite uses the
+  built image and validates `--prompt-file` and `--add-dir` against Vibe
+  3.1.5; a `VIBE_VERSION` bump rebuilds only the last install layer and the
+  versions stamp.
+
 ## Step 7: `setup.py`, `SKILL.md`, `README.md`, and repo wiring
 
 **Objective:** The user-facing surface and install wiring (R1, R4): the SOP

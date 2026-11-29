@@ -10,6 +10,9 @@ CREATE_PROJECT="$SKILL_DIR/scripts/create_project.py"
 SCAFFOLD="$SKILL_DIR/scripts/scaffold_pdd.py"
 GEN_CONFIG="$SKILL_DIR/scripts/gen_container_config.py"
 LAUNCH="$SKILL_DIR/scripts/launch_container.py"
+BUILD_IMAGE="$SKILL_DIR/scripts/build_image.py"
+RUN_MANAGER="$SKILL_DIR/scripts/run_manager.py"
+DOCKERFILE="$SKILL_DIR/assets/Dockerfile"
 GOLDEN_RUN="$REPO_ROOT/tests/skills/autonomous-pdd/fixtures/golden-run"
 
 # The suite rebuilds this workspace and keeps it afterwards for inspection,
@@ -92,6 +95,20 @@ assert_mode() {
         ok "$desc"
     else
         fail "$desc (mode '$got', want '$want')"
+    fi
+}
+
+# assert_line_after <earlier> <later> <file> <desc>: the first line matching
+# <later> must come after the first line matching <earlier>. This pins the
+# Dockerfile's layer order (the Vibe install stays below the other tools).
+assert_line_after() {
+    local earlier="$1" later="$2" file="$3" desc="$4" earlier_line later_line
+    earlier_line="$(grep -nE -- "$earlier" "$file" 2>/dev/null | head -n 1 | cut -d: -f1)"
+    later_line="$(grep -nE -- "$later" "$file" 2>/dev/null | head -n 1 | cut -d: -f1)"
+    if [[ -n "$earlier_line" && -n "$later_line" && "$later_line" -gt "$earlier_line" ]]; then
+        ok "$desc"
+    else
+        fail "$desc (earlier=$earlier_line later=$later_line in $file)"
     fi
 }
 
