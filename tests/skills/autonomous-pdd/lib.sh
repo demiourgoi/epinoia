@@ -8,6 +8,8 @@ SKILL_DIR="$REPO_ROOT/skills/autonomous-pdd"
 VERDICT="$SKILL_DIR/scripts/verdict.py"
 CREATE_PROJECT="$SKILL_DIR/scripts/create_project.py"
 SCAFFOLD="$SKILL_DIR/scripts/scaffold_pdd.py"
+GEN_CONFIG="$SKILL_DIR/scripts/gen_container_config.py"
+GOLDEN_RUN="$REPO_ROOT/tests/skills/autonomous-pdd/fixtures/golden-run"
 
 # The suite rebuilds this workspace and keeps it afterwards for inspection,
 # inside the repository's gitignored .local/ like the other skill suites.
@@ -69,6 +71,46 @@ assert_eq() {
         ok "$desc"
     else
         fail "$desc (got '$got', want '$want')"
+    fi
+}
+
+assert_files_eq() {
+    local want="$1" got="$2" desc="$3"
+    if diff -q "$want" "$got" >/dev/null 2>&1; then
+        ok "$desc"
+    else
+        fail "$desc ($got differs from $want)"
+        diff -u "$want" "$got" >&2 || true
+    fi
+}
+
+assert_mode() {
+    local want="$1" f="$2" desc="$3" got
+    got="$(stat -c '%a' "$f" 2>/dev/null)"
+    if [[ "$got" == "$want" ]]; then
+        ok "$desc"
+    else
+        fail "$desc (mode '$got', want '$want')"
+    fi
+}
+
+# Pattern checks use bash glob semantics (the same character classes as the
+# Vibe file-tool allowlists), not regular expressions.
+assert_matches() {
+    local value="$1" pattern="$2" desc="$3"
+    if [[ "$value" == $pattern ]]; then
+        ok "$desc"
+    else
+        fail "$desc (no match: $value vs $pattern)"
+    fi
+}
+
+assert_not_matches() {
+    local value="$1" pattern="$2" desc="$3"
+    if [[ "$value" == $pattern ]]; then
+        fail "$desc (unexpected match: $value vs $pattern)"
+    else
+        ok "$desc"
     fi
 }
 

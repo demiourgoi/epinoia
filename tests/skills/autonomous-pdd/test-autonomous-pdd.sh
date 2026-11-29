@@ -739,6 +739,274 @@ run_split "$SCAFFOLD" --unknown
 assert_rc 2 "an unknown scaffold option exits 2"
 assert_err_grep "unknown option" "names the unknown scaffold option"
 
+# --- gen_container_config.py -------------------------------------------------
+
+group "gen_container_config.py: run directory layout"
+
+GC_DIR="$WORK_DIR/gen-config"
+GC_CHECKOUT="$GC_DIR/checkout"
+GC_RUN="${GC_CHECKOUT}.run"
+rm -rf "$GC_DIR"
+mkdir -p "$GC_CHECKOUT/.agents/planning/feature/gen"
+
+run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+    --checkout-root "$GC_CHECKOUT" \
+    --project-git-branch feature/gen \
+    --max-design-review-rounds 4 \
+    --max-impl-step-review-rounds 3 \
+    --max-final-review-rounds 2 \
+    --read-only-mount-paths "/deps/alpha,/deps/beta"
+assert_rc 0 "the generator exits 0"
+assert_exists "$GC_RUN/vibe/config.toml" "writes vibe/config.toml"
+assert_exists "$GC_RUN/vibe/manager-prompt.md" "writes the manager prompt"
+for AGENT in pdd-manager pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
+    assert_exists "$GC_RUN/vibe/agents/$AGENT.toml" "writes the $AGENT agent"
+done
+assert_exists "$GC_RUN/env.txt" "writes env.txt as an unmounted sibling"
+assert_missing "$GC_RUN/vibe/env.txt" "never puts env.txt inside the mounted subtree"
+assert_mode 600 "$GC_RUN/env.txt" "env.txt is mode 600"
+assert_file_grep '^MISTRAL_API_KEY=fixture-key-123$' "$GC_RUN/env.txt" \
+    "env.txt carries the key"
+
+group "gen_container_config.py: golden files"
+
+for REL in config.toml manager-prompt.md \
+    agents/pdd-manager.toml agents/pdd-architect.toml \
+    agents/pdd-reviewer-basic.toml agents/pdd-reviewer-advanced.toml \
+    agents/pdd-coder.toml; do
+    assert_files_eq "$GOLDEN_RUN/$REL" "$GC_RUN/vibe/$REL" \
+        "generated $REL matches the golden file"
+done
+
+run python3 - "$GC_RUN/vibe" <<'PY'
+import pathlib
+import sys
+import tomllib
+
+root = pathlib.Path(sys.argv[1])
+for path in sorted(root.rglob("*.toml")):
+    tomllib.loads(path.read_text(encoding="utf-8"))
+PY
+assert_rc 0 "every generated TOML file parses"
+
+run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+    --checkout-root "$GC_CHECKOUT" \
+    --project-git-branch feature/gen \
+    --max-design-review-rounds 4 \
+    --max-impl-step-review-rounds 3 \
+    --max-final-review-rounds 2 \
+    --read-only-mount-paths "/deps/alpha,/deps/beta"
+assert_rc 0 "regenerating over an existing run directory exits 0"
+assert_files_eq "$GOLDEN_RUN/config.toml" "$GC_RUN/vibe/config.toml" \
+    "regeneration keeps config.toml deterministic"
+
+group "gen_container_config.py: model presets"
+
+GC_CONFIG="$GC_RUN/vibe/config.toml"
+assert_file_grep '^skill_paths = \["/opt/skills"\]$' "$GC_CONFIG" \
+    "points skill_paths at the baked skills"
+assert_file_grep '^max_subagents = 4$' "$GC_CONFIG" "sets max_subagents to 4"
+assert_file_grep '^max_concurrent_subagents = 1$' "$GC_CONFIG" \
+    "sets max_concurrent_subagents to 1"
+for ALIAS in manager architect reviewer-basic reviewer-advanced coder; do
+    assert_file_grep "^alias = \"$ALIAS\"$" "$GC_CONFIG" "defines the $ALIAS alias"
+done
+assert_file_grep '^name = "zai-glm-5-3"$' "$GC_CONFIG" "uses the GLM 5.3 model id"
+assert_file_grep '^name = "mistral-large-4-0"$' "$GC_CONFIG" "uses the Mistral Large 4 model id"
+assert_file_grep '^name = "deepseek-v4.1-flash"$' "$GC_CONFIG" "uses the DeepSeek v4.1 Flash model id"
+assert_file_grep '^thinking = "high"$' "$GC_CONFIG" "pins the architect's thinking level"
+
+group "gen_container_config.py: agent permissions"
+
+for AGENT in pdd-manager pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
+    GC_AGENT="$GC_RUN/vibe/agents/$AGENT.toml"
+    for DENIED in "git push" "git fetch" "git pull" "git remote" "git clone" \
+        "git branch" "git checkout" "git reset" "git clean" "rm" "sed" "awk"; do
+        assert_file_grep "^  \"$DENIED\",$" "$GC_AGENT" "$AGENT denylists $DENIED"
+    done
+    assert_file_grep '^  "git status",$' "$GC_AGENT" "$AGENT allows read-only git status"
+    assert_file_grep '^  "git diff",$' "$GC_AGENT" "$AGENT allows read-only git diff"
+done
+
+assert_file_grep '^  "git add",$' "$GC_RUN/vibe/agents/pdd-manager.toml" \
+    "the manager may git add"
+assert_file_grep '^  "git commit",$' "$GC_RUN/vibe/agents/pdd-manager.toml" \
+    "the manager may git commit"
+for AGENT in pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
+    assert_file_not_grep '^  "git add",$' "$GC_RUN/vibe/agents/$AGENT.toml" \
+        "$AGENT cannot git add"
+    assert_file_not_grep '^  "git commit",$' "$GC_RUN/vibe/agents/$AGENT.toml" \
+        "$AGENT cannot git commit"
+done
+assert_file_grep 'Union rule' "$GC_RUN/vibe/agents/pdd-manager.toml" \
+    "the manager documents the union rule"
+assert_file_grep 'never widen' "$GC_RUN/vibe/agents/pdd-manager.toml" \
+    "the union rule states that subagent rules only narrow"
+assert_file_grep 'There is no grep tool' "$GC_RUN/vibe/agents/pdd-manager.toml" \
+    "the manager carries the no-grep workaround"
+assert_file_grep 'There is no grep tool' "$GC_RUN/vibe/agents/pdd-coder.toml" \
+    "the coder carries the no-grep workaround"
+
+for AGENT in pdd-manager pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
+    assert_file_grep 'Read /workspace/\.agents/planning/feature/gen/summary\.md' \
+        "$GC_RUN/vibe/agents/$AGENT.toml" "$AGENT starts from the basic context"
+    assert_file_grep 'fully unattended' "$GC_RUN/vibe/agents/$AGENT.toml" \
+        "$AGENT carries the unattended clause"
+done
+
+assert_file_grep '^agent_type = "agent"$' "$GC_RUN/vibe/agents/pdd-manager.toml" \
+    "the manager is a user-facing agent"
+for AGENT in pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
+    assert_file_grep '^agent_type = "subagent"$' "$GC_RUN/vibe/agents/$AGENT.toml" \
+        "$AGENT is a subagent"
+done
+assert_file_grep '^active_model = "reviewer-basic"$' \
+    "$GC_RUN/vibe/agents/pdd-reviewer-basic.toml" "the basic reviewer uses its alias"
+assert_file_grep '^active_model = "reviewer-advanced"$' \
+    "$GC_RUN/vibe/agents/pdd-reviewer-advanced.toml" "the advanced reviewer uses its alias"
+
+group "gen_container_config.py: reviewer write allowlist"
+
+GC_REVIEWER="$GC_RUN/vibe/agents/pdd-reviewer-advanced.toml"
+assert_file_grep 'review-v\[0-9\]\.md' "$GC_REVIEWER" \
+    "the allowlist covers one-digit rounds"
+assert_file_grep 'review-v\[0-9\]\[0-9\]\.md' "$GC_REVIEWER" \
+    "the allowlist covers two-digit rounds"
+REV_GLOB_1='/workspace/.agents/planning/**/*-review-v[0-9].md'
+REV_GLOB_2='/workspace/.agents/planning/**/*-review-v[0-9][0-9].md'
+assert_matches "/workspace/.agents/planning/feature/gen/design/detailed-design-review-v1.md" \
+    "$REV_GLOB_1" "a one-digit design review matches"
+assert_matches "/workspace/.agents/planning/feature/gen/implementation/step-3-review-v42.md" \
+    "$REV_GLOB_2" "a two-digit step review matches"
+assert_matches "/workspace/.agents/planning/feature/gen/summary-review-v9.md" \
+    "$REV_GLOB_1" "a one-digit final review matches"
+assert_not_matches \
+    "/workspace/.agents/planning/feature/gen/implementation/step-3-review-v1-rebuttal.md" \
+    "$REV_GLOB_1" "a one-digit rebuttal is rejected"
+assert_not_matches \
+    "/workspace/.agents/planning/feature/gen/implementation/step-3-review-v42-rebuttal.md" \
+    "$REV_GLOB_2" "a two-digit rebuttal is rejected"
+assert_not_matches "/workspace/notes-review-v1.md" "$REV_GLOB_1" \
+    "a review outside the planning tree is rejected"
+
+group "gen_container_config.py: env-var table"
+
+assert_grep 'PDD_PROJECT_DIR.*/workspace/\.agents/planning/feature/gen' \
+    "prints the project directory"
+assert_grep 'PDD_CHECKOUT.*/workspace' "prints the checkout root"
+assert_grep 'PDD_BRANCH.*feature/gen' "prints the branch"
+assert_grep 'PDD_RO_PATHS.*/ro/alpha,/ro/beta' "prints the read-only mounts"
+assert_grep '--add-dir /ro/alpha' "prints the first add-dir grant"
+assert_grep '--add-dir /ro/beta' "prints the second add-dir grant"
+assert_grep 'PDD_MAX_DESIGN_REVIEW_ROUNDS.*4' "prints the design budget"
+assert_grep 'PDD_MAX_IMPL_STEP_REVIEW_ROUNDS.*3' "prints the step budget"
+assert_grep 'PDD_MAX_FINAL_REVIEW_ROUNDS.*2' "prints the final budget"
+assert_not_grep '/deps/alpha' "host paths do not leak into the container table"
+
+assert_file_grep 'flowchart TD' "$GC_RUN/vibe/manager-prompt.md" \
+    "the manager prompt embeds the workflow diagram"
+assert_file_grep 'Exit 2: a caller bug' "$GC_RUN/vibe/manager-prompt.md" \
+    "the manager prompt pins the exit-2 contract"
+assert_file_grep 'Judgment fallback' "$GC_RUN/vibe/manager-prompt.md" \
+    "the manager prompt documents the judgment fallback"
+assert_file_grep 'Reconstruct the current state' "$GC_RUN/vibe/manager-prompt.md" \
+    "the manager prompt carries the resume clause"
+assert_file_grep 'git add -f' "$GC_RUN/vibe/manager-prompt.md" \
+    "the manager prompt scopes git add -f"
+
+group "gen_container_config.py: read-only mount collisions"
+
+GC_COLLIDE="$GC_DIR/collide-checkout"
+GC_COLLIDE_RUN="${GC_COLLIDE}.run"
+mkdir -p "$GC_COLLIDE/.agents/planning/main"
+run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+    --checkout-root "$GC_COLLIDE" \
+    --project-git-branch main \
+    --read-only-mount-paths "/one/dep,/two/dep,/three/dep"
+assert_rc 0 "the collision fixture exits 0"
+assert_grep 'PDD_RO_PATHS.*/ro/dep,/ro/dep_2,/ro/dep_3' \
+    "basename collisions get _2 and _3 suffixes"
+assert_grep '--add-dir /ro/dep_2' "prints the first suffixed grant"
+assert_grep '--add-dir /ro/dep_3' "prints the second suffixed grant"
+assert_file_grep '/ro/dep_2' "$GC_COLLIDE_RUN/vibe/manager-prompt.md" \
+    "the agent context lists the suffixed mount"
+assert_not_grep '/one/dep' "collision host paths do not leak into the table"
+
+group "gen_container_config.py: no read-only mounts"
+
+GC_PLAIN="$GC_DIR/plain-checkout"
+GC_PLAIN_RUN="${GC_PLAIN}.run"
+mkdir -p "$GC_PLAIN/.agents/planning/main"
+run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+    --checkout-root "$GC_PLAIN" \
+    --project-git-branch main
+assert_rc 0 "the no-mount fixture exits 0"
+assert_grep 'PDD_RO_PATHS.*(none)' "marks PDD_RO_PATHS as empty"
+assert_not_grep '--add-dir /ro/' "prints no add-dir grants"
+assert_file_grep 'No `/ro/\*` read-only reference mounts' \
+    "$GC_PLAIN_RUN/vibe/manager-prompt.md" "the agent context says there are no mounts"
+
+group "gen_container_config.py: env.txt only with MISTRAL_API_KEY"
+
+GC_NOKEY="$GC_DIR/nokey-checkout"
+GC_NOKEY_RUN="${GC_NOKEY}.run"
+mkdir -p "$GC_NOKEY/.agents/planning/main"
+run_split env MISTRAL_API_KEY="secret-value" "$GEN_CONFIG" \
+    --checkout-root "$GC_NOKEY" \
+    --project-git-branch main
+assert_rc 0 "the keyed fixture exits 0"
+assert_exists "$GC_NOKEY_RUN/env.txt" "writes env.txt when the key is set"
+if grep -rq 'secret-value' "$GC_NOKEY_RUN/vibe"; then
+    fail "the key never appears in the mounted vibe subtree"
+else
+    ok "the key never appears in the mounted vibe subtree"
+fi
+run_split env -u MISTRAL_API_KEY "$GEN_CONFIG" \
+    --checkout-root "$GC_NOKEY" \
+    --project-git-branch main
+assert_rc 0 "the generator still succeeds without the key"
+assert_err_grep 'MISTRAL_API_KEY is not set' "warns that the key is missing"
+assert_missing "$GC_NOKEY_RUN/env.txt" "removes a stale env.txt"
+
+group "gen_container_config.py: guards"
+
+run_split "$GEN_CONFIG" --help
+assert_rc 0 "generator --help exits 0"
+assert_grep 'usage: gen_container_config\.py' "generator --help prints usage"
+
+run_split "$GEN_CONFIG" --project-git-branch main
+assert_rc 2 "a missing checkout root exits 2"
+assert_err_grep 'checkout-root is required' "names the missing checkout root"
+
+run_split "$GEN_CONFIG" --checkout-root "$GC_DIR/does-not-exist" --project-git-branch main
+assert_rc 2 "a missing checkout directory exits 2"
+assert_err_grep 'not a directory' "explains the missing checkout directory"
+
+run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
+    --checkout-root "$GC_CHECKOUT" \
+    --project-git-branch main \
+    --harness opencode
+assert_rc 2 "an unsupported harness exits 2"
+assert_err_grep "unsupported harness: opencode" "names the unsupported harness"
+
+run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
+    --checkout-root "$GC_CHECKOUT" \
+    --project-git-branch main \
+    --read-only-mount-paths "/"
+assert_rc 2 "the root path as a read-only mount exits 2"
+assert_err_grep 'invalid read_only_mount_paths entry' "names the invalid mount path"
+
+run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
+    --checkout-root "$GC_CHECKOUT" \
+    --project-git-branch main \
+    --max-final-review-rounds 0
+assert_rc 2 "a zero review budget exits 2"
+assert_err_grep 'positive integer' "explains the positive integer requirement"
+
+run_split "$GEN_CONFIG" --unknown
+assert_rc 2 "an unknown generator option exits 2"
+assert_err_grep 'unknown option' "names the unknown generator option"
+
 echo
 echo "Test workspace (kept for inspection): $WORK_DIR"
 finish

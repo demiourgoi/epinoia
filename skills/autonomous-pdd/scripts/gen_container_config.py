@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""SOP step 3a: generate the per-run Vibe container configuration (R6).
+
+Usage:
+  gen_container_config.py --checkout-root DIR --project-git-branch BRANCH \
+      [R2 parameter options]
+
+Writes the run directory sibling of the checkout, `{checkout_root}.run/`:
+only its `vibe/` subtree (config.toml, agents/*.toml, manager-prompt.md) is
+mounted into the container; `env.txt` (mode 600) sits beside it, unmounted,
+so the API key never exists inside the container. The file is written only
+when MISTRAL_API_KEY is set in the environment.
+
+stdout carries the R6 env-var table for `docker run` (including the
+`--add-dir` grants derived from read_only_mount_paths); progress, warnings,
+hints and errors go to stderr.
+
+Exit codes: 0 success; 2 bad parameters; 3 an incomplete skill installation
+or a filesystem failure.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+PROG = "gen_container_config.py"
+
+CONTAINER_CHECKOUT = "/workspace"
+CONTAINER_SKILLS = "/opt/skills"
+VERDICT_SCRIPT = "/opt/skills/verdict.py"
+
+PLACEHOLDER_RE = re.compile(r"\{\{([a-z0-9_]+)\}\}")
+
+BASE_AGENT_TEMPLATES = {
+    "pdd-manager": "pdd-manager.toml.tpl",
+    "pdd-architect": "pdd-architect.toml.tpl",
+    "pdd-coder": "pdd-coder.toml.tpl",
+}
+
+REVIEWER_TEMPLATE = "pdd-reviewer.toml.tpl"
+
+# The two reviewer instances come from the same template (R7): only the
+# name, description, scope, and model alias differ.
+REVIEWER_VARIANTS = (
+    {
+        "reviewer_name": "pdd-reviewer-basic",
+        "reviewer_display_name": "PDD Reviewer (basic)",
+        "reviewer_description": (
+            "Early code-review subagent: runs the basic rounds of each "
+            "implementation step's review loop."
+        ),
+        "reviewer_scope": (
+            "You review implementation steps in the early code-review "
+            "rounds: the first floor(n/2) rounds of each step. The Manager's "
+            "task names the step and the round."
+        ),
+        "reviewer_model": "reviewer-basic",
+    },
+    {
+        "reviewer_name": "pdd-reviewer-advanced",
+        "reviewer_display_name": "PDD Reviewer (advanced)",
+        "reviewer_description": (
+            "Advanced review subagent: reviews the design, the late "
+            "code-review rounds, and the final review."
+        ),
+        "reviewer_scope": (
+            "You review the detailed design, the late code-review rounds of "
+            "each implementation step, and the final review. The Manager's "
+            "task names the review and the round."
+        ),
+        "reviewer_model": "reviewer-advanced",
+    },
+)
+
+
+def die(status: int, message: str) -> None:
+    print(f"{PROG}: {message}", file=sys.stderr)
+    sys.exit(status)
+
+
+def positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"expected a positive integer, got: {value}"
+        ) from exc
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"expected a positive integer, got: {value}")
+    return number
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog=PROG,
+        description="Generate the per-run Vibe container configuration (SOP 3a).",
+    )
+    parser.add_argument("--checkout-root", default="")
+    parser.add_argument("--project-git-branch", default="")
+    parser.add_argument("--harness", default="vibe")
+    parser.add_argument("--max-design-review-rounds", type=positive_int, default=5)
+    parser.add_argument("--max-impl-step-review-rounds", type=positive_int, default=5)
+    parser.add_argument("--max-final-review-rounds", type=positive_int, default=3)
+    parser.add_argument("--read-only-mount-paths", default="")
+    args, extras = parser.parse_known_args(argv)
+    if extras:
+        die(2, f"unknown option: {extras[0]} (see --help)")
+    return args
+
+
+def split_csv(raw: str) -> list[str]:
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def normalize_checkout_root(raw: str) -> Path:
+    while raw.endswith("/") and raw != "/":
+        raw = raw[:-1]
+    if raw == "/":
+        die(2, "invalid --checkout-root: /")
+    return Path(os.path.abspath(raw))
+
+
+def map_read_only_mounts(paths: list[str]) -> list[tuple[str, str]]:
+    """Map each host path to its container path, suffixing basename clashes."""
+    used: set[str] = set()
+    mapped: list[tuple[str, str]] = []
+    for host_path in paths:
+        base = os.path.basename(host_path.rstrip("/"))
+        if not base:
+            die(2, f"invalid read_only_mount_paths entry: {host_path}")
+        name = base
+        suffix = 1
+        while name in used:
+            suffix += 1
+            name = f"{base}_{suffix}"
+        used.add(name)
+        mapped.append((host_path, f"/ro/{name}"))
+    return mapped
+
+
+def render_mounts(mounts: list[tuple[str, str]]) -> str:
+    lines = [
+        "  - `/workspace` — read-write; the project checkout.",
+        f"  - `{CONTAINER_SKILLS}` — read-only; baked skills: pdd, "
+        "ponytail-review, codebase-summary.",
+        "  - `/home/agent/.vibe` — read-write; this run's Vibe home (config, "
+        "agents, session logs, export.json).",
+        "  - `/home/agent/.m2` — read-write when the host provides it; Maven "
+        "dependency cache.",
+        "  - Tool config mounts appear under `/home/agent/` (read-only) when "
+        "the host provides them.",
+    ]
+    for _, container_path in mounts:
+        lines.append(f"  - `{container_path}` — read-only; reference material.")
+    if not mounts:
+        lines.append("  - No `/ro/*` read-only reference mounts in this run.")
+    return "\n".join(lines)
+
+
+def toml_escape(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def render_template(
+    template: Path, values: dict[str, str], escape: Callable[[str], str] | None = None
+) -> str:
+    try:
+        text = template.read_text(encoding="utf-8")
+    except OSError as exc:
+        die(3, f"cannot read template {template}: {exc}")
+
+    missing = sorted(
+        {match.group(1) for match in PLACEHOLDER_RE.finditer(text)} - values.keys()
+    )
+    if missing:
+        die(3, f"template {template} uses unknown placeholders: {', '.join(missing)}")
+
+    def replace(match: re.Match[str]) -> str:
+        value = values[match.group(1)]
+        return escape(value) if escape is not None else value
+
+    return PLACEHOLDER_RE.sub(replace, text)
+
+
+def write_text(path: Path, text: str) -> None:
+    try:
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        die(3, f"failed to write {path}: {exc}")
+
+
+def write_private_file(path: Path, content: str) -> None:
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        os.chmod(path, 0o600)
+    except OSError as exc:
+        die(3, f"failed to write {path}: {exc}")
+
+
+def write_env_file(run_dir: Path) -> None:
+    env_path = run_dir / "env.txt"
+    key = os.environ.get("MISTRAL_API_KEY", "")
+    if not key:
+        # A stale key from an earlier run must not survive; launch_container.py
+        # re-checks the variable and fails before docker run anyway.
+        try:
+            env_path.unlink(missing_ok=True)
+        except OSError as exc:
+            die(3, f"failed to remove stale {env_path}: {exc}")
+        print(
+            f"{PROG}: warning: MISTRAL_API_KEY is not set; {env_path} was not "
+            "written (launch_container.py will refuse to start the container)",
+            file=sys.stderr,
+        )
+        return
+    if "\n" in key or "\r" in key:
+        die(2, "MISTRAL_API_KEY must not contain a newline")
+    write_private_file(env_path, f"MISTRAL_API_KEY={key}\n")
+
+
+def env_var_table(
+    project_dir: str,
+    branch: str,
+    args: argparse.Namespace,
+    mounts: list[tuple[str, str]],
+) -> str:
+    container_paths = ",".join(container for _, container in mounts)
+    if mounts:
+        grants = " ".join(f"--add-dir {container}" for _, container in mounts)
+        ro_meaning = (
+            f"Read-only reference mounts; session grants: `{grants}` "
+            "(one `--add-dir` per entry)"
+        )
+    else:
+        container_paths = "(none)"
+        ro_meaning = "No read-only reference mounts; no `--add-dir` flags"
+
+    lines = [
+        "| Env var | Value | Meaning |",
+        "| --- | --- | --- |",
+        f"| `PDD_PROJECT_DIR` | `{project_dir}` | PDD project directory |",
+        f"| `PDD_CHECKOUT` | `{CONTAINER_CHECKOUT}` | "
+        "Project checkout root (cwd of the session) |",
+        f"| `PDD_BRANCH` | `{branch}` | Branch name |",
+        f"| `PDD_RO_PATHS` | `{container_paths}` | {ro_meaning} |",
+        f"| `PDD_MAX_DESIGN_REVIEW_ROUNDS` | "
+        f"`{args.max_design_review_rounds}` | Design review budget |",
+        f"| `PDD_MAX_IMPL_STEP_REVIEW_ROUNDS` | "
+        f"`{args.max_impl_step_review_rounds}` | "
+        "Per-implementation-step code review budget |",
+        f"| `PDD_MAX_FINAL_REVIEW_ROUNDS` | `{args.max_final_review_rounds}` | "
+        "Final review budget |",
+        "| `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, "
+        "`GIT_COMMITTER_EMAIL` | set by `launch_container.py` from "
+        "`git_user_name` / `git_user_email` only when the checkout has no "
+        "identity | Commit identity fallback |",
+    ]
+    return "\n".join(lines)
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+
+    if args.harness != "vibe":
+        die(2, f"unsupported harness: {args.harness} (only 'vibe' is supported)")
+    if not args.checkout_root:
+        die(2, "--checkout-root is required (see --help)")
+    if not args.project_git_branch:
+        die(2, "--project-git-branch is required (see --help)")
+
+    checkout_root = normalize_checkout_root(args.checkout_root)
+    if not checkout_root.is_dir():
+        die(2, f"checkout_root is not a directory: {checkout_root}")
+
+    branch = args.project_git_branch
+    project_dir = f"{CONTAINER_CHECKOUT}/.agents/planning/{branch}"
+
+    mounts = map_read_only_mounts(split_csv(args.read_only_mount_paths))
+
+    template_root = Path(__file__).resolve().parent.parent / "harness" / "vibe"
+    agents_template_root = template_root / "agents"
+    templates = [agents_template_root / name for name in BASE_AGENT_TEMPLATES.values()]
+    templates.append(agents_template_root / REVIEWER_TEMPLATE)
+    templates.append(template_root / "config.toml.tpl")
+    templates.append(template_root / "manager-prompt.md.tpl")
+    missing_templates = [str(path) for path in templates if not path.is_file()]
+    if missing_templates:
+        die(
+            3,
+            "the skill installation is incomplete; missing harness templates: "
+            + ", ".join(missing_templates),
+        )
+
+    values = {
+        "project_dir": project_dir,
+        "checkout": CONTAINER_CHECKOUT,
+        "branch": branch,
+        "mounts": render_mounts(mounts),
+        "max_design_review_rounds": str(args.max_design_review_rounds),
+        "max_impl_step_review_rounds": str(args.max_impl_step_review_rounds),
+        "max_final_review_rounds": str(args.max_final_review_rounds),
+        "verdict_script": VERDICT_SCRIPT,
+    }
+
+    run_dir = Path(f"{checkout_root}.run")
+    vibe_dir = run_dir / "vibe"
+    agents_dir = vibe_dir / "agents"
+    for directory in (vibe_dir, agents_dir):
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            die(3, f"cannot create the run directory {directory}: {exc}")
+
+    write_text(
+        vibe_dir / "config.toml",
+        render_template(template_root / "config.toml.tpl", values),
+    )
+    for agent_name, template_name in BASE_AGENT_TEMPLATES.items():
+        write_text(
+            agents_dir / f"{agent_name}.toml",
+            render_template(agents_template_root / template_name, values, toml_escape),
+        )
+    for variant in REVIEWER_VARIANTS:
+        write_text(
+            agents_dir / f"{variant['reviewer_name']}.toml",
+            render_template(
+                agents_template_root / REVIEWER_TEMPLATE,
+                {**values, **variant},
+                toml_escape,
+            ),
+        )
+    write_text(
+        vibe_dir / "manager-prompt.md",
+        render_template(template_root / "manager-prompt.md.tpl", values),
+    )
+
+    write_env_file(run_dir)
+
+    print(env_var_table(project_dir, branch, args, mounts))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

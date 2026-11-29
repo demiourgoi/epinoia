@@ -9,8 +9,8 @@ plan; deviations found during implementation are recorded per step in the
 
 - [x] Step 1: Skill scaffold and `verdict.py`
 - [x] Step 2: `create_project.py`
-- [ ] Step 3: `scaffold_pdd.py`
-- [ ] Step 4: Vibe harness templates and `gen_container_config.py`
+- [x] Step 3: `scaffold_pdd.py`
+- [x] Step 4: Vibe harness templates and `gen_container_config.py`
 - [ ] Step 5: `launch_container.py`
 - [ ] Step 6: Docker image — `assets/Dockerfile`, `build_image.py`, `run_manager.py`
 - [ ] Step 7: `setup.py`, `SKILL.md`, `README.md`, and repo wiring
@@ -366,6 +366,66 @@ starts the session from.
 
 **Demo:** Generate a run directory for the fixture; show the tree,
 `config.toml`, one agent file, and the env-var table.
+
+**Implementation notes:**
+
+- Implemented the R6 harness templates in `harness/vibe/`:
+  `config.toml.tpl` (five `[[models]]` presets with the R7 aliases and
+  thinking levels, `skill_paths = ["/opt/skills"]`, `max_subagents = 4`,
+  `max_concurrent_subagents = 1`), `agents/pdd-manager.toml.tpl`,
+  `agents/pdd-architect.toml.tpl`, `agents/pdd-reviewer.toml.tpl`,
+  `agents/pdd-coder.toml.tpl`, and `manager-prompt.md.tpl`. All templates use
+  the `{{placeholder}}` scheme; the generator rejects unknown placeholders.
+- `scripts/gen_container_config.py` renders the run directory
+  `{checkout_root}.run/` (`vibe/config.toml`, `vibe/agents/*.toml`,
+  `vibe/manager-prompt.md`) and the unmounted `env.txt` (mode 600, written
+  only when `MISTRAL_API_KEY` is set), then prints the R6 env-var table on
+  stdout. It accepts the three R2 budgets and `read_only_mount_paths`, maps
+  each read-only path to `/ro/{basename}` with `_2`, `_3` collision suffixes,
+  and prints the matching `--add-dir` grants in the table. Exit codes: 0
+  success, 2 bad parameters, 3 incomplete installation or filesystem failure.
+- Interpretations and deviations:
+  - One reviewer template, not two: R7 says the two reviewer instances come
+    from the same template with different `active_model` and description, so
+    `pdd-reviewer.toml.tpl` is rendered twice (`pdd-reviewer-basic`,
+    `pdd-reviewer-advanced`); the plan's per-role listing is read as five
+    generated agent files.
+  - The templates follow `.vibe/agents/ponytail-reviewer.toml`: usage header,
+    a strict shell-rules section (bare git commands; no `cd`, `pushd`, or
+    `git -C`), the `rg` + `read_file` offset/limit workaround, and
+    `permission = "ask"` with an allowlist/denylist for bash. The reviewer's
+    `write_file` uses `permission = "ask"` with only the review-file globs,
+    so the allowlist is exclusive (programmatic mode denies unmatched writes)
+    and never accepts `-rebuttal` files. File tools carry
+    `outside_workdir = "deny"`; `/ro/*` stays readable through the session's
+    `--add-dir` grants. Each subagent's `enabled_tools` narrows the Manager's
+    union (`read_file`, `write_file`, `edit`, `bash`, `skill`, `todo`, plus
+    `agents_spawn` for the Manager).
+  - Model IDs: `mistral-large-4-0` and `zai-glm-5-3` are Mistral's documented
+    API IDs; `deepseek-v4.1-flash` uses the design's family name (Appendix D
+    assumption). If the provider exposes a versioned ID, update
+    `config.toml.tpl` (the single source).
+  - `env.txt` is removed when the key is unset, so an absent or rotated key
+    cannot leave a stale secret; the generator exits 0 with a warning and
+    `launch_container.py` (Step 5) owns the fail-fast exit 3.
+  - The generator does not verify the project tree: SOP ordering (scaffold
+    before launch) owns that, and the Manager's basic context fails loudly if
+    `summary.md` is absent.
+- Tests: extended the suite to 364 checks, including golden-file snapshots
+  under `tests/skills/autonomous-pdd/fixtures/golden-run/` (exact rendered
+  output for a fixed parameter set), generated-TOML parse checks, denylist and
+  git allowlist assertions for all five agents, the union rule, the reviewer
+  allowlist's positive/negative glob matches, the env-var table and
+  `--add-dir` pairs, basename collisions, and the `env.txt` mode/absence
+  cases.
+- Compliance: `harness/vibe/**`, `scripts/gen_container_config.py`, and the
+  golden fixtures are in the original-content REUSE annotation; `uvx reuse
+  lint` passes.
+- Implications: Step 5 imports the run-dir layout (`{checkout_root}.run/vibe`,
+  `env.txt`) and the env-var names; Step 6's `run_manager.py` consumes
+  `PDD_RO_PATHS` for `--add-dir` and starts the session with the generated
+  prompt; the E2E suite (Step 8) verifies the model IDs and the Vibe config
+  schema against the pinned CLI.
 
 ## Step 5: `launch_container.py`
 
