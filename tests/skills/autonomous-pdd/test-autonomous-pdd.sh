@@ -1555,6 +1555,23 @@ run_split "$BUILD_IMAGE" --unknown
 assert_rc 2 "an unknown build option exits 2"
 assert_err_grep 'unrecognized arguments' "names the unknown build option"
 
+group "build_image.py: incomplete installation guard"
+
+BUILD_INSTALL="$WORK_DIR/build-image-install"
+rm -rf "$BUILD_INSTALL"
+mkdir -p "$BUILD_INSTALL"
+cp -R "$REPO_ROOT/skills" "$BUILD_INSTALL/skills"
+rm -rf "$BUILD_INSTALL/skills/pdd"
+: > "$BUILD_LOG"
+run_split env PATH="$LAUNCH_BIN:$PATH" DOCKER_STUB_LOG="$BUILD_LOG" \
+    "$BUILD_INSTALL/skills/autonomous-pdd/scripts/build_image.py"
+assert_rc 3 "a missing COPY source exits 3"
+assert_err_grep 'the skill installation is incomplete' \
+    "explains the incomplete installation"
+assert_err_grep "$BUILD_INSTALL/skills/pdd" "names the missing COPY source"
+assert_file_not_grep '^build ' "$BUILD_LOG" \
+    "does not invoke docker with an incomplete installation"
+
 # --- assets/Dockerfile ------------------------------------------------------
 
 group "Dockerfile: base image and user"

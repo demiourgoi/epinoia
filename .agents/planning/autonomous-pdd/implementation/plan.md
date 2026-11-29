@@ -709,6 +709,27 @@ shows the pinned Vibe version and the frozen tool versions.
   built image and validates `--prompt-file` and `--add-dir` against Vibe
   3.1.5; a `VIBE_VERSION` bump rebuilds only the last install layer and the
   versions stamp.
+- Review round 1 (`step-6-review-v1.md`): verdict `fix 1 first`.
+  - Finding 1 (Should fix, record only): the design's `--env-file` security
+    claims overstate the boundary, and one is false. Docker passes
+    `--env-file` entries into the container environment, so
+    `MISTRAL_API_KEY` is a process environment variable inside the container
+    (Vibe cannot call the API otherwise) and appears in
+    `docker inspect .Config.Env` to anyone with Docker access — who could
+    also read it with `docker exec env`. What the unmounted `env.txt`
+    actually guarantees is that the key is never a **file** inside the
+    container (and never appears in the mounted run directory). Agents are
+    kept from copying it into commits by the tool allowlists and the agent
+    instructions, not by cryptography: `rg` is allowlisted and a shell
+    command can read `/proc/self/environ`. The mechanism follows R5/R6 and
+    needed no logic change; the generator's docstring now states the real
+    boundary. Step 7's README MUST describe it in these terms and MUST NOT
+    repeat "never exists inside the container" or "stays out of
+    `docker inspect` metadata". The earlier Step 4 note's shorthand ("the
+    API key never enters the container") is superseded by this paragraph.
+  - Finding 2 (Nice to have): added the `check_installation` fixture — a
+    copied `skills/` tree with `pdd` removed exits 3, names the missing
+    path, and invokes no docker build. The suite is now 652 checks.
 
 ## Step 7: `setup.py`, `SKILL.md`, `README.md`, and repo wiring
 
@@ -727,7 +748,11 @@ agents, loops), "parameters govern", manual resume, and a **How-to**
 section whose "Updating the Vibe CLI" subsection spells out the
 procedure: bump `VIBE_VERSION` in `assets/Dockerfile`, run
 `build_image.py` (cached, fast rebuild), run the E2E smoke suite
-against the new image before trusting it, and commit the bump.
+against the new image before trusting it, and commit the bump. The
+"how it works" section MUST state the real API-key boundary recorded in
+Step 6's review-round note (never a file inside the container; still a
+container process environment variable, visible in `docker inspect` and
+readable from `/proc/self/environ`), not the design's overstatement.
 `references/references.md`: the Docker CLI and Vibe doc links
 (R1). `scripts/setup.py`: `-g` → `~/.agents/skills/` + `~/.vibe/`,
 else `TARGET_DIR/.agents/skills/` + `TARGET_DIR/.vibe/`; `-harness` —

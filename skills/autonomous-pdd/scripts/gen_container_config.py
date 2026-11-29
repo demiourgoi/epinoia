@@ -8,8 +8,11 @@ Usage:
 Writes the run directory sibling of the checkout, `{checkout_root}.run/`:
 only its `vibe/` subtree (config.toml, agents/*.toml, manager-prompt.md) is
 mounted into the container; `env.txt` (mode 600) sits beside it, unmounted,
-so the API key never exists inside the container. The file is written only
-when MISTRAL_API_KEY is set in the environment. A host-only `params.json`
+so the API key is never a file inside the container. It is still a process
+environment variable there, because Vibe needs it to call the API; the
+unmounted file only removes the copyable file and the mounted-tree leak.
+The file is written only when MISTRAL_API_KEY is set in the environment. A
+host-only `params.json`
 records the parameter set so the launcher can refuse a drifted invocation.
 
 stdout carries the R6 env-var table for `docker run` (including the
