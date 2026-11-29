@@ -5,8 +5,9 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib.sh"
 
 SKILL_DIR="$REPO_ROOT/skills/autonomous-pdd"
-VERDICT="$SKILL_DIR/scripts/verdict.sh"
-CREATE_PROJECT="$SKILL_DIR/scripts/create-project.sh"
+VERDICT="$SKILL_DIR/scripts/verdict.py"
+CREATE_PROJECT="$SKILL_DIR/scripts/create_project.py"
+SCAFFOLD="$SKILL_DIR/scripts/scaffold_pdd.py"
 
 # The suite rebuilds this workspace and keeps it afterwards for inspection,
 # inside the repository's gitignored .local/ like the other skill suites.
@@ -31,8 +32,8 @@ run_in_split() {
 }
 
 # assert_out_is <expected> <description>: exact content of $OUT_FILE (the
-# combined streams for run(), stdout only for run_split()). verdict.sh and
-# create-project.sh print only their result on stdout, so this asserts both
+# combined streams for run(), stdout only for run_split()). verdict.py and
+# create_project.py print only their result on stdout, so this asserts both
 # the value and that no stray output leaked into it.
 assert_out_is() {
     local want="$1" desc="$2" got

@@ -7,13 +7,13 @@ plan; deviations found during implementation are recorded per step in the
 
 ## Checklist
 
-- [x] Step 1: Skill scaffold and `verdict.sh`
-- [ ] Step 2: `create-project.sh`
-- [ ] Step 3: `scaffold-pdd.sh`
-- [ ] Step 4: Vibe harness templates and `gen-container-config.sh`
-- [ ] Step 5: `launch-container.sh`
-- [ ] Step 6: Docker image — `assets/Dockerfile`, `build-image.sh`, `run-manager.sh`
-- [ ] Step 7: `setup.sh`, `SKILL.md`, `README.md`, and repo wiring
+- [x] Step 1: Skill scaffold and `verdict.py`
+- [x] Step 2: `create_project.py`
+- [ ] Step 3: `scaffold_pdd.py`
+- [ ] Step 4: Vibe harness templates and `gen_container_config.py`
+- [ ] Step 5: `launch_container.py`
+- [ ] Step 6: Docker image — `assets/Dockerfile`, `build_image.py`, `run_manager.py`
+- [ ] Step 7: `setup.py`, `SKILL.md`, `README.md`, and repo wiring
 - [ ] Step 8: End-to-end suite and full validation
 
 ## Working agreements
@@ -25,8 +25,10 @@ Proceed step by step:
 
 Additional working agreements:
 
-- All scripts: bash, `set -euo pipefail`; stdout carries the result, errors
-  and hints go to stderr, non-zero exit on failure (the repo's
+- All skill scripts: Python 3, standard library only (the `agent-sop-author`
+  rule; see "Language correction" below). Bash only for trivial wrappers of
+  at most 4 lines, guarded with `command -v`. stdout carries the result,
+  errors and hints go to stderr, non-zero exit on failure (the repo's
   stdout/stderr discipline from `run-review.sh`).
 - Run `make test` after each step and keep it green; run
   `.agents/skills/agent-sop-author/validate-skill.py skills/autonomous-pdd`
@@ -46,7 +48,30 @@ Additional working agreements:
   `tests/test-autonomous-pdd.sh` name is a placement choice, recorded here
   as the agreed deviation).
 
-## Step 1: Skill scaffold and `verdict.sh`
+## Language correction (supervisor directive)
+
+The supervisor directed that the skill's deterministic scripts follow the
+`agent-sop-author` rule: **Python 3 with the standard library only for every
+script whose bash equivalent would exceed 4 lines**, with bash allowed only
+for trivial ≤4-line wrappers guarded by `command -v`. This supersedes the
+design's "Script contracts" line ("All scripts: bash ...") and the `.sh`
+names in the design layout and R1/R4/R5/R6; the design is not revised in
+place, per the agreed option (b). The name mapping is:
+
+`verdict.sh` → `verdict.py`, `git-identity.sh` → `git_identity.py`,
+`create-project.sh` → `create_project.py`, `scaffold-pdd.sh` →
+`scaffold_pdd.py`, `gen-container-config.sh` → `gen_container_config.py`,
+`launch-container.sh` → `launch_container.py`, `run-manager.sh` →
+`run_manager.py`, `setup.sh` → `setup.py`, `build-image.sh` →
+`build_image.py`.
+
+The test suites stay bash: they are repository test infrastructure, not
+shipped skill scripts. The image gains `python3` (Step 6). The skill ships a
+`.gitignore` for Python bytecode (`__pycache__/`, `*.pyc`, `*.pyo`), and any
+script that imports a local helper disables bytecode writes before the
+import, so the installed skill tree stays clean.
+
+## Step 1: Skill scaffold and `verdict.py`
 
 **Objective:** Create `skills/autonomous-pdd/` with the design's directory
 layout (R1, "Skill directory layout") and the deterministic verdict parser
@@ -54,14 +79,14 @@ layout (R1, "Skill directory layout") and the deterministic verdict parser
 the hermetic test suite bootstrap.
 
 **Guidance:** Empty skeleton: `scripts/`, `assets/`, `harness/vibe/agents/`,
-`references/`. Implement `scripts/verdict.sh` exactly per the verdict
+`references/`. Implement `scripts/verdict.py` exactly per the verdict
 grammar: approval = a line matching `Verdict: Ship` **or** the
 no-findings ending `Looks good. Ship.` (both case-insensitive, markdown
 `**` bold tolerated); fix = a `Verdict: fix …` line, with the fallback that
 any numbered finding under a `Must fix` heading counts as a fix even
 without a parseable verdict line; anything else exits 1 (missing file also
 exits 1). On success print exactly `ship` or `fix` on stdout and exit 0.
-Plain bash + `grep`; no dependencies beyond coreutils.
+Python 3 standard library only (no third-party dependencies).
 
 **Tests:** New suite `tests/skills/autonomous-pdd/test-autonomous-pdd.sh`
 (discovered by `make test`): fixture review files asserting —
@@ -73,17 +98,17 @@ and no verdict line (→ `fix`), and a no-signal file plus a missing file
 **Integration:** Standalone; establishes the suite file and fixture
 helpers that later steps extend.
 
-**Demo:** `make test` green; run `verdict.sh` by hand on a ship review and
+**Demo:** `make test` green; run `verdict.py` by hand on a ship review and
 a fix review, showing the printed verdict and exit codes.
 
 **Implementation notes:**
 
 - Created the skill skeleton (`scripts/`, `assets/`, `harness/vibe/agents/`,
-  `references/`) and `scripts/verdict.sh`, plus the hermetic suite
+  `references/`) and `scripts/verdict.py`, plus the hermetic suite
   `tests/skills/autonomous-pdd/test-autonomous-pdd.sh` and its `lib.sh`
-  (26 checks). `verdict.sh` is pure bash (no external tools), prints exactly
-  `ship` or `fix`, exits 1 on a missing/unreadable/no-signal file, and 2 on
-  a usage error.
+  (26 checks). `verdict.py` uses only the Python standard library, prints
+  exactly `ship` or `fix`, exits 1 on a missing/unreadable/no-signal file,
+  and 2 on a usage error.
 - Deviation (sequencing): the Makefile `SKILLS` entry, the mirrored
   `SKILLS_LIST` in `tests/test-install.sh`, and a minimal `SKILL.md`
   placeholder were pulled forward from Step 7. Creating the skill directory
@@ -105,7 +130,7 @@ a fix review, showing the printed verdict and exit codes.
   `REUSE.toml`; `uvx reuse lint` passes. The planning glob also covers the
   per-step review files this workflow adds.
 - Implications: later steps extend this suite and its `lib.sh`; the image
-  must copy `verdict.sh` and keep it executable (Step 6); Step 7 must replace
+  must copy `verdict.py` and keep it executable (Step 6); Step 7 must replace
   the `SKILL.md` placeholder and add `README.md` and the `LICENSE` sidecar.
 - Review round 1 (`step-1-review-v1.md`): fixed both Should-fix findings —
   added fixtures that pin the precedence order, and restricted the verdict
@@ -116,8 +141,11 @@ a fix review, showing the printed verdict and exit codes.
 - Review round 2 (`step-1-review-v2.md`): Ship. Its only Nice-to-have — use
   the agreed commit grammar from Step 2 onward — is adopted; no code change
   was needed.
+- Language correction (supervisor directive): ported from bash to Python 3
+  (standard library only); behavior and the suite are unchanged. See the
+  "Language correction" section above.
 
-## Step 2: `create-project.sh`
+## Step 2: `create_project.py`
 
 **Objective:** SOP step 1 as a script (R3 step 1 + script contract): the
 local checkout, its safety checks, the untracked copy, and git identity
@@ -137,8 +165,8 @@ the launcher only; dirty otherwise → commit or stash). Identity
 resolution: `git config user.name`/`user.email` read **in the clone**;
 empty → require the `git_user_name`/`git_user_email` parameters; neither
 source yields identity → exit 3. Implement the identity check as a small
-helper function sourced by both `create-project.sh` and, later,
-`launch-container.sh` (it needs the same env values for `docker run`);
+helper module imported by both `create_project.py` and, later,
+`launch_container.py` (it needs the same env values for `docker run`);
 keep it in one place to avoid drift.
 
 **Tests:** Fixture git repos under a temp dir: clean clone; new branch;
@@ -155,13 +183,14 @@ branch with untracked files copied, then the two fail-fast behaviors.
 
 **Implementation notes:**
 
-- Implemented `scripts/create-project.sh` plus the shared
-  `scripts/git-identity.sh` (sourced here now and by `launch-container.sh`
-  in Step 5). Interface: `--project-git-repo`, `--project-git-branch`
-  (required), `--checkout-root`, `--untracked-include`,
-  `--untracked-exclude`, `--git-user-name`, `--git-user-email`. stdout is
-  the absolute checkout path; hints and errors go to stderr. Exit codes:
-  0 success, 2 parameter/safety/git failure, 3 no identity or missing git.
+- Implemented `scripts/create_project.py` plus the shared
+  `scripts/git_identity.py` module (imported here now and by
+  `launch_container.py` in Step 5). Interface: `--project-git-repo`,
+  `--project-git-branch` (required), `--checkout-root`,
+  `--untracked-include`, `--untracked-exclude`, `--git-user-name`,
+  `--git-user-email`. stdout is the absolute checkout path; hints and errors
+  go to stderr. Exit codes: 0 success, 2 parameter/safety/git failure, 3 no
+  identity or missing git.
 - Interpretations and deviations:
   - The untracked copy runs for a new clone **and** for an existing clean
     checkout. R3 step 1 makes the copy part of the step; doing it on the
@@ -191,10 +220,10 @@ branch with untracked files copied, then the two fail-fast behaviors.
   into the fixtures.
 - Compliance: both new scripts are in the original-content REUSE
   annotation; `uvx reuse lint` passes.
-- Implications: Step 3 consumes the printed checkout path. Step 5 sources
-  `git-identity.sh` and passes `GIT_AUTHOR_*`/`GIT_COMMITTER_*` from the
+- Implications: Step 3 consumes the printed checkout path. Step 5 imports
+  `git_identity.py` and passes `GIT_AUTHOR_*`/`GIT_COMMITTER_*` from the
   `GIT_ID_*` values whenever a field's source is `parameter` (or `missing`,
-  though that exits 3 first). The image (Step 6) bakes only `verdict.sh`;
+  though that exits 3 first). The image (Step 6) bakes only `verdict.py`;
   the checkout scripts stay host-side.
 - Review round 1 (`step-2-review-v1.md`): fixed both Should-fix code
   findings — the untracked copy now skips (with a warning) paths tracked in
@@ -202,8 +231,11 @@ branch with untracked files copied, then the two fail-fast behaviors.
   and submodule branches (117 checks) — and adopted the Nice-to-have dirty
   hint. The local step commit was amended to `PDD implementation step 2`;
   see `step-2-review-v1-rebuttal.md`.
+- Language correction (supervisor directive): ported from bash to Python 3
+  (standard library only); the 117-check suite passes unchanged. See the
+  "Language correction" section above.
 
-## Step 3: `scaffold-pdd.sh`
+## Step 3: `scaffold_pdd.py`
 
 **Objective:** SOP step 2 as a script (R3 step 2 + script contract): the
 PDD project tree inside the checkout and the initial commit message.
@@ -230,7 +262,38 @@ basic context for every agent, R7).
 **Demo:** Scaffold the fixture checkout; show the tree and
 `summary.md`'s parameters section.
 
-## Step 4: Vibe harness templates and `gen-container-config.sh`
+**Implementation notes:**
+
+- Implemented `scripts/scaffold_pdd.py` (Python 3 stdlib). It validates the
+  checkout, the rough idea, the branch (`git check-ref-format`), and the
+  project directory before any side effect; then creates `research/`,
+  `design/`, `implementation/`, copies the rough idea, creates an empty
+  `idea-honing.md`, and writes `summary.md` as a bullet list of every R2
+  parameter (`(empty)` for empty values). stdout is exactly the initial
+  commit message.
+- Deviation (addition): `idea-honing.md` is created empty. The plan's
+  guidance omitted it, but R3 step 2 says "as specified by
+  `skills/pdd/SKILL.md` step 1", and that step requires the file; the
+  Architect appends the clarification log to it.
+- Interpretation: an existing **non-empty** project directory exits 2 with a
+  hint. The base skill would ask the user; unattended, failing loudly is the
+  safe replacement, and it prevents merging into a previous PDD project. An
+  existing empty directory is accepted.
+- Interpretation: the summary values are the parameter strings as passed
+  (defaults applied), with `(empty)` for empty ones; the section starts the
+  file, as the plan requires. The default `project_git_repo` resolves from
+  the current directory like R2 says when the option is omitted.
+- Tests: extended the suite to 163 checks (tree layout, rough-idea copy,
+  empty idea-honing, every parameter/value in `summary.md`, defaults, the
+  exact commit message, missing/non-file rough idea creating nothing, the
+  non-empty project directory, nested branch parents, and the guards).
+- Compliance: `scaffold_pdd.py` is in the original-content REUSE annotation;
+  `uvx reuse lint` passes.
+- Implications: the Manager and every agent read `summary.md` as basic
+  context (R7), so its parameter section is the source of truth for the run;
+  Step 4 consumes the same parameters from the generated config.
+
+## Step 4: Vibe harness templates and `gen_container_config.py`
 
 **Objective:** The per-run container configuration (R6): the run directory
 with its `vibe/` subtree and unmounted `env.txt`, generated from the
@@ -250,12 +313,12 @@ workaround instructions in every template, and reviewer `write_file`
 allowlists that match review files but **never** `-rebuttal` files; and
 `manager-prompt.md.tpl` (basic context + unattended clause + the R8
 mermaid workflow + the resume clause + the judgment-fallback rules +
-"always use `verdict.sh` first" + the verdict exit-code contract: exit 0
+"always use `verdict.py` first" + the verdict exit-code contract: exit 0
 carries the verdict, exit 1 triggers the judgment fallback, and exit 2 is a
 caller bug — stop cleanly and record it, never treat it as approval or
 fallback input). Use a simple placeholder scheme
 (`{{param}}`) — no templating dependency. Then
-`gen-container-config.sh`: render into the run directory
+`gen_container_config.py`: render into the run directory
 `{checkout_root}.run/` — `vibe/` (config, `agents/`, `manager-prompt.md`)
 plus `env.txt` (mode 600, unmounted sibling, written only when
 `MISTRAL_API_KEY` is set) — and print the R6 env-var table to stdout.
@@ -270,20 +333,20 @@ globs match `-review-v{1..99}.md` files and reject `-rebuttal` files;
 `read_only_mount_paths` basename collisions get `_2`, `_3` suffixes.
 
 **Integration:** Consumes R2 parameters; its output is what
-`launch-container.sh` mounts (Step 5) and what `run-manager.sh` (Step 6)
+`launch_container.py` mounts (Step 5) and what `run_manager.py` (Step 6)
 starts the session from.
 
 **Demo:** Generate a run directory for the fixture; show the tree,
 `config.toml`, one agent file, and the env-var table.
 
-## Step 5: `launch-container.sh`
+## Step 5: `launch_container.py`
 
 **Objective:** SOP steps 3b–4 as a script (R5 + R3 step 4 + script
 contract): verify the image, build and start the container, print the
 operator report.
 
 **Guidance:** Image check via `docker image inspect` → exit 3 with the
-absolute-path `setup.sh` command when missing. Container name: sanitize
+absolute-path `setup.py` command (invoked with `python3`) when missing. Container name: sanitize
 the branch to `[a-zA-Z0-9][a-zA-Z0-9_.-]+` (invalid → `-`), suffix
 `-1`, `-2`, … from `docker ps -a` when taken; never modify the branch
 parameter itself. `docker run -d -it` with the mounts: workspace rw at
@@ -315,46 +378,48 @@ from Step 2; the only step that talks to Docker besides the build.
 the operator report; if Docker is available, optionally run it against
 the Step 6 image for real.
 
-## Step 6: Docker image — `assets/Dockerfile`, `build-image.sh`, `run-manager.sh`
+## Step 6: Docker image — `assets/Dockerfile`, `build_image.py`, `run_manager.py`
 
 **Objective:** The reproducible image (R5): recipe, build script, and the
 baked entrypoint that starts the Manager session.
 
 **Guidance:** `assets/Dockerfile`: `FROM debian:bookworm-slim`; apt-install
-`ca-certificates curl bash git unzip zip procps ripgrep` (root); create
+`ca-certificates curl bash git unzip zip procps ripgrep python3` (root); create
 non-root user `agent` (home `/home/agent`) and switch `USER agent`
 before the per-user installs: `uv` → sdkman → nvm + LTS Node →
 opencode; `COPY` the three base
 skills (`pdd`, `ponytail-review`, `codebase-summary` — **not**
-`ponytail-review-pdd`) to `/opt/skills/`, and the skill's `verdict.sh`
-next to them; `COPY` `run-manager.sh`; then, **as the last layers** —
+`ponytail-review-pdd`) to `/opt/skills/`, and the skill's `verdict.py`
+next to them; `COPY` `run_manager.py` to `/opt/skills/`; then, **as the last layers** —
 so a `VIBE_VERSION` bump rebuilds only them and reuses the cached
 layers below (warm BuildKit cache): `ARG VIBE_VERSION=<current>` +
 `RUN uv tool install --python 3.14 mistral-vibe==${VIBE_VERSION}`,
 followed by the versions stamp `RUN` (`vibe --version`,
 `opencode --version`, `node --version` > `/opt/harness-versions.txt`);
-finally the metadata: `ENTRYPOINT run-manager.sh`, consistent `HOME`,
+finally the metadata: `ENTRYPOINT ["python3", "/opt/skills/run_manager.py"]`, consistent `HOME`,
 `WORKDIR /workspace`. The Dockerfile `ARG` is the single source of truth
-for the pin — no duplicate flag on `build-image.sh` (Docker's native
-`--build-arg` covers one-offs). `scripts/build-image.sh`:
+for the pin — no duplicate flag on `build_image.py` (Docker's native
+`--build-arg` covers one-offs). `scripts/build_image.py`:
 `docker build` with context `skills/` and
 `-f skills/autonomous-pdd/assets/Dockerfile` (the context must include
 the sibling skill trees), tags `autonomous-pdd:v{VERSION}` + `:latest`
-with a `VERSION` constant. `scripts/run-manager.sh`: `cd /workspace`;
+with a `VERSION` constant. `scripts/run_manager.py`: `cd /workspace`;
 split `PDD_RO_PATHS` into repeated `--add-dir` flags; exec
 `vibe --agent pdd-manager --trust --output streaming
 --output-dir /home/agent/.vibe
 --prompt-file /home/agent/.vibe/manager-prompt.md --max-turns {N}` —
 stdout is what `docker logs` shows.
 
-**Tests:** Hermetic, with the stubbed docker: `build-image.sh` invocation
+**Tests:** Hermetic, with the stubbed docker: `build_image.py` invocation
 construction (context, `-f`, both tags); Dockerfile content assertions
-(required COPY targets present including the three skills and **not**
-`ponytail-review-pdd`, `ENTRYPOINT run-manager.sh`, `USER agent`, no
+(required COPY targets present including the three skills plus
+`verdict.py`/`run_manager.py` and **not**
+`ponytail-review-pdd`, `python3` apt-installed, `ENTRYPOINT` uses
+`python3` and `run_manager.py`, `USER agent`, no
 `USER root` after the switch, `ARG VIBE_VERSION` present and used as
 `mistral-vibe==${VIBE_VERSION}`, the versions-stamp `RUN` present, and
 the Vibe install ordered after the other tool installs — install-last);
-`run-manager.sh` flag construction from a
+`run_manager.py` flag construction from a
 fixed env contract (multiple `--add-dir`, `--prompt-file`, `--output-dir`
 directory).
 
@@ -362,12 +427,12 @@ directory).
 config and Step 5's env contract; the real build + live run is the E2E
 suite's territory (Step 8).
 
-**Demo:** `bash skills/autonomous-pdd/scripts/build-image.sh` succeeds
+**Demo:** `python3 skills/autonomous-pdd/scripts/build_image.py` succeeds
 locally (needs Docker); `docker run --rm autonomous-pdd:latest ls
-/opt/skills` shows the three skills, and `cat /opt/harness-versions.txt`
+/opt/skills` shows the three skills plus `verdict.py` and `run_manager.py`, and `cat /opt/harness-versions.txt`
 shows the pinned Vibe version and the frozen tool versions.
 
-## Step 7: `setup.sh`, `SKILL.md`, `README.md`, and repo wiring
+## Step 7: `setup.py`, `SKILL.md`, `README.md`, and repo wiring
 
 **Objective:** The user-facing surface and install wiring (R1, R4): the SOP
 itself, the manual, the references, the installer, the Makefile entry, and
@@ -377,24 +442,25 @@ the compliance artifacts.
 parameter table, the four numbered R3 steps with RFC 2119 constraints, a
 pitfalls section (dirty source, name sanitization, resume =
 launcher-only, parameters govern round budgets), all under 500 lines —
-deterministic logic stays in `scripts/`, never prose. `README.md`: what
+deterministic logic stays in `scripts/` as Python 3 standard-library
+scripts (the `agent-sop-author` rule), never prose. `README.md`: what
 it is, how to use it (setup, parameters, run), how it works (image,
 agents, loops), "parameters govern", manual resume, and a **How-to**
 section whose "Updating the Vibe CLI" subsection spells out the
 procedure: bump `VIBE_VERSION` in `assets/Dockerfile`, run
-`build-image.sh` (cached, fast rebuild), run the E2E smoke suite
+`build_image.py` (cached, fast rebuild), run the E2E smoke suite
 against the new image before trusting it, and commit the bump.
 `references/references.md`: the Docker CLI and Vibe doc links
-(R1). `scripts/setup.sh`: `-g` → `~/.agents/skills/` + `~/.vibe/`,
+(R1). `scripts/setup.py`: `-g` → `~/.agents/skills/` + `~/.vibe/`,
 else `TARGET_DIR/.agents/skills/` + `TARGET_DIR/.vibe/`; `-harness` —
 only `vibe` accepted, anything else exits with an explicit error; then
-call `build-image.sh`. Repo wiring: add `autonomous-pdd` to the root
+call `build_image.py`. Repo wiring: add `autonomous-pdd` to the root
 `Makefile` `SKILLS` variable; add the skill's `LICENSE` sidecar (MIT,
 matching the sibling skills) and the REUSE.toml entries for every file
 created in Steps 1–7 (if not already added per step).
 
 **Tests:** `validate-skill.py skills/autonomous-pdd` exits 0 with no
-errors; `SKILL.md` under 500 lines; `setup.sh` against a temp TARGET
+errors; `SKILL.md` under 500 lines; `setup.py` against a temp TARGET
 installs the skill and vibe config in the right places, `-g` variant with
 an overridden `HOME`, unknown `-harness` errors; `make install
 TARGET_DIR=<tmp>` copies the skill (the guarded install list now includes
@@ -403,7 +469,7 @@ it); `uvx reuse lint` passes.
 **Integration:** Wires everything from Steps 1–6 into the distributable
 skill; `make install` picking it up is the repo's distribution gate.
 
-**Demo:** `setup.sh` into a temp project shows the installed tree;
+**Demo:** `setup.py` into a temp project shows the installed tree;
 validator, `make test`, and `uvx reuse lint` all green in one pass.
 
 ## Step 8: End-to-end suite and full validation
@@ -419,7 +485,7 @@ fixture repo with `max_*_review_rounds = 1`, run the real SOP scripts,
 launch the real container, and assert: the Manager session started from
 the entrypoint (logs show streaming output from the first message); the
 PDD artifact tree exists under `{project_dir}`; commit messages follow
-the R9 grammar; a review round ran and `verdict.sh` approved it; the run
+the R9 grammar; a review round ran and `verdict.py` approved it; the run
 export landed at `/home/agent/.vibe/export.json`; and the entrypoint flag
 smoke checks both reviews flagged as "Not checked" — `--prompt-file` +
 `--agent` in programmatic mode and multi-`--add-dir` composition with the

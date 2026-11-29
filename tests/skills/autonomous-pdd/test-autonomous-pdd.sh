@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Hermetic tests for the autonomous-pdd helper scripts: the verdict grammar
-# that gates every review loop (verdict.sh) and the project-checkout script
-# (create-project.sh). No network, no model calls.
+# that gates every review loop (verdict.py), the project-checkout script
+# (create_project.py), and the PDD project scaffold (scaffold_pdd.py). No
+# network, no model calls.
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -190,13 +191,13 @@ group "guards"
 
 run "$VERDICT"
 assert_rc 2 "no arguments exits 2"
-assert_grep "Usage: verdict\.sh" "no arguments prints usage"
+assert_grep "Usage: verdict\.py" "no arguments prints usage"
 
 : > "$FIXTURES/empty.md"
 run "$VERDICT" "$FIXTURES/empty.md"
 assert_rc 1 "an empty review exits 1"
 
-# --- create-project.sh -----------------------------------------------------
+# --- create_project.py -----------------------------------------------------
 
 CP_DIR="$WORK_DIR/create-project"
 mkdir -p "$CP_DIR" "$WORK_DIR/home/.config"
@@ -215,7 +216,7 @@ HOST_ID_ENV=(env GIT_CONFIG_NOSYSTEM=1 HOME="$WORK_DIR/home" XDG_CONFIG_HOME="$W
 NAME_ONLY_ENV=(env GIT_CONFIG_NOSYSTEM=1 HOME="$WORK_DIR/home" XDG_CONFIG_HOME="$WORK_DIR/home/.config" GIT_CONFIG_GLOBAL="$WORK_DIR/gitconfig-name-only")
 EMAIL_ONLY_ENV=(env GIT_CONFIG_NOSYSTEM=1 HOME="$WORK_DIR/home" XDG_CONFIG_HOME="$WORK_DIR/home/.config" GIT_CONFIG_GLOBAL="$WORK_DIR/gitconfig-email-only")
 
-group "create-project.sh: fresh clone"
+group "create_project.py: fresh clone"
 
 CP_SRC="$CP_DIR/fresh-src"
 CP_DEST="$CP_DIR/fresh-dest"
@@ -238,7 +239,7 @@ assert_eq "feature/existing" "$(git -C "$CP_DEST" symbolic-ref --short HEAD)" "t
 assert_eq "$CP_BRANCH_HEAD" "$(git -C "$CP_DEST" rev-parse HEAD)" "the checkout is at the branch head"
 assert_eq "$CP_SRC" "$(git -C "$CP_DEST" remote get-url origin)" "origin points at the source repo"
 
-group "create-project.sh: new branch"
+group "create_project.py: new branch"
 
 CP_SRC="$CP_DIR/new-branch-src"
 CP_DEST="$CP_DIR/new-branch-dest"
@@ -253,7 +254,7 @@ assert_rc 0 "a new branch exits 0"
 assert_eq "feature/new" "$(git -C "$CP_DEST" symbolic-ref --short HEAD)" "creates and checks out the new branch"
 assert_eq "$CP_MAIN_HEAD" "$(git -C "$CP_DEST" rev-parse HEAD)" "the new branch starts at the default branch head"
 
-group "create-project.sh: untracked copy"
+group "create_project.py: untracked copy"
 
 CP_SRC="$CP_DIR/untracked-src"
 CP_DEST="$CP_DIR/untracked-dest"
@@ -287,7 +288,7 @@ run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
 assert_rc 2 "a missing untracked_include path exits 2"
 assert_err_grep "untracked_include path not found" "names the missing include path"
 
-group "create-project.sh: tracked collision"
+group "create_project.py: tracked collision"
 
 CP_SRC="$CP_DIR/collision-src"
 CP_DEST="$CP_DIR/collision-dest"
@@ -310,7 +311,7 @@ assert_out_is "$CP_DEST" "keeps stdout to the checkout path"
 CP_COLLISION_STATUS="$(git -C "$CP_DEST" status --porcelain)"
 assert_eq "" "$CP_COLLISION_STATUS" "the checkout stays clean"
 
-group "create-project.sh: remote URL source"
+group "create_project.py: remote URL source"
 
 CP_SRC="$CP_DIR/remote-src"
 CP_DEST="$CP_DIR/remote-dest"
@@ -334,7 +335,7 @@ assert_eq "main" "$(git -C "$CP_DEST" symbolic-ref --short HEAD)" "the remote ch
 assert_file_not_grep '^dirty$' "$CP_DEST/tracked.txt" "clones committed content, not the dirty working copy"
 assert_missing "$CP_DEST/remote-notes.txt" "does not copy untracked files from a remote source"
 
-group "create-project.sh: source safety check"
+group "create_project.py: source safety check"
 
 CP_SRC="$CP_DIR/dirty-source-src"
 CP_DEST="$CP_DIR/dirty-source-dest"
@@ -349,7 +350,7 @@ assert_rc 2 "a dirty source exits 2"
 assert_err_grep "commit or stash" "hints to commit or stash"
 assert_missing "$CP_DEST" "creates no checkout"
 
-group "create-project.sh: existing checkout"
+group "create_project.py: existing checkout"
 
 CP_SRC="$CP_DIR/existing-src"
 CP_DEST="$CP_DIR/existing-dest"
@@ -378,7 +379,7 @@ run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
     --checkout-root "$CP_DEST"
 assert_rc 2 "a dirty checkout with a run directory exits 2"
 assert_err_grep "interrupted run" "names the interrupted run"
-assert_err_grep "launch-container.sh" "points at the launcher-only resume"
+assert_err_grep "launch_container.py" "points at the launcher-only resume"
 
 rm -rf "${CP_DEST}.run"
 run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
@@ -387,10 +388,10 @@ run_split "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
     --checkout-root "$CP_DEST"
 assert_rc 2 "a dirty checkout without a run directory exits 2"
 assert_err_grep "commit or stash" "hints to commit or stash"
-assert_err_grep "copied by create-project.sh" "explains that copied untracked files count"
+assert_err_grep "copied by create_project.py" "explains that copied untracked files count"
 assert_err_grep "PDD setup commit" "says the setup commit clears the dirt"
 
-group "create-project.sh: git identity"
+group "create_project.py: git identity"
 
 CP_SRC="$CP_DIR/identity-src"
 new_repo "$CP_SRC"
@@ -433,7 +434,7 @@ run_split "${NO_ID_ENV[@]}" "$CREATE_PROJECT" \
 assert_rc 0 "a parameterized rerun completes the existing clean checkout"
 assert_file_grep '^recover me$' "$CP_NONE/recover.txt" "the rerun copies untracked files"
 
-group "create-project.sh: identity field mix"
+group "create_project.py: identity field mix"
 
 CP_SRC="$CP_DIR/identity-mix-src"
 new_repo "$CP_SRC"
@@ -472,7 +473,7 @@ assert_rc 3 "a missing name with a clone email exits 3"
 assert_err_grep "missing user.name" "names the missing name"
 assert_err_not_grep "missing user.email" "does not name the present email"
 
-group "create-project.sh: submodules"
+group "create_project.py: submodules"
 
 SUBSRC="$CP_DIR/submodule-lib"
 SUBPARENT="$CP_DIR/submodule-parent"
@@ -499,7 +500,7 @@ assert_rc 0 "the submodule clone exits 0"
 assert_exists "$CP_SUB_DEST/lib/tracked.txt" "initializes the submodule"
 assert_eq "$SUB_V2" "$(git -C "$CP_SUB_DEST/lib" rev-parse HEAD)" "the submodule follows the target branch"
 
-group "create-project.sh: parameter defaults"
+group "create_project.py: parameter defaults"
 
 CP_SRC="$CP_DIR/default-src"
 new_repo "$CP_SRC"
@@ -520,11 +521,11 @@ run_in_split "$CP_SRC2" "${HOST_ID_ENV[@]}" "$CREATE_PROJECT" \
 assert_rc 0 "the default project_git_repo exits 0"
 assert_exists "$CP_CWD_DEST/.git" "resolves the repository containing the current directory"
 
-group "create-project.sh: guards"
+group "create_project.py: guards"
 
 run_split "$CREATE_PROJECT" --help
 assert_rc 0 "--help exits 0"
-assert_grep "Usage: create-project\.sh" "--help prints usage"
+assert_grep "usage: create_project\.py" "--help prints usage"
 
 run_split "$CREATE_PROJECT"
 assert_rc 2 "a missing branch exits 2"
@@ -547,6 +548,132 @@ assert_err_grep "invalid branch name" "explains the invalid branch"
 run_split "$CREATE_PROJECT" --unknown
 assert_rc 2 "an unknown option exits 2"
 assert_err_grep "unknown option" "names the unknown option"
+
+# --- scaffold_pdd.py -------------------------------------------------------
+
+group "scaffold_pdd.py: project tree and parameters"
+
+SC_DIR="$WORK_DIR/scaffold"
+SC_CHECKOUT="$SC_DIR/checkout"
+SC_ROUGH="$SC_DIR/rough-idea.md"
+mkdir -p "$SC_CHECKOUT"
+printf '# Rough idea\n\nBuild a thing.\n' > "$SC_ROUGH"
+
+SC_PROJECT="$SC_CHECKOUT/.agents/planning/feature/scaffold"
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT" \
+    --project-git-branch feature/scaffold \
+    --rough-idea-path "$SC_ROUGH" \
+    --project-git-repo "/src/repo" \
+    --harness vibe \
+    --max-design-review-rounds 4 \
+    --max-impl-step-review-rounds 3 \
+    --max-final-review-rounds 2 \
+    --untracked-include ".local/" \
+    --untracked-exclude "skip.txt" \
+    --read-only-mount-paths "/deps/a,/deps/b" \
+    --tools-mount-paths "~/.npmrc" \
+    --git-user-name "Param User" \
+    --git-user-email "param@example.com"
+assert_rc 0 "the scaffold exits 0"
+assert_out_is "PDD project setup for feature/scaffold" "prints the initial commit message"
+assert_exists "$SC_PROJECT/research" "creates research/"
+assert_exists "$SC_PROJECT/design" "creates design/"
+assert_exists "$SC_PROJECT/implementation" "creates implementation/"
+assert_file_grep '^Build a thing\.$' "$SC_PROJECT/rough-idea.md" "copies the rough idea"
+assert_exists "$SC_PROJECT/idea-honing.md" "creates idea-honing.md"
+assert_eq "" "$(cat "$SC_PROJECT/idea-honing.md")" "idea-honing.md starts empty"
+assert_eq "## Project parameters" "$(head -n 1 "$SC_PROJECT/summary.md")" "summary.md starts with the parameters section"
+assert_file_grep "^- project_git_repo: /src/repo$" "$SC_PROJECT/summary.md" "records project_git_repo"
+assert_file_grep "^- rough_idea_path: $SC_ROUGH$" "$SC_PROJECT/summary.md" "records rough_idea_path"
+assert_file_grep "^- project_git_branch: feature/scaffold$" "$SC_PROJECT/summary.md" "records project_git_branch"
+assert_file_grep "^- harness: vibe$" "$SC_PROJECT/summary.md" "records harness"
+assert_file_grep "^- max_design_review_rounds: 4$" "$SC_PROJECT/summary.md" "records max_design_review_rounds"
+assert_file_grep "^- max_impl_step_review_rounds: 3$" "$SC_PROJECT/summary.md" "records max_impl_step_review_rounds"
+assert_file_grep "^- max_final_review_rounds: 2$" "$SC_PROJECT/summary.md" "records max_final_review_rounds"
+assert_file_grep "^- checkout_root: $SC_CHECKOUT$" "$SC_PROJECT/summary.md" "records checkout_root"
+assert_file_grep "^- untracked_include: \.local/$" "$SC_PROJECT/summary.md" "records untracked_include"
+assert_file_grep "^- untracked_exclude: skip\.txt$" "$SC_PROJECT/summary.md" "records untracked_exclude"
+assert_file_grep "^- read_only_mount_paths: /deps/a,/deps/b$" "$SC_PROJECT/summary.md" "records read_only_mount_paths"
+assert_file_grep "^- tools_mount_paths: ~/\.npmrc$" "$SC_PROJECT/summary.md" "records tools_mount_paths"
+assert_file_grep "^- git_user_name: Param User$" "$SC_PROJECT/summary.md" "records git_user_name"
+assert_file_grep "^- git_user_email: param@example\.com$" "$SC_PROJECT/summary.md" "records git_user_email"
+
+group "scaffold_pdd.py: defaults"
+
+SC_CHECKOUT2="$SC_DIR/default-checkout"
+SC_ROUGH2="$SC_DIR/default-rough.md"
+mkdir -p "$SC_CHECKOUT2"
+printf 'default idea\n' > "$SC_ROUGH2"
+SC_PROJECT2="$SC_CHECKOUT2/.agents/planning/main"
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT2" \
+    --project-git-branch main \
+    --rough-idea-path "$SC_ROUGH2" \
+    --project-git-repo "/src/default-repo"
+assert_rc 0 "the default scaffold exits 0"
+assert_file_grep "^- harness: vibe$" "$SC_PROJECT2/summary.md" "defaults harness to vibe"
+assert_file_grep "^- max_design_review_rounds: 5$" "$SC_PROJECT2/summary.md" "defaults max_design_review_rounds to 5"
+assert_file_grep "^- max_impl_step_review_rounds: 5$" "$SC_PROJECT2/summary.md" "defaults max_impl_step_review_rounds to 5"
+assert_file_grep "^- max_final_review_rounds: 3$" "$SC_PROJECT2/summary.md" "defaults max_final_review_rounds to 3"
+assert_file_grep "^- untracked_include: \(empty\)$" "$SC_PROJECT2/summary.md" "renders empty values as (empty)"
+assert_file_grep "^- git_user_email: \(empty\)$" "$SC_PROJECT2/summary.md" "renders an empty identity as (empty)"
+
+group "scaffold_pdd.py: fail fast before side effects"
+
+SC_CHECKOUT3="$SC_DIR/missing-checkout"
+mkdir -p "$SC_CHECKOUT3"
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT3" \
+    --project-git-branch main \
+    --rough-idea-path "$SC_DIR/does-not-exist.md"
+assert_rc 2 "a missing rough idea exits 2"
+assert_err_grep "rough_idea_path" "names the missing rough idea"
+assert_missing "$SC_CHECKOUT3/.agents" "creates no project tree"
+
+SC_CHECKOUT4="$SC_DIR/dir-rough-checkout"
+SC_ROUGH_DIR="$SC_DIR/rough-dir"
+mkdir -p "$SC_CHECKOUT4" "$SC_ROUGH_DIR"
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT4" \
+    --project-git-branch main \
+    --rough-idea-path "$SC_ROUGH_DIR"
+assert_rc 2 "a non-file rough idea exits 2"
+assert_err_grep "not a file" "explains that the rough idea is not a file"
+assert_missing "$SC_CHECKOUT4/.agents" "creates nothing for a directory rough idea"
+
+SC_CHECKOUT5="$SC_DIR/occupied-checkout"
+SC_ROUGH5="$SC_DIR/occupied-rough.md"
+mkdir -p "$SC_CHECKOUT5/.agents/planning/main"
+printf 'existing\n' > "$SC_CHECKOUT5/.agents/planning/main/existing.txt"
+printf 'occupied idea\n' > "$SC_ROUGH5"
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT5" \
+    --project-git-branch main \
+    --rough-idea-path "$SC_ROUGH5"
+assert_rc 2 "a non-empty project directory exits 2"
+assert_err_grep "not empty" "explains the occupied project directory"
+
+group "scaffold_pdd.py: guards"
+
+run_split "$SCAFFOLD" --help
+assert_rc 0 "scaffold --help exits 0"
+assert_grep "usage: scaffold_pdd\.py" "scaffold --help prints usage"
+
+run_split "$SCAFFOLD" --checkout-root "$SC_CHECKOUT"
+assert_rc 2 "a missing branch exits 2"
+assert_err_grep "project-git-branch is required" "names the missing branch"
+
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT" \
+    --project-git-branch "bad branch" \
+    --rough-idea-path "$SC_ROUGH"
+assert_rc 2 "an invalid scaffold branch exits 2"
+assert_err_grep "invalid branch name" "explains the invalid branch"
+
+run_split "$SCAFFOLD" --unknown
+assert_rc 2 "an unknown scaffold option exits 2"
+assert_err_grep "unknown option" "names the unknown scaffold option"
 
 echo
 echo "Test workspace (kept for inspection): $WORK_DIR"
