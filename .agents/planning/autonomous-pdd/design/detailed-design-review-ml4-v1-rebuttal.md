@@ -59,5 +59,15 @@ number annotations and `research/*.md` citations — which the base PDD skill
 forbids for a detailed design (it must be readable standalone, outside the
 project). The revised design drops those references and inlines the content.
 
+**Rename applied while attending (please use it in the confirmation
+round):** the SOP parameter `worktree_root` — a leftover from the
+worktree-based draft made misleading by the clone decision — is renamed
+to **`checkout_root`**, with the default directory
+`../{repo}-worktrees/{branch}` → `../{repo}-checkouts/{branch}` and the
+env var `PDD_WORKTREE` → `PDD_CHECKOUT`. The deviation from the rough
+idea's parameter name is recorded in Appendix C of the revised design;
+historical artifacts (rough idea, clarification record,
+`detailed-design-r1.md`) keep the old name.
+
 All findings addressed; a confirmation round on the revised
 `detailed-design.md` is requested.

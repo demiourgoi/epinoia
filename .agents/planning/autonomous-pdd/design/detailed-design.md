@@ -78,7 +78,7 @@ Consolidated from the rough idea and the nine clarification rounds.
 | `max_design_review_rounds` | `5` | Max design review rounds |
 | `max_impl_step_review_rounds` | `5` | Max code review rounds per implementation step |
 | `max_final_review_rounds` | `3` | Max final review rounds |
-| `worktree_root` | `../{repo}-worktrees/{branch}` (sibling of the repo) | Root directory for the project checkout (the local clone; the name is historical from the worktree-based draft) |
+| `checkout_root` | `../{repo}-checkouts/{branch}` (sibling of the repo) | Root directory for the project checkout (the local clone) |
 | `untracked_include` | empty | Comma-separated gitignored paths to also copy from the repo working copy (e.g. `.local/`) |
 | `untracked_exclude` | empty | Comma-separated untracked paths to exclude from copying |
 | `read_only_mount_paths` | empty | Comma-separated host paths to mount read-only in the container (e.g. dependency repos) |
@@ -92,7 +92,7 @@ in the unattended prompt template are examples, not defaults.
 ### R3 — SOP steps (host-side, supervised)
 
 1. **Project checkout (not a git worktree)**: create the local clone
-   `{worktree_root}` from `project_git_repo` if it does not exist, with
+   `{checkout_root}` from `project_git_repo` if it does not exist, with
    `project_git_branch` checked out (`git clone --no-local <repo> <root>` +
    `git checkout -b` if the branch is new). `--no-local` forces a real file
    copy; the default local clone's hardlinks do not cross the container
@@ -100,7 +100,7 @@ in the unattended prompt template are examples, not defaults.
    under human approval; if the parameter is a remote URL, credentials are
    handled by the supervised host session. Submodules via
    `--recurse-submodules` in the same step.
-   - **Existing `{worktree_root}`**: if the directory already exists, it
+   - **Existing `{checkout_root}`**: if the directory already exists, it
      MUST be a git repository with a clean working tree on
      `{project_git_branch}` — otherwise the step fails fast (exit 2) with
      a hint. This makes a same-parameter rerun a resume, and parameter
@@ -113,7 +113,7 @@ in the unattended prompt template are examples, not defaults.
      honoring `untracked_include` (add to the copy set) and
      `untracked_exclude` (remove).
    - **Git identity resolution**: after the clone, run
-     `git config user.name` / `git config user.email` in `{worktree_root}`.
+     `git config user.name` / `git config user.email` in `{checkout_root}`.
      If either is empty, the `git_user_name` / `git_user_email` parameters
      MUST be set; their values are passed into the container as
      `GIT_AUTHOR_*` / `GIT_COMMITTER_*` env vars — regardless of whether a
@@ -142,15 +142,15 @@ in the unattended prompt template are examples, not defaults.
    (`docker logs -f <name>`) and open a shell (`docker exec -it <name>
    bash`), where the PR summary will appear, and the exact host-side
    commands to publish the branch (pushing happens **from
-   `{worktree_root}` on the host, never inside the container**):
+   `{checkout_root}` on the host, never inside the container**):
    - if the clone's `origin` is a local path (the default
      `project_git_repo` case), print
-     `git -C {worktree_root} remote set-url origin <url>` first, with
+     `git -C {checkout_root} remote set-url origin <url>` first, with
      `<url>` taken from the source repo's own `origin` (skipped when
      `project_git_repo` was a remote URL, and when the source repo has no
      `origin` — then a hint to add one);
-   - then `git -C {worktree_root} push -u origin {project_git_branch}`.
-   - The report also notes that `{worktree_root}` is live-mounted into the
+   - then `git -C {checkout_root} push -u origin {project_git_branch}`.
+   - The report also notes that `{checkout_root}` is live-mounted into the
      running container: inspect freely, but do not run git or edit files
      there while the run is active (races with the Manager's commits);
      after the run ends it is an ordinary git checkout on the host.
@@ -201,9 +201,9 @@ in the unattended prompt template are examples, not defaults.
     `GIT_AUTHOR_*` / `GIT_COMMITTER_*`.
 - Mounts (fixed internal paths; the variable external side binds at run
   time):
-  - `{worktree_root}` → `/workspace` (**read-write**). This is a plain
+  - `{checkout_root}` → `/workspace` (**read-write**). This is a plain
     host directory bind-mounted live: every file the agents write is
-    immediately visible on the host at `{worktree_root}`, and vice versa.
+    immediately visible on the host at `{checkout_root}`, and vice versa.
   - Each `read_only_mount_paths` entry → `/ro/{basename}` (**read-only**;
     basename collisions get `_2`, `_3`, … suffixes).
   - **Fixed default tool-config mounts** (**read-only**, missing paths
@@ -215,7 +215,7 @@ in the unattended prompt template are examples, not defaults.
   - Generated per-run vibe home → `/home/agent/.vibe` (**read-write**: the
     session needs to write session logs and trusted-folder state). The
     run directory holding it is a **sibling of the checkout**
-    (`{worktree_root}.run/`), so none of the generated configuration can
+    (`{checkout_root}.run/`), so none of the generated configuration can
     leak into the agents' commits.
 - `~/.gitconfig` mounted read-only when present; identity resolution and
   the `GIT_AUTHOR_*`/`GIT_COMMITTER_*` fallback are specified in R3 step 1
@@ -225,7 +225,7 @@ in the unattended prompt template are examples, not defaults.
 ### R6 — Generated per-run container configuration
 
 - Everything generated per run is written to a run directory
-  `{worktree_root}.run/` (sibling of the checkout, never inside it):
+  `{checkout_root}.run/` (sibling of the checkout, never inside it):
   the vibe home (`config.toml`, agent files, the rendered manager prompt,
   `env.txt` mode 600, session logs, the run export). It is mounted at
   `/home/agent/.vibe`.
@@ -275,7 +275,7 @@ in the unattended prompt template are examples, not defaults.
 | Env var | Fixed value | Meaning |
 | --- | --- | --- |
 | `PDD_PROJECT_DIR` | `/workspace/.agents/planning/{branch}` | PDD project directory |
-| `PDD_WORKTREE` | `/workspace` | Project checkout root (cwd of the session) |
+| `PDD_CHECKOUT` | `/workspace` | Project checkout root (cwd of the session) |
 | `PDD_BRANCH` | `{branch}` | Branch name |
 | `PDD_RO_PATHS` | `/ro/{name},…` | Read-only reference mounts (drive the session's `--add-dir` grants) |
 | `PDD_MAX_*_ROUNDS` | values of the three round parameters | Review budgets |
@@ -407,7 +407,7 @@ Loop semantics:
   `PDD final review round {n}`, `PDD summary update`.
 - The flow ends with a `## PR summary` section appended to `summary.md`
   (following any repo PR template); **a human pushes the branch from
-  `{worktree_root}` on the host and opens the PR** (the exact commands are
+  `{checkout_root}` on the host and opens the PR** (the exact commands are
   printed by SOP step 4; agents never push).
 
 ## Architecture Overview
@@ -431,7 +431,7 @@ graph TB
         OPT[(/opt/skills<br>baked: pdd, ponytail-review,<br>codebase-summary)]
         CFG[(/home/agent/.vibe<br>run dir mount: config + agents<br>+ env file + session logs)]
     end
-    WT[(/workspace<br>clone of project_git_repo<br>rw bind mount = worktree_root)]
+    WT[(/workspace<br>clone of project_git_repo<br>rw bind mount = checkout_root)]
     RO[(/ro/*<br>read-only reference mounts)]
     HU -->|approves shell| ZA
     ZA --- SOP
@@ -452,9 +452,9 @@ directory, code, reviews, rebuttals, commits). Subagents communicate through
 these on-disk artifacts and return only minimal text to the Manager, so the
 Manager's context stays small and every intermediate result is inspectable
 by the human after the run — or during it, since `/workspace` is a live bind
-mount of `{worktree_root}`. The entrypoint starts the Manager session at
+mount of `{checkout_root}`. The entrypoint starts the Manager session at
 launch, so its streaming output is on `docker logs` from the first message;
-publishing the branch is a host-side push from `{worktree_root}`.
+publishing the branch is a host-side push from `{checkout_root}`.
 
 ## Components and Interfaces
 
@@ -496,9 +496,9 @@ stdout/stderr discipline from `run-review.sh`).
 
 | Script | Inputs | Outputs / effects |
 | --- | --- | --- |
-| `create-project.sh` | params R2 | creates `{worktree_root}` clone (`git clone --no-local`) + branch; verifies an existing `{worktree_root}` (git repo, clean, on `{project_git_branch}`) or exits 2; copies untracked files; resolves git identity (exit 3 when neither config nor parameters yield one); exits 2 with a stash/commit hint on dirty tracked source files |
-| `scaffold-pdd.sh` | `{worktree_root}`, `branch`, `rough_idea_path` | creates `{project_dir}` tree, copies rough idea, writes `summary.md` with `## Project parameters`; prints the initial commit message (commit performed by host agent) |
-| `gen-container-config.sh` | params R2 | writes the run directory `{worktree_root}.run/` (config, agent files, manager prompt, `env.txt` mode 600); prints the env-var table for `docker run` |
+| `create-project.sh` | params R2 | creates `{checkout_root}` clone (`git clone --no-local`) + branch; verifies an existing `{checkout_root}` (git repo, clean, on `{project_git_branch}`) or exits 2; copies untracked files; resolves git identity (exit 3 when neither config nor parameters yield one); exits 2 with a stash/commit hint on dirty tracked source files |
+| `scaffold-pdd.sh` | `{checkout_root}`, `branch`, `rough_idea_path` | creates `{project_dir}` tree, copies rough idea, writes `summary.md` with `## Project parameters`; prints the initial commit message (commit performed by host agent) |
+| `gen-container-config.sh` | params R2 | writes the run directory `{checkout_root}.run/` (config, agent files, manager prompt, `env.txt` mode 600); prints the env-var table for `docker run` |
 | `launch-container.sh` | params R2 | verifies image (exit 3 with setup instructions if missing), sanitizes the container name from the branch, builds the `docker run` invocation (bind mounts rw/ro, `--env-file`, env vars), starts it detached, prints follow-along and branch-publish commands |
 | `run-manager.sh` (baked into the image) | env contract | execs the Manager session: programmatic mode, `--output streaming`, `--add-dir` per `PDD_RO_PATHS`, `--output-dir` export; stdout is what `docker logs` shows |
 | `verdict.sh` | path to a review file | exit 0 + `ship` on approval (`Verdict: Ship.` **or** `Looks good. Ship.`); exit 0 + `fix` on a `Verdict: fix …` line or any numbered `Must fix` finding; exit 1 on a file with no parseable signal |
@@ -540,7 +540,7 @@ summary-review-v{n}.md[-rebuttal]
 | Condition | Behavior |
 | --- | --- |
 | Dirty tracked files in source repo | Exit 2, tell operator to commit or stash |
-| `{worktree_root}` exists but is not a git repo / not on `{project_git_branch}` / dirty | Exit 2 with a hint (same-parameter rerun = resume; otherwise fix the parameter or remove the directory) |
+| `{checkout_root}` exists but is not a git repo / not on `{project_git_branch}` / dirty | Exit 2 with a hint (same-parameter rerun = resume; otherwise fix the parameter or remove the directory) |
 | No resolvable git identity (clone config and parameters both empty) | Exit 3 before `docker run` — commits would fail mid-run unattended |
 | Rough idea path missing / not a file | Exit 2 before any side effect |
 | Image missing | Exit 3, print absolute-path `setup.sh` command |
@@ -562,7 +562,7 @@ summary-review-v{n}.md[-rebuttal]
   `docker` binary:
   - `create-project.sh`: clean clone (`--no-local`); new branch; dirty
     tracked source files (exit 2); untracked copy with include/exclude;
-    existing `{worktree_root}` on the wrong branch / dirty (exit 2);
+    existing `{checkout_root}` on the wrong branch / dirty (exit 2);
     identity resolution (gitconfig; parameters; neither → exit 3).
   - `scaffold-pdd.sh`: tree layout; `## Project parameters` content.
   - `gen-container-config.sh`: golden-file check of the run directory
@@ -643,6 +643,15 @@ summary-review-v{n}.md[-rebuttal]
   mounted read-write into the unattended container (blast radius); the
   alternative of mirroring host paths inside the container would work but
   gives up fixed internal paths and per-run template-ability.
+- **Parameter renamed `worktree_root` → `checkout_root`** — the rough idea
+  and the clarification record name the parameter `worktree_root` with
+  default `../{repo}-worktrees/{branch}`, from the worktree-based draft.
+  After the clone decision that name was misleading (`git worktree` means
+  a linked checkout sharing the main repo's object store — this is not
+  that), so the design uses `checkout_root` with default
+  `../{repo}-checkouts/{branch}`, and the env var `PDD_WORKTREE` becomes
+  `PDD_CHECKOUT`. Historical artifacts keep the old name; this is a
+  recorded deviation from the rough idea.
 - **Shared/rehardlinked clones** to save disk: `--shared` uses absolute
   alternates paths (same container-mount breakage) and `--local` hardlinks
   don't cross the mount boundary sanely; `--no-local` (full copy) is the
@@ -658,11 +667,11 @@ summary-review-v{n}.md[-rebuttal]
 - The container needs the Docker daemon socket access implied by
   `docker run` from the host (standard local Docker; no remote/podman
   support claimed).
-- The generated run directory (`{worktree_root}.run/`, including
+- The generated run directory (`{checkout_root}.run/`, including
   `env.txt` with the API key) is a host sibling of the checkout, outside
   the repo, and never committed.
-- Publishing the branch is a host-side push from `{worktree_root}`; while
-  a run is active the operator should treat `{worktree_root}` as read-only
+- Publishing the branch is a host-side push from `{checkout_root}`; while
+  a run is active the operator should treat `{checkout_root}` as read-only
   from the host (races with the Manager's commits).
 - Human cost: one supervised SOP run (approvals for clone + docker), then
   an unattended session; token spend is bounded by `--max-turns` on the
