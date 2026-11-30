@@ -13,7 +13,7 @@ plan; deviations found during implementation are recorded per step in the
 - [x] Step 4: Vibe harness templates and `gen_container_config.py`
 - [x] Step 5: `launch_container.py`
 - [x] Step 6: Docker image — `assets/Dockerfile`, `build_image.py`, `run_manager.py`
-- [ ] Step 7: `setup.py`, `SKILL.md`, `README.md`, and repo wiring
+- [x] Step 7: `setup.py`, `SKILL.md`, `README.md`, and repo wiring
 - [ ] Step 8: End-to-end suite and full validation
 
 ## Working agreements
@@ -866,6 +866,10 @@ validator, `make test`, and `uvx reuse lint` all green in one pass.
     upgrade cannot leave stale removed files; a reinstall fixture covers
     the stale-script and stale-template cases.
   The suite is now 719 checks; see `step-7-review-v1-rebuttal.md`.
+- Review round 2 (`step-7-review-v2.md`): Ship with no findings. The
+  `env.txt` placement guard, the key cleanup/rotation documentation, and
+  the reinstall replacement semantics were confirmed; the suite stays at
+  719 checks. Step 7 is complete.
 
 ## Step 8: End-to-end suite and full validation
 
@@ -896,3 +900,54 @@ testing strategy, and produces the evidence for the final review.
 
 **Demo:** `tests/run.sh --e2e-only` passes end to end against the built
 image; all hermetic gates green in the same run.
+
+**Implementation notes:**
+
+- Implemented `tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh` and
+  registered it in `tests/README.md` and the REUSE annotation. It is
+  discovered only with `--e2e`, and its prerequisites fail loudly with the
+  fix: `python3`, `git`, `docker`, `rg`, `timeout`, a reachable Docker daemon,
+  and a non-empty `MISTRAL_API_KEY` (with the
+  <https://chat.mistral.ai/code/extensions> → Advanced pointer).
+- The suite builds the image with the real `build_image.py`, then creates a
+  tiny fixture repo (`tracked.txt` plus a two-file `hello.py`/unittest rough
+  idea) on branch `e2e/tiny`, with two read-only reference directories. It
+  runs the real SOP scripts: `create_project.py`, `scaffold_pdd.py` plus the
+  host commit, `gen_container_config.py` with budgets 1/1/1, and
+  `launch_container.py`. It extracts the container name from the launcher
+  report and waits for the session with a wall-clock bound
+  (`E2E_TIMEOUT_SECS`, default 3600).
+- Assertions: the image build; the checkout path; the scaffold commit
+  message; the run directory and mode-600 `env.txt`; the printed read-only
+  paths; the launcher report; the container exit code 0; the entrypoint
+  banner (`starting pdd-manager in /workspace`, `2 read-only dirs`); at
+  least one streaming JSON line; no CLI parse errors; the container env
+  `PDD_RO_PATHS=/ro/dep-one,/ro/dep-two`; both `/ro/*` mounts; the PDD
+  artifact tree and the requested code files; design, step, and final review
+  files; `verdict.py` parsing every review and shipping at least one; the
+  R9 commit grammar (`PDD project setup`, design, design review round 1,
+  implementation plan, implementation step 1, code review step 1 round 1,
+  final review round 1, summary update); `summary.md`'s `## PR summary`; and
+  a valid `{checkout_root}.run/vibe/export.json` recording the Vibe version.
+- Secret hygiene: the container's environment dump is filtered to `PDD_*`
+  before touching disk, the `env.txt` is removed on exit, and the container
+  is removed unless `E2E_KEEP_CONTAINER=1`. The logs, inspect dumps, and
+  checkout stay under `.local/autonomous-pdd-tests/e2e/` for inspection.
+- Live-run status: the suite was not executed end to end in this environment
+  because `MISTRAL_API_KEY` is unset. Its prerequisite guard was verified
+  (exit 1 with the key page and no Docker side effects). The live command is
+  `MISTRAL_API_KEY=... make test-e2e` (or `tests/run.sh --e2e-only`); it
+  spends model tokens and may use the full timeout. Step 8 therefore remains
+  open until the live run passes and the final review completes.
+- Final gate (hermetic): `make test` passes (five suites; the autonomous-pdd
+  hermetic suite is 719 checks and the e2e suite is skipped without
+  `--e2e`), `validate-skill.py` reports 0 errors and 0 warnings,
+  `uvx reuse lint` passes (239 files), and a `make install` smoke into
+  `/tmp/autonomous-pdd-final-install` ships the complete skill.
+- The design's two "Not checked" entrypoint-flag items are covered by the
+  live assertions: the session starts from `--prompt-file` + `--agent` with
+  no CLI parse errors, and `PDD_RO_PATHS` composition is checked through the
+  banner, the container env, and both `/ro/*` mounts.
+- Implications: the next action is the supervised live run; after it passes,
+  the Step 8 review can close the implementation and the `## PR summary` is
+  available for the final PR.
