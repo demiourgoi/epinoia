@@ -396,6 +396,36 @@ values).
     excluded them (the nine-item count's file scope, the fresh-instance
     assertion's first-half-only pattern, and the earlier mutation bullets'
     "and nothing else" phrasing).
+- Review round 3 fix (advanced Reviewer, finding 1: the respawn-sentence
+  count was case-sensitive):
+  - The count at
+    `tests/skills/autonomous-pdd/test-autonomous-pdd.sh:1091` is now
+    `grep -ciE 'respawn the coder after'`. The review proposed
+    `[Rr]espawn the Coder after`; `-i` is the same fix one step wider,
+    because a character class still misses `Respawn the coder …` and
+    `RESPAWN THE CODER AFTER …`, which are second homes of the same
+    sentence all the same. The comment above the counts (`:1075-1084`)
+    records why: the `- Review budgets:` bullet ends with a period, so the
+    natural prose form of the duplication opens a new, capitalized
+    sentence. The other three counts keep exact-case patterns on purpose —
+    they pin their anchor text verbatim; the unlabelled clause count is the
+    catch-all and is the one that must be spelling-blind.
+  - No template changed, so no fixture was regenerated: the golden
+    comparison still passes against a fresh render (that is also why the
+    mutation runs below fail the golden comparison in the mutated file —
+    the fixtures were deliberately left untouched).
+  - Evidence: with the shipped pattern the suite is 761/0 and all six files
+    count exactly 1 (no legitimate current text trips the guard). Appending
+    the sentence capitalized after `final {{max_final_review_rounds}}
+    rounds.` in `manager-prompt.md.tpl` fails exactly
+    `manager-prompt.md homes the respawn sentence once (got '2', want '1')`
+    plus the golden comparison; the same text with a lower-case `respawn`
+    fails identically. `Respawn the coder …`, `RESPAWN THE CODER AFTER …`
+    and a `## Respawn the Coder after …` heading each move the count to 2
+    in the pattern-equivalent check on the clean render (`re` with
+    case-folding; this session denies ad-hoc `grep` outside the suite).
+  - Round 1's three optional findings remain open; this review also
+    excluded them.
 - Implications for later steps: Step 3 must leave the D4 list and the
   Respawn limits bullet alone and add the protocol elsewhere in the two
   manager files (their mermaid diagrams stay byte-identical); Step 4 adds

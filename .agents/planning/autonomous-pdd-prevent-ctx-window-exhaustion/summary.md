@@ -507,3 +507,40 @@ Both must-fix findings are fixed; nothing rejected.
   `uvx ruff format --check`, `uvx mypy --python-version 3.11` (no Python
   changed; clean).
 
+## Judgement calls (implementation step 2, review round 3)
+
+Written by the step-2 fix Coder; detail in
+`implementation/step-2-review-v3-rebuttal.md` and the plan's Step 2 notes.
+The one finding is fixed; nothing is rejected.
+
+- Finding 1 (case-sensitive respawn-sentence count): the count is now
+  `grep -ciE 'respawn the coder after'`
+  (`tests/skills/autonomous-pdd/test-autonomous-pdd.sh:1091`). I applied the
+  review's proposal one step wider rather than literally:
+  `[Rr]espawn the Coder after` still misses `Respawn the coder …` (a
+  lower-cased proper noun) and `RESPAWN THE CODER AFTER …` (heading
+  capitals), both of which are second homes of the same sentence. `-i` closes
+  every spelling with a smaller pattern; the comment above the counts records
+  the reason, and the three exact-case counts stay as they are because they
+  pin their anchor text verbatim.
+- The review's "no legitimate text trips it" claim re-verified with the
+  shipped pattern: the suite is 761/0 and each of the six rendered files
+  counts exactly 1.
+- No template changed this round, so no fixture was regenerated. The golden
+  comparison still passes byte for byte; I deliberately left the fixtures
+  untouched during the mutation runs so the mutated file's golden comparison
+  fails alongside the count, as in round 2.
+- Round 1's three optional findings remain open (the nine-item count's file
+  scope, the fresh-instance assertion's first-half-only pattern, and the
+  earlier mutation bullets' "and nothing else" phrasing) — this review
+  excluded them too. The review's own note that a future Step 3 mermaid label
+  naming "Respawn the Coder after …" must be rephrased now applies to every
+  capitalization, not just two.
+- Run-infrastructure addition for later steps: in this session an env-var
+  prefix is denied by the approval callback (`UV_CACHE_DIR=… uvx …` →
+  `tool_denied`), so the Python gates ran as
+  `uvx --cache-dir /workspace/.local/uv-cache …` (ruff check, ruff format
+  --check, mypy --python-version 3.11): all clean, no Python changed.
+  `tests/run.sh` stays the way to run the suites (`make` still absent;
+  `test-install.sh` still 42/54 on that gap).
+

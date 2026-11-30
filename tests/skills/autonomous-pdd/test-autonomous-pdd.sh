@@ -1077,14 +1077,18 @@ for RENDERED_NAME in manager-prompt.md \
     # broken, and one grep per anchor cannot see a duplicate: a Step 3 coder
     # appending the respawn sentence to the "- Review budgets:" bullet would
     # leave every assertion above green. The last count pins the sentence
-    # itself, which also catches a duplicate trimmed of its label.
+    # itself, which also catches a duplicate trimmed of its label. Its pattern
+    # is case-insensitive: the bullet it would be appended to ends with a
+    # period, so the natural prose form of that mistake opens a new sentence
+    # ("Respawn the Coder after …"), and any case-sensitive count misses some
+    # spelling of it (a heading's capitals, a lower-cased "coder").
     assert_eq 1 "$(grep -cE '^- Handover reading list, in this order, from' "$RENDERED")" \
         "$RENDERED_NAME homes the handover reading list once"
     assert_eq 1 "$(grep -cE 'You may be a fresh instance respawned mid-run' "$RENDERED")" \
         "$RENDERED_NAME homes the fresh-instance sentence once"
     assert_eq 1 "$(grep -cE '^- Respawn limits: respawn the Coder after' "$RENDERED")" \
         "$RENDERED_NAME homes the Respawn limits bullet once"
-    assert_eq 1 "$(grep -cE 'respawn the Coder after' "$RENDERED")" \
+    assert_eq 1 "$(grep -ciE 'respawn the coder after' "$RENDERED")" \
         "$RENDERED_NAME homes the respawn sentence once"
 done
 
