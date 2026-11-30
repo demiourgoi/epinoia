@@ -951,3 +951,10 @@ image; all hermetic gates green in the same run.
 - Implications: the next action is the supervised live run; after it passes,
   the Step 8 review can close the implementation and the `## PR summary` is
   available for the final PR.
+- Review round 1 (`step-8-review-v1.md`): verdict `fix 1 first`.
+  - Finding 1 (Should fix): `docker wait` prints the container's exit code
+    and exits 0 itself, so the original `assert_rc 0` only proved the wait
+    succeeded. The suite now keeps that assertion for the wait/timeout and
+    adds `assert_out_is "0"` for the session's printed exit code, so a
+    Manager that dies with exit 2/3 or a timed-out wait fails. The live run
+    remains the open condition. See `step-8-review-v1-rebuttal.md`.

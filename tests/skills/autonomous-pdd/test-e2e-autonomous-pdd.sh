@@ -169,7 +169,10 @@ group "e2e: Manager session"
 echo "Manager container: $E2E_NAME (follow with: docker logs -f $E2E_NAME)"
 echo "Waiting up to $E2E_TIMEOUT_SECS seconds for the session to finish..."
 run_split timeout "$E2E_TIMEOUT_SECS" docker wait "$E2E_NAME"
-assert_rc 0 "the Manager session exits 0"
+assert_rc 0 "the Manager session wait completes"
+# docker wait prints the container's exit code and itself exits 0, so the
+# wait's status alone cannot prove the session succeeded.
+assert_out_is "0" "the Manager session exits 0"
 docker logs "$E2E_NAME" > "$E2E_LOG" 2>&1
 docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$E2E_NAME" \
     2>/dev/null | grep '^PDD_' > "$E2E_ENV_DUMP" || true
