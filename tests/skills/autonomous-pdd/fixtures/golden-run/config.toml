@@ -3,6 +3,12 @@
 # (active_model); the skills are baked into the image at /opt/skills.
 # The three review budgets travel as PDD_MAX_*_ROUNDS env vars, not here.
 
+# Maximum logging for every agent: the log is session-wide, not per agent,
+# and DEBUG is the most verbose documented level. The log lands in
+# /home/agent/.vibe/logs/vibe.log, i.e. {checkout_root}.run/vibe/logs/vibe.log
+# on the host.
+log_level = "DEBUG"
+
 skill_paths = ["/opt/skills"]
 max_subagents = 4
 max_concurrent_subagents = 1

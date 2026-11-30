@@ -835,6 +835,8 @@ assert_file_grep '^skill_paths = \["/opt/skills"\]$' "$GC_CONFIG" \
 assert_file_grep '^max_subagents = 4$' "$GC_CONFIG" "sets max_subagents to 4"
 assert_file_grep '^max_concurrent_subagents = 1$' "$GC_CONFIG" \
     "sets max_concurrent_subagents to 1"
+assert_file_grep '^log_level = "DEBUG"$' "$GC_CONFIG" \
+    "sets the most verbose log level for every agent"
 for ALIAS in manager architect reviewer-basic reviewer-advanced coder; do
     assert_file_grep "^alias = \"$ALIAS\"$" "$GC_CONFIG" "defines the $ALIAS alias"
 done
