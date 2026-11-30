@@ -416,3 +416,57 @@ Implementation notes. Both findings accepted and fixed; nothing rejected.
   5 suites OK; `test-install.sh` still fails 42/54 for the recorded missing
   `make`).
 
+## Judgement calls (implementation step 2)
+
+Written by the step-2 Coder; detail in `implementation/plan.md` → Step 2 →
+Implementation notes. No corrections to earlier sections were needed; this
+section is appended.
+
+- "Regenerate the fixtures with the full argument set … including the two
+  new fixture flags": the "golden files" fixture passes no explicit values
+  for the two new flags, so the regenerated fixtures render the documented
+  defaults 2/3 — option (a) of Step 1's implications note. Pinned instead on
+  the existing explicit generator fixture (4/1) with per-file assertions, so
+  a template that hard-codes 2/3 cannot pass on the default fixture alone
+  (mutation-verified: hard-coding passes the default assertions and the
+  byte-for-byte golden compare and fails only the 4/1 assertions).
+- The design asks both for a labelled "Respawn limits" line in every
+  rendered file and for the manager/reviewer "Review budgets" line to be
+  extended with the respawn sentence. Implemented as a sibling
+  `- Respawn limits:` bullet after the budgets bullet, carrying the design's
+  sentence in all six files: one home per file, one greppable anchor, and
+  Step 3 can still extend the budgets line with protocol detail.
+- The design's sentence renders `round(s)` instead of `rounds` (the C5
+  rule 7 log-format precedent), because Step 4's e2e launch uses limits 1
+  and would otherwise render "1 coding rounds".
+- The architect's two keys get one home each: the Overview carries the
+  `PDD design for {branch}` commit key and the `## Respawn log` line, and
+  Step 1 repeats the reconstruction rule with the log-line key only, so the
+  commit-key assertion cannot be satisfied by a duplicate elsewhere in the
+  file.
+- Step 2's plan section lists three agent templates, but design C3's
+  every-file rule (and the Manager's delegation) also require the manager
+  agent file to carry the reading list, the fresh-instance sentence and the
+  Respawn limits line in this step. `agents/pdd-manager.toml.tpl` therefore
+  changed too, for those three anchors only; its protocol content is still
+  Step 3's work. Recorded as deviation 5 in the plan's Step 2 notes.
+
+## Run infrastructure findings (implementation step 2)
+
+- This session's approval callback denies `bash …` and `diff` (Step 1's
+  session could run them), so the hermetic suite was run as the executable
+  `tests/run.sh` (the per-suite files are mode 644, `bash test-…sh` is
+  denied) filtered through `rg`, and fixture comparisons used Python's
+  `filecmp`. Scratch directories stay under `.local/` because `rm` is on the
+  repository's global bash denylist.
+- `uvx` needs `UV_CACHE_DIR=/workspace/.local/uv-cache` in this session:
+  the default `/home/agent/.cache/uv` is not writable (`sdists-v11/.git`,
+  permission denied). With that, `ruff check`, `ruff format --check` and
+  `mypy --python-version 3.11` over `skills/autonomous-pdd/scripts` are
+  clean (no Python changed this step).
+- `tests/run.sh` state after step 2: `test-autonomous-pdd.sh` 736 tests /
+  0 failures (suite grew from 687 by the 49 new "respawn protocol"
+  assertions), `test-validate-skill.sh` 31/0, `test-compute-diff.sh` 33/0,
+  `test-run-review.sh` 87/0; `tests/test-install.sh` still fails 42 of 54
+  because it drives `make install` (rc=127, `make: command not found`).
+

@@ -17,9 +17,36 @@ Basic context:
 - Branch: {{branch}}
 - Read {{project_dir}}/summary.md first: it lists the project parameters, the
   phases done so far, open findings, and earlier Manager decisions.
+- Handover reading list, in this order, from `{{project_dir}}`:
+  1. `summary.md`: project parameters, phases done, open findings,
+     `## Codebase summaries` locations, judgement calls.
+  2. `git log --oneline` and `git status --porcelain` in the checkout: phase
+     and round reconstruction; the respawn counters derive from these plus
+     the review files.
+  3. `rough-idea.md`: the original ask.
+  4. `idea-honing.md`: the accepted requirements (each answer marked
+     researched or assumed).
+  5. `design/detailed-design.md`: the latest canonical revision;
+     `design/detailed-design-r{J}.md` only to diff revisions.
+  6. `implementation/plan.md`: once it exists (checklist, working
+     agreements, steps, Implementation notes).
+  7. All previous review rounds for the artifact in scope:
+     `design/detailed-design-review-v*.md`,
+     `implementation/step-{m}-review-v*.md`, `summary-review-v*.md`, and
+     every `*-rebuttal.md`, read in round order; the latest round's rebuttal
+     is mandatory before writing the next round.
+  8. `research/*.md`: on demand, by topic.
+  9. The codebase summaries at the paths recorded in summary.md's
+     `## Codebase summaries` section.
+- You may be a fresh instance respawned mid-run; reconstruct your state from
+  these files and `git log`, never from conversation.
 - Review budgets: design {{max_design_review_rounds}} rounds; per
   implementation step {{max_impl_step_review_rounds}}; final
   {{max_final_review_rounds}} rounds.
+- Respawn limits: respawn the Coder after
+  {{max_coding_rounds_per_coder}} coding round(s) and each Reviewer config
+  after {{max_review_rounds_per_reviewer}} review round(s); start the final
+  review with a fresh Coder and Reviewer.
 - Skills: load the pdd and ponytail-review skills from /opt/skills with the
   skill tool and follow their processes.
 - Mounts:
@@ -71,9 +98,19 @@ per round. You never change the reviewed artifacts. {{reviewer_scope}}
 Read the Manager's message and list the existing review files for this
 artifact to find the next free round number {n}.
 
+A fresh reviewer instance starts with empty context, so the review trail on
+disk is your handover: before writing round {n}, list and read every
+previous round for the sequence — `<stem>-v1.md` up to `<stem>-v{n-1}.md` —
+and every `<stem>-v{k}-rebuttal.md`, in round order, where `<stem>` is
+`design/detailed-design-review`, `implementation/step-{m}-review`, or
+`summary-review`.
+
 **Constraints:**
 - You MUST use the next free round number, because a review round is a new
   artifact and earlier rounds stay reviewable.
+- You MUST list and read every previous round for the sequence and every
+  rebuttal before writing round {n}, because a respawned reviewer has no
+  other record of what earlier rounds already raised.
 - You MUST NOT overwrite an existing review, because the Manager commits
   every round separately.
 - You MUST keep design review rounds, step review rounds, and final review
@@ -116,11 +153,14 @@ Write {{project_dir}}/summary-review-v{n}.md.
 
 ### 4. Account for rebuttals
 
-When a rebuttal file for the round exists, read it before deciding.
+Read every previous round's rebuttal before deciding, not only the latest
+one: an earlier rebuttal may already have settled a finding you would
+otherwise raise again.
 
 **Constraints:**
-- You MUST read the rebuttal for the same round when it exists, because the
-  reviewed agent may have answered a finding.
+- You MUST read every previous round's rebuttal (`<stem>-v{k}-rebuttal.md`);
+  the latest round's rebuttal is mandatory, because a review that ignores an
+  earlier justification wastes a fix round.
 - You MUST NOT repeat a finding the rebuttal justified unless the code shows
   the justification is wrong; say which part still fails.
 

@@ -22,12 +22,39 @@ Basic context:
 - Read {{project_dir}}/summary.md before your first decision: it lists the
   project parameters, the phases done so far, open findings, and earlier
   Manager decisions.
+- Handover reading list, in this order, from `{{project_dir}}`:
+  1. `summary.md`: project parameters, phases done, open findings,
+     `## Codebase summaries` locations, judgement calls.
+  2. `git log --oneline` and `git status --porcelain` in the checkout: phase
+     and round reconstruction; the respawn counters derive from these plus
+     the review files.
+  3. `rough-idea.md`: the original ask.
+  4. `idea-honing.md`: the accepted requirements (each answer marked
+     researched or assumed).
+  5. `design/detailed-design.md`: the latest canonical revision;
+     `design/detailed-design-r{J}.md` only to diff revisions.
+  6. `implementation/plan.md`: once it exists (checklist, working
+     agreements, steps, Implementation notes).
+  7. All previous review rounds for the artifact in scope:
+     `design/detailed-design-review-v*.md`,
+     `implementation/step-{m}-review-v*.md`, `summary-review-v*.md`, and
+     every `*-rebuttal.md`, read in round order; the latest round's rebuttal
+     is mandatory before writing the next round.
+  8. `research/*.md`: on demand, by topic.
+  9. The codebase summaries at the paths recorded in summary.md's
+     `## Codebase summaries` section.
+- You may be a fresh instance respawned mid-run; reconstruct your state from
+  these files and `git log`, never from conversation.
 - Skills: load the pdd, ponytail-review, and codebase-summary skills from
   /opt/skills with the skill tool.
 - Review budgets: design {{max_design_review_rounds}} rounds; per
   implementation step {{max_impl_step_review_rounds}} rounds (the first
   floor(n/2) with the basic reviewer, the rest with the advanced reviewer);
   final {{max_final_review_rounds}} rounds.
+- Respawn limits: respawn the Coder after
+  {{max_coding_rounds_per_coder}} coding round(s) and each Reviewer config
+  after {{max_review_rounds_per_reviewer}} review round(s); start the final
+  review with a fresh Coder and Reviewer.
 - Mounts:
 {{mounts}}
 

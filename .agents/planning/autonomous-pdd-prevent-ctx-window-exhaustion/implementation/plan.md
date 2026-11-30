@@ -8,7 +8,7 @@ proofs. All repository paths are relative to the epinoia checkout.
 ## Checklist
 
 - [x] Step 1: parameter plumbing end to end (host scripts)
-- [ ] Step 2: every-file rendered instructions (reading list + respawn limits)
+- [x] Step 2: every-file rendered instructions (reading list + respawn limits)
 - [ ] Step 3: Manager respawn protocol in the two manager files
 - [ ] Step 4: respawn log trace + e2e assertions
 - [ ] Step 5: docs (SKILL.md, README.md, knowledge base) + skill validation
@@ -245,6 +245,129 @@ Steps 1-2 are proven together. The manager-file protocol content is Step 3.
 limits and the D4 reading list; the reviewer files contain the
 read-all-previous-rounds instruction; `cmp` of the regenerated fixtures
 against `fixtures/golden-run/` is clean.
+
+**Implementation notes.** Done as planned, with the deviations recorded
+below (the shape of the Respawn limits line, the `round(s)` wording, the
+manager agent's D4 anchor, and the choice of fixture for non-default
+values).
+
+- Templates only, no generated file hand-edited. All six rendered files
+  (the manager prompt plus the five agent files) now carry the D4 handover
+  reading list with one identical nine-item wording, the design's
+  fresh-instance sentence verbatim, and a `- Respawn limits:` bullet that
+  renders both new placeholders in the design's sentence. Each rendered
+  file matches each of those three anchors exactly once, so every
+  requirement has a single home per file.
+  - reviewer: Step 1 lists and reads every previous round
+    (`<stem>-v1.md` … `<stem>-v{n-1}.md`) and every
+    `<stem>-v{k}-rebuttal.md` in round order; Step 4 reads every previous
+    round's rebuttal, not only the latest.
+  - architect: the Overview carries the two-instance note (preparation,
+    then design/rebuttals/plan), keying instance 2 on the `pdd-architect`
+    line of the `## Respawn log` and both instances on the
+    `PDD design for {{branch}}` commit; Step 1 repeats the reconstruction
+    rule with the log-line key; Step 6 reads every design review round and
+    rebuttal plus the previous `design/detailed-design-r{J}.md` revision
+    for deltas.
+  - coder: Step 1 reads all previous `implementation/step-{m}-review-v*.md`
+    and `summary-review-v*.md` files plus the rebuttal files beside them on
+    a fix round, and names the mid-loop respawn with step m / round n
+    reconstruction.
+  - `config.toml.tpl` is untouched and both manager files' workflow mermaid
+    diagrams are untouched, so the byte-identical assertions still pass
+    (verified in the suite).
+- Golden fixtures: regenerated with the full "golden files" argument set
+  (branch `feature/gen`, `--max-design-review-rounds 4
+  --max-impl-step-review-rounds 3 --max-final-review-rounds 2
+  --read-only-mount-paths /deps/alpha,/deps/beta`) into a scratch checkout
+  and the `vibe/` subtree copied over `fixtures/golden-run/`. No new flags
+  are passed, so the fixtures render the documented defaults `2`/`3` (option
+  (a) of Step 1's implications note, which keeps the existing
+  `params.json` / env-table default assertions and the design's hermetic
+  list intact). A fresh generation into an empty scratch run directory
+  compares byte-identical with the committed fixtures: all six rendered
+  files plus `config.toml`, no extra or missing entries.
+- New hermetic group `gen_container_config.py: respawn protocol`, 49
+  assertions (suite 687 → 736, 0 failures): per rendered file, the
+  pairing-pinned respawn numbers (`2 coding round(s) and each Reviewer
+  config`, `after 3 review round(s); start the final`), the reading-list
+  header, the nine-item count, and the fresh-instance sentence (6 × 5); the
+  same two limit assertions against the explicit `4`/`1` fixture (6 × 2);
+  both reviewer variants' Step 1 and Step 4 rules (4); the architect's
+  commit-keyed note and all-rounds rebuttal reading (2); the coder's
+  reconstruction rule (1).
+- Deviations:
+  1. The respawn-limit text is a sibling bullet after the existing "Review
+     budgets" bullet in the manager prompt, the manager agent and the
+     reviewer templates, not an in-line extension of that bullet. The
+     design asks for both the budgets-line extension and a labelled
+     "Respawn limits" line in every rendered file; one uniform labelled
+     bullet satisfies both without duplicating the sentence, keeps one home
+     per file, and leaves Step 3 free to extend the budgets line with
+     protocol detail.
+  2. The design's sentence renders `round(s)` instead of `rounds`, the same
+     precedent as C5 rule 7's log format, so a limit of 1 (Step 4's e2e
+     launch runs both limits at 1) reads "1 coding round(s)" instead of
+     "1 coding rounds". No semantic change.
+  3. The D4 list in `pdd-manager.toml.tpl` follows that file's existing
+     "Read {{project_dir}}/summary.md before your first decision" bullet,
+     the analogue of the "Read … first" anchor the design names for the
+     four subagent templates.
+  4. Non-default rendering is pinned on the existing `4`/`1` generator
+     fixture rather than a new fixture, and the golden fixture keeps the
+     defaults (see above).
+  5. This section's "Files touched" list omits
+     `agents/pdd-manager.toml.tpl`, which Step 3 lists for the protocol
+     content. Design C3's every-file rule and the Manager's delegation both
+     require the manager agent file to carry the reading list, the
+     fresh-instance sentence and the Respawn limits line now, so that file
+     gained exactly those three anchors; the protocol content stays Step 3's
+     work, and the new assertions pin it in the same group.
+- Tests: `make` is not installed in this sandbox, so the `make test`
+  recipes ran directly. `tests/run.sh`: 4 of 5 suites green —
+  `test-autonomous-pdd.sh` 736 tests / 0 failures (including the
+  byte-for-byte golden comparison and the byte-identical manager mermaid
+  assertion), `test-validate-skill.sh` 31/0, `test-compute-diff.sh` 33/0,
+  `test-run-review.sh` 87/0; `tests/test-install.sh` still fails 42 of 54
+  (rc=127, `make: command not found`), the sandbox gap Step 1 recorded.
+  `uvx ruff check`, `uvx ruff format --check` and
+  `uvx mypy --python-version 3.11` over `skills/autonomous-pdd/scripts` are
+  clean (no Python changed this step). This session's approval callback
+  denies `bash …`, `diff` and `rm` and needs
+  `UV_CACHE_DIR=/workspace/.local/uv-cache` for `uvx`, so the suites ran via
+  the executable `tests/run.sh` (the suite file itself is mode 644) and the
+  fixture comparison used Python's `filecmp` (`rm` and `sed`/`awk` are on
+  the repository's global bash denylist, so scratch directories are left
+  under the gitignored `.local/`).
+- Every new assertion was proved able to fail for its own reason by
+  mutating a template, running `tests/run.sh`, and restoring it:
+  1. swapping the two placeholders in the coder template fails exactly the
+     coder's four limit assertions (both default and `4`/`1`) and nothing
+     else;
+  2. hard-coding `2`/`3` in the architect template passes the default
+     assertions and the byte-for-byte golden comparison but fails exactly
+     the architect's two `4`/`1` assertions — the reason the explicit-value
+     loop exists;
+  3. deleting the manager prompt's reading list and fresh-instance sentence
+     fails exactly its three list assertions (`got '0', want '9'` for the
+     count), so the other five files' identical text does not satisfy them;
+  4. deleting one item from the coder template's list fails exactly
+     "agents/pdd-coder.toml lists all nine handover items" (`got '8', want
+     '9'`) and the golden comparison;
+  5. rewording the reviewer Step 1 and Step 4 rules, the architect's commit
+     key and Step 6 reading, and the coder's reconstruction rule fails
+     exactly those seven assertions (both reviewer variants, the architect
+     twice, the coder once).
+- Implications for later steps: Step 3 must leave the D4 list and the
+  Respawn limits bullet alone and add the protocol elsewhere in the two
+  manager files (their mermaid diagrams stay byte-identical); Step 4 adds
+  C5 rule 7 to the manager files — the architect template already points at
+  the `## Respawn log` line — and the e2e suite will render
+  "1 coding round(s)" / "1 review round(s)" at both limits 1. Any later
+  template edit must regenerate the fixtures in the same step, and new
+  rendered-text assertions should keep pinning number-to-role pairs: the
+  default fixture alone cannot distinguish a hard-coded number from a
+  rendered one (deviation 4 above).
 
 ## Step 3: Manager respawn protocol in the two manager files
 

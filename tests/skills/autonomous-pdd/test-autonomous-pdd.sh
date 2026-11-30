@@ -1050,6 +1050,62 @@ assert_grep 'PDD_MAX_CODING_ROUNDS_PER_CODER.*4' \
 assert_grep 'PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER.*1' \
     "prints the explicit reviewer-round limit"
 
+group "gen_container_config.py: respawn protocol"
+
+# Every rendered file — the manager prompt and the five agent files — carries
+# the D4 handover reading list, the fresh-instance sentence, and both respawn
+# limits. The limit patterns pin each number to its role ("2 coding round(s)
+# and each Reviewer config", "after 3 review round(s)"): bare numbers prove
+# nothing here — the manager and reviewer files also render 2 and 3 on their
+# review-budget line, and every file has "Step 2"/"Step 3" headings — so a
+# pairing-blind assertion would pass with a crossed or hard-coded value.
+for RENDERED_NAME in manager-prompt.md \
+    agents/pdd-manager.toml agents/pdd-architect.toml agents/pdd-coder.toml \
+    agents/pdd-reviewer-basic.toml agents/pdd-reviewer-advanced.toml; do
+    RENDERED="$GC_RUN/vibe/$RENDERED_NAME"
+    assert_file_grep '2 coding round\(s\) and each Reviewer config' "$RENDERED" \
+        "$RENDERED_NAME renders the Coder respawn limit"
+    assert_file_grep 'after 3 review round\(s\); start the final' "$RENDERED" \
+        "$RENDERED_NAME renders the Reviewer respawn limit"
+    assert_file_grep 'Handover reading list, in this order, from' "$RENDERED" \
+        "$RENDERED_NAME carries the handover reading list"
+    assert_eq 9 "$(grep -cE '^  [1-9]\. ' "$RENDERED")" \
+        "$RENDERED_NAME lists all nine handover items"
+    assert_file_grep 'You may be a fresh instance respawned mid-run' "$RENDERED" \
+        "$RENDERED_NAME carries the fresh-instance sentence"
+done
+
+# The golden fixture renders the documented defaults 2/3, so a template that
+# hard-codes those numbers instead of using the placeholders would pass every
+# assertion above; the 4/1 fixture proves the numbers come from the arguments.
+for RENDERED_NAME in manager-prompt.md \
+    agents/pdd-manager.toml agents/pdd-architect.toml agents/pdd-coder.toml \
+    agents/pdd-reviewer-basic.toml agents/pdd-reviewer-advanced.toml; do
+    RENDERED="$GC_LIMITS_RUN/vibe/$RENDERED_NAME"
+    assert_file_grep '4 coding round\(s\) and each Reviewer config' "$RENDERED" \
+        "$RENDERED_NAME renders the explicit coding-round limit"
+    assert_file_grep 'after 1 review round\(s\); start the final' "$RENDERED" \
+        "$RENDERED_NAME renders the explicit reviewer-round limit"
+done
+
+for REVIEWER in pdd-reviewer-basic pdd-reviewer-advanced; do
+    RENDERED="$GC_RUN/vibe/agents/$REVIEWER.toml"
+    assert_file_grep 'list and read every previous round for the sequence' \
+        "$RENDERED" "$REVIEWER reads every previous review round"
+    assert_file_grep "Read every previous round's rebuttal before deciding" \
+        "$RENDERED" "$REVIEWER reads every previous rebuttal"
+done
+
+assert_file_grep 'PDD design for feature/gen` commit exists' \
+    "$GC_RUN/vibe/agents/pdd-architect.toml" \
+    "the architect keys the two-instance split on the design commit"
+assert_file_grep 'read all previous design review rounds and all their rebuttals' \
+    "$GC_RUN/vibe/agents/pdd-architect.toml" \
+    "the architect reads every previous design review and rebuttal"
+assert_file_grep 'reconstruct step m and round n from the plan' \
+    "$GC_RUN/vibe/agents/pdd-coder.toml" \
+    "the coder reconstructs the step and round from disk"
+
 group "gen_container_config.py: read-only mount collisions"
 
 GC_COLLIDE="$GC_DIR/collide-checkout"
