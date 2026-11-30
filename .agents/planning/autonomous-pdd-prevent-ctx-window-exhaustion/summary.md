@@ -232,3 +232,36 @@ findings and both optional wording items were fixed; none rejected.
 - Nice-to-have 7: rule 7 now states the final-review fresh pair's two log
   lines ride the first `PDD final review round {n}` commit.
 - `## Project parameters` above remains byte-identical (append-only edits).
+
+## Judgement calls (part 2: design review round 3 rebuttal)
+
+Rebuttal to `design/detailed-design-review-v3.md` is in
+`design/detailed-design-review-v3-rebuttal.md`; the revision under review is
+archived verbatim as `design/detailed-design-r3.md` and the canonical
+`design/detailed-design.md` was revised in place. The one must-fix finding
+and both optional items were fixed; nothing rejected.
+
+- Finding 1 (ordinal collision at the final-review reset): adopted the
+  reviewer's log-count formula. C5 rule 1's ordinal is now
+  `1 + (number of `## Respawn log` lines already recorded for that agent
+  config)`, with the retirement line appended before spawning the fresh
+  instance — per config the ordinals are exactly 1, 2, 3, …, so they are
+  strictly increasing and never repeat at rule-3 retirements or rule 4's
+  forced final-review reset, and they reconstruct on resume like the
+  counters. The old `1 + floor(run_total / limit)` formula is removed from
+  the design (it had exactly one home; verified by search — it now appears
+  only in the archived r3). `run_total` remains solely in rule 2 for the
+  since-last-respawn subtraction. This supersedes the round-1 judgement
+  bullet above that recorded "ordinals derive from a never-reset run-total";
+  that bullet described the r1 revision and is kept as history.
+- Optional 2: C3 now names the homes in `pdd-manager.toml.tpl` — protocol
+  counting/reconstruction in Step 1, retirement/spawn rules in loop steps
+  3-5, the phase-6 re-read rule in Step 6 beside the `## PR summary`
+  constraint — so the hermetic greps have an implementable placement in
+  both manager files.
+- Optional 3: the Error Handling exhaustion row now scopes "no fix+rebuttal
+  delegation on the exhausted final round" to the step and final loops and
+  notes the design loop may still write a design rebuttal; the counter
+  conclusion (C unaffected) rests on the stem exclusion in C5 rule 2 for
+  all three loops.
+- `## Project parameters` above remains byte-identical (append-only edits).

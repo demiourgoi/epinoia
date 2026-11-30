@@ -246,6 +246,11 @@ context has no "Read … first" line):
     disk** and derive the PR summary from those files, not from session
     memory (R5); a resumed Manager must not write it from what its own
     session happens to remember.
+  - In `pdd-manager.toml.tpl` (which has `## Steps` 1-8, no Phase details)
+    the same content has named homes: the protocol's counting/reconstruction
+    constraints go in Step 1, the retirement/spawn rules in the loop steps
+    3-5, and the phase-6 re-read rule in Step 6 beside the existing
+    `## PR summary` constraint.
 - `pdd-architect.toml.tpl`: Overview and Step 1 note that the Manager
   spawns two instances (preparation, then design/rebuttals/plan) and that
   each instance must first reconstruct the phase from `summary.md` +
@@ -303,14 +308,17 @@ respawn observable in `summary.md`:
 1. **Instance naming.** Each `agents_spawn` message names the instance:
    `pdd-architect` instance 1 (preparation) or 2 (design/rebuttals/plan);
    `pdd-coder` instance k; `pdd-reviewer-basic` / `pdd-reviewer-advanced`
-   instance j. The ordinal is `1 + floor(run_total / limit)`, where
-   `run_total` is the per-config total rounds served in the whole run (it
-   **never resets**) and `limit` is the corresponding new parameter; only
-   the since-last-respawn counter (rule 3) resets at a respawn, so ordinals
-   never repeat — the fresh final-review pair continues the sequence. The
-   message also states the rounds the previous instance served, the exact
-   input files (the handover read list, D4), the output file(s), and the
-   acceptance checks.
+   instance j. The ordinal is `1 + (number of `## Respawn log` lines already
+   recorded for that agent config)`: the Manager appends the retiring
+   instance's line (rule 7) **before** spawning the fresh one, so per config
+   the ordinals are exactly 1, 2, 3, … — strictly increasing and never
+   repeating, at rule-3 retirements and at rule 4's forced final-review
+   reset alike — and the value reconstructs on resume exactly like the
+   counters (rule 2), because the log lines are committed or dirty-visible.
+   (`run_total` still exists for rule 2's since-last-respawn subtraction;
+   it no longer feeds ordinals.) The message also states the rounds the
+   previous instance served, the exact input files (the handover read list,
+   D4), the output file(s), and the acceptance checks.
 2. **Counters (derived state, never context state).** Rule 2's counts are
    per-run totals. The since-last-respawn value that rule 3 compares against
    the limit is `run_total − (sum of the rounds recorded for retired
@@ -488,7 +496,7 @@ Every spawn message repeats this list; every agent template carries it:
 
 | Case | Behavior | What it records |
 | --- | --- | --- |
-| Review budget exhausted without a ship (design, per-step, or final loop) | Existing behavior, unchanged by respawn: stop the loop, record the open findings in `summary.md`, commit `PDD summary update`, proceed to the next phase. Never block on an unapproved artifact. The review file of the last round is still committed with the round's grammar commit; no fix+rebuttal delegation runs for the exhausted final round. | Open findings + the round's review file + `PDD summary update` commit; the coder counter is unaffected because C counts delegation artifacts and the exhausted final round writes no rebuttal (C5 rule 2). |
+| Review budget exhausted without a ship (design, per-step, or final loop) | Existing behavior, unchanged by respawn: stop the loop, record the open findings in `summary.md`, commit `PDD summary update`, proceed to the next phase. Never block on an unapproved artifact. The review file of the last round is still committed with the round's grammar commit. For the step and final loops no fix+rebuttal delegation runs for the exhausted final round (the existing workflow mermaid routes an exhausted budget away from the coder fix nodes); the design loop may still write `design/detailed-design-review-v{n}-rebuttal.md` on its exhausted final round (an Architect delegation). | Open findings + the round's review file + `PDD summary update` commit; the coder counter C is unaffected in all three loops because C counts delegation artifacts by stem (C5 rule 2): step/final exhaustion writes no coder rebuttal, and design rebuttals never count toward C. |
 | A fresh instance finds a named artifact missing | Architect: create it if the pdd skill defines it, else stop and record the failure in `summary.md`. Reviewer: do not write a review of nothing — record the missing artifact in `summary.md` and return it as the result (blocker). Coder: stop and record in `summary.md` instead of inventing inputs. Manager: if `summary.md` itself is missing the scaffold is broken — stop cleanly with the session report. | The failure and its impact in `summary.md` (committed by the Manager), so the next fresh instance sees it in step 1 of the handover list. |
 | Interrupted round on resume | Phase 0 of the Manager prompt (unchanged): a dirty tree belongs to the interrupted round/step — inspect, finish, commit with that phase's grammar; never discard. Counters are reconstructed per C5 rule 2 (coder: step commits + rebuttal files; reviewer: authored review files), and the since-last-respawn value subtracts the retired rounds recorded in the `## Respawn log` (C5 rules 2 and 7), so the respawn decision after resume is the same as before the interruption. The architect split keys on the `PDD design for {branch}` commit plus the `pdd-architect` log line (committed **or** dirty): no line means an interrupted-mid-1a state routes to instance 1. Resume is launcher-only. | The finished round's files + its grammar commit; any ambiguity as a judgement call in `summary.md`. |
 | A subagent returns nothing usable | Existing guardrail, unchanged: retry once with a clearer, self-contained task; if it fails again, record the failure and its impact in `summary.md` and proceed if the phase allows, otherwise stop cleanly with the session report. A failed/empty delegation writes no artifact, so it does **not** increment the respawn counter (C5 rule 2 counts delegation artifacts), and a retry cannot trigger a spurious respawn. | Failure, retry outcome, and impact in `summary.md`. |
