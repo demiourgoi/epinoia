@@ -29,7 +29,7 @@ cleanup() {
 }
 trap 'cleanup; rm -f "$OUT_FILE" "$ERR_FILE"' EXIT
 
-for TOOL in python3 git docker rg timeout; do
+for TOOL in python3 git docker rg timeout install; do
     if ! command -v "$TOOL" >/dev/null 2>&1; then
         echo "FAIL $TOOL is required for the autonomous-pdd e2e suite but not installed" >&2
         exit 1
@@ -39,8 +39,16 @@ if ! docker info >/dev/null 2>&1; then
     echo "FAIL the Docker daemon is not reachable; start Docker and retry" >&2
     exit 1
 fi
-if [[ -z "${MISTRAL_API_KEY:-}" ]]; then
-    echo "FAIL MISTRAL_API_KEY is not set; get it from https://chat.mistral.ai/code/extensions (Advanced) and export it" >&2
+if [[ ! -f "${HOME:-}/.mistral_key" ]]; then
+    echo "FAIL ${HOME:-}/.mistral_key is missing; create it with an editor (one raw key line, from https://chat.mistral.ai/code/extensions, Advanced) and run: chmod 600 ${HOME:-}/.mistral_key" >&2
+    exit 1
+fi
+if [[ ! -s "${HOME}/.mistral_key" ]]; then
+    echo "FAIL ${HOME}/.mistral_key is empty; put the raw key in it as a single line" >&2
+    exit 1
+fi
+if [[ "$(stat -c '%a' "${HOME}/.mistral_key")" != "600" ]]; then
+    echo "FAIL ${HOME}/.mistral_key must have mode 600 (got 0$(stat -c '%a' "${HOME}/.mistral_key")); run: chmod 600 ${HOME}/.mistral_key" >&2
     exit 1
 fi
 
@@ -76,6 +84,9 @@ E2E_ENV_DUMP="$E2E_DIR/container-env.txt"
 E2E_MOUNT_DUMP="$E2E_DIR/container-mounts.txt"
 E2E_REFS="$E2E_DIR/refs"
 mkdir -p "$E2E_HOME" "$E2E_REFS/dep-one" "$E2E_REFS/dep-two"
+# The launcher runs under HOME="$E2E_HOME", so the operator's verified key file
+# has to exist there too (same mode 600, never written to the run directory).
+install -m 600 "$HOME/.mistral_key" "$E2E_HOME/.mistral_key"
 printf 'reference one\n' > "$E2E_REFS/dep-one/README.md"
 printf 'reference two\n' > "$E2E_REFS/dep-two/README.md"
 git config --file "$E2E_IDENTITY" user.name "E2E User"
@@ -184,7 +195,8 @@ assert_rc 0 "the Manager session wait completes"
 assert_out_is "0" "the Manager session exits 0"
 docker logs "$E2E_NAME" > "$E2E_LOG" 2>&1
 docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$E2E_NAME" \
-    2>/dev/null | grep '^PDD_' > "$E2E_ENV_DUMP" || true
+    2>/dev/null | grep -E '^(PDD_|MISTRAL_API_KEY=)' \
+    | sed -r 's/^MISTRAL_API_KEY=.+$/MISTRAL_API_KEY=<set>/' > "$E2E_ENV_DUMP" || true
 docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$E2E_NAME" \
     > "$E2E_MOUNT_DUMP" 2>/dev/null
 sed -r 's/\x1B\[[0-9;]*[A-Za-z]//g' "$E2E_LOG" > "$E2E_LOG_CLEAN"
@@ -208,6 +220,10 @@ assert_file_grep '^PDD_MAX_CODING_ROUNDS_PER_CODER=1$' "$E2E_ENV_DUMP" \
     "the container received the coding-round respawn limit"
 assert_file_grep '^PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=1$' "$E2E_ENV_DUMP" \
     "the container received the reviewer-round respawn limit"
+# The launcher passes the key by name only, so the value proves the passthrough
+# resolved; the dump keeps only its presence so no key lands on disk (R7).
+assert_file_grep '^MISTRAL_API_KEY=<set>$' "$E2E_ENV_DUMP" \
+    "the container received a non-empty MISTRAL_API_KEY"
 assert_file_grep '^/ro/dep-one$' "$E2E_MOUNT_DUMP" \
     "mounts the first read-only reference"
 assert_file_grep '^/ro/dep-two$' "$E2E_MOUNT_DUMP" \

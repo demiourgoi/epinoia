@@ -208,3 +208,42 @@ the `REUSE.toml` annotation gap noted above.
 
 Nothing is blocked; the step leaves the tree green apart from the two
 environment-only failures above.
+
+### Implementation step 2 (completed)
+
+Task: Step 2 — the launcher passes `--env MISTRAL_API_KEY` (name only) and the
+run directory no longer needs `env.txt` (R4, R5, R6, R7, R9).
+
+- `skills/autonomous-pdd/scripts/launch_container.py`: `docker_args` carries
+  `--env MISTRAL_API_KEY` in place of `--env-file <run_dir>/env.txt`; the
+  `env.txt` exit-2 requirement is replaced by unlinking a stale
+  `run_dir/env.txt` with a stderr note (warn-and-continue on `OSError`, so a
+  leftover never blocks a resume); the module docstring states the transport.
+  Nothing else in the argv changed (all `-e KEY=VALUE` pairs, mounts, name,
+  `--user`, image), so the closing report and exit-code classes are unchanged.
+- `tests/skills/autonomous-pdd/test-autonomous-pdd.sh`: the happy path asserts
+  `--env MISTRAL_API_KEY`, no `--env-file`, and no `fixture-key` in the docker
+  argv; new group "stale env.txt from an older version" (removal plus note, a
+  run directory without `env.txt`, and an unremovable leftover that only
+  warns).
+- `tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh` (**not run here**):
+  the prerequisite is the operator's real `~/.mistral_key` (regular, non-empty,
+  mode 600), copied into `E2E_HOME` with `install -m 600`; `install` joined the
+  required-tool list; the `docker inspect .Config.Env` dump keeps the
+  `MISTRAL_API_KEY` line and asserts it is non-empty.
+- Results: `/workspace/tests/run.sh` → `test-autonomous-pdd.sh: 701 tests, 0
+  failures` (687 before, +14); the other hermetic suites are green and
+  `test-install.sh` still fails only because `make` is absent (42 × rc=127);
+  `uvx ruff check` / `ruff format --check` / `uvx mypy --python-version 3.11`
+  clean.
+- Judgement calls: (a) the e2e `Config.Env` dump redacts the value
+  (`MISTRAL_API_KEY=<set>`) so the suite leaves no second plaintext copy of the
+  key on disk while still asserting a non-empty value; (b) the
+  warn-and-continue path is modelled with a directory in place of the file,
+  which fails the unlink for every user (a read-only run directory cannot model
+  it under a root-run suite); (c) the e2e header comment, cleanup and step-3a
+  `env.txt` assertions stay untouched because the plan assigns them to Step 3.
+- Not executed: the live e2e suite (needs Docker, a real key and model tokens);
+  this container also denies `bash -n`/`bash <script>`, so those edits were
+  verified by reading. The first real execution is an operator
+  `tests/run.sh --e2e`; Step 3 rewrites the remaining e2e `env.txt` lines.

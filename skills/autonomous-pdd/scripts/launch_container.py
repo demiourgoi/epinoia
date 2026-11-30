@@ -10,6 +10,11 @@ and prints the operator report: the container name, the follow/shell commands,
 the PR summary location, the live-mount caution, and the host-side publish
 commands.
 
+The Mistral API key is read from `~/.mistral_key` (mode 600) and reaches the
+container as `--env MISTRAL_API_KEY` (name only), so the value never enters the
+docker argv or the run directory; a stale `env.txt` from an older version is
+removed on launch.
+
 stdout carries the report; docker output, hints and errors go to stderr.
 
 Exit codes: 0 success; 2 bad parameters, a missing generated run directory, or
@@ -488,13 +493,25 @@ def main(argv: list[str]) -> int:
             f"the generated run directory is incomplete ({missing[0]}); run "
             "gen_container_config.py with the same parameters first",
         )
+    # R6: env.txt is no longer part of the run directory layout; remove a
+    # leftover from an older version so no copy of the key survives beside the
+    # checkout. A failed unlink only warns: it must never block a resume.
     env_file = run_dir / "env.txt"
-    if not env_file.is_file():
-        die(
-            2,
-            f"missing {env_file}; run gen_container_config.py with the same "
-            "parameters to regenerate it",
-        )
+    if env_file.exists():
+        try:
+            env_file.unlink()
+        except OSError as exc:
+            print(
+                f"{PROG}: warning: cannot remove the stale {env_file} ({exc}); "
+                "the API key now comes from ~/.mistral_key only",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"{PROG}: removed stale {env_file}; the API key now comes from "
+                "~/.mistral_key only",
+                file=sys.stderr,
+            )
 
     check_generated_parameters(run_dir, args)
 
@@ -533,8 +550,10 @@ def main(argv: list[str]) -> int:
         name,
         "--user",
         host_user,
-        "--env-file",
-        str(env_file),
+        # Name only: the docker client resolves the value from this process's
+        # environment, so the key never appears in the argv.
+        "--env",
+        "MISTRAL_API_KEY",
     ]
     for key, value in env_values:
         docker_args.extend(["-e", f"{key}={value}"])

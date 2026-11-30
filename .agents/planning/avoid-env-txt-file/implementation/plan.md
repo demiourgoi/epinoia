@@ -8,7 +8,7 @@ and `tests/skills/autonomous-pdd/`.
 ## Checklist
 
 - [x] Step 1: launcher reads and validates `~/.mistral_key` (K1–K7), hermetic failure-matrix tests
-- [ ] Step 2: launcher passes `--env MISTRAL_API_KEY`, drops the env.txt requirement, unlinks stale env.txt; happy-path and e2e prerequisite tests
+- [x] Step 2: launcher passes `--env MISTRAL_API_KEY`, drops the env.txt requirement, unlinks stale env.txt; happy-path and e2e prerequisite tests
 - [ ] Step 3: generator stops writing `env.txt` (deletes the write path, the wrapper guard, and `import subprocess`); generator and e2e env.txt test groups rewritten
 - [ ] Step 4: skill documentation (SKILL.md, README.md, references/references.md) plus the suite's doc-guard assertions
 - [ ] Step 5: repo truth contracts (AGENTS.md, tests/README.md, `.agents/summary/*.md`) and the full gate run
@@ -226,7 +226,86 @@ note; in the e2e flow the real container's `Config.Env` shows
 
 #### Implementation notes
 
-(to be filled when the step completes)
+Implemented test-first: the docker-argv assertions and the stale-`env.txt`
+cases were written and run against the Step 1 launcher first. Two happy-path
+assertions went red (`--env MISTRAL_API_KEY` absent, `--env-file` present; the
+third, "keeps the key value out of the argv", was already green because the
+value travelled in the env file, not in the argv) plus four stale-case
+assertions (no removal, no stderr note, no `~/.mistral_key` hint, and the
+leftover still blocking the launch). `docker_args` and the run-directory
+validation were then changed until the group passed; the note patterns were
+also checked against the launcher's real stderr with `grep -E` so no assertion
+can pass by never matching.
+
+- `skills/autonomous-pdd/scripts/launch_container.py`: `docker_args` carries
+  `"--env", "MISTRAL_API_KEY"` (name only) in place of
+  `"--env-file", <run_dir>/env.txt`; every other `-e KEY=VALUE` pair, mount,
+  name, user and image argument is untouched, so the key value never enters
+  the argv (the docker client resolves it from the launcher's inherited
+  environment that Step 1 populated). The `env.txt` existence check (exit 2) is
+  gone: run-directory validation now unlinks a leftover `run_dir/env.txt` with
+  a stderr note (`removed stale …; the API key now comes from ~/.mistral_key
+  only`) and only warns when the unlink raises `OSError` (`warning: cannot
+  remove the stale …`), so a leftover never blocks a resume (R6). The module
+  docstring states the new transport.
+- `tests/skills/autonomous-pdd/test-autonomous-pdd.sh`: the happy path now
+  asserts `--env MISTRAL_API_KEY`, no `--env-file`, and no `fixture-key` in the
+  docker stub log; the new group "stale env.txt from an older version" covers
+  removal plus the stderr note, a run directory without `env.txt`, and an
+  unremovable leftover (exit 0, `docker run` still logged).
+- `tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh`: the prerequisite is
+  the operator's real `~/.mistral_key` (exists, regular, non-empty, mode 600)
+  instead of an exported variable; the verified key is copied into the fixture
+  home with `install -m 600 "$HOME/.mistral_key" "$E2E_HOME/.mistral_key"`
+  because the launcher runs under `HOME="$E2E_HOME"`; `install` joined the
+  required-tool list; the `docker inspect .Config.Env` dump keeps the
+  `MISTRAL_API_KEY` line and asserts it is non-empty.
+
+Deviations and judgement calls:
+
+1. The e2e `Config.Env` dump redacts the value (`MISTRAL_API_KEY=<set>`)
+   instead of writing the real key into `.local/…/container-env.txt`. The
+   assertion is the design's `^MISTRAL_API_KEY=` in a stronger form
+   (`^MISTRAL_API_KEY=<set>`: an empty value stays `MISTRAL_API_KEY=` and
+   fails), and the suite no longer leaves a second plaintext copy of the key on
+   disk, which is what R7 requires.
+2. The warn-and-continue path is modelled with a *directory* in place of the
+   file: a read-only run directory cannot model `EACCES` when the suite runs as
+   root, while `unlink()` fails for every user on a directory.
+3. The plan assigns the e2e header comment (:7), the cleanup
+   `rm -f "$E2E_RUN/env.txt"` (:27) and the step-3a `env.txt` assertions
+   (:141-142) to Step 3, so they are deliberately untouched here even though
+   the launcher now deletes the file at launch; Step 3 rewrites them
+   (`assert_missing "$E2E_RUN/env.txt"`).
+4. Environment limits: `make` is not installed, so the gates ran through `uvx`
+   (see Step 1's notes). The e2e suite was **not** run — it needs Docker, a real
+   key and model tokens — and this container's approval policy denies
+   `bash -n`/`bash <script>`, so the e2e edits were verified by reading only;
+   the first real execution happens when an operator runs
+   `tests/run.sh --e2e`.
+5. The branch was rebased onto `6a7d38a` (the merged respawn-limits work)
+   after this step was committed. The only conflict was
+   `tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh`, in the
+   `Config.Env` assertions after the read-only-path check: the base adds the
+   two respawn-limit assertions and this step adds the redacted
+   `MISTRAL_API_KEY=<set>` one at the same spot. Both are kept, in the
+   base-then-step order: the dump's `grep -E '^(PDD_|MISTRAL_API_KEY=)'` keeps
+   the `PDD_MAX_*` lines intact and the `sed` redaction rewrites only the
+   `MISTRAL_API_KEY=` line, so the three assertions read the same dump
+   independently. The launcher auto-merged cleanly and still spreads both
+   respawn limits through `run_env()`, so the added assertions hold.
+
+Results: `/workspace/tests/run.sh` → `test-autonomous-pdd.sh: 701 tests, 0
+failures` (687 before; +14 assertions), other hermetic suites green,
+`tests/test-install.sh` still failing only for the missing `make`; `uvx ruff
+check` / `ruff format --check` / `uvx mypy --python-version 3.11` clean.
+
+Implications for later steps: the launcher no longer reads `env.txt` at all,
+so Step 3 can delete the generator's write path without breaking any launch
+(a regenerated run directory simply never contains the file, and an old one
+loses it on the next launch). Step 3 must also rewrite the e2e step-3a
+assertions and the cleanup listed above. Step 4's doc guards must describe
+`--env MISTRAL_API_KEY`; the launcher docstring already does.
 
 Step 3: generator stops writing env.txt
 

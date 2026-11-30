@@ -1696,8 +1696,11 @@ assert_grep "git -C $LAUNCH_CHECKOUT push -u origin feature/login" \
 assert_file_grep '--name feature-login' "$LAUNCH_LOG" "names the container on docker run"
 assert_file_grep "--user $LAUNCH_UID_GID" "$LAUNCH_LOG" \
     "runs the session as the invoking host user"
-assert_file_grep "--env-file $LAUNCH_RUN/env.txt" "$LAUNCH_LOG" \
-    "passes the unmounted env file"
+assert_file_grep '--env MISTRAL_API_KEY' "$LAUNCH_LOG" \
+    "passes the key by name only"
+assert_file_not_grep '--env-file' "$LAUNCH_LOG" "passes no env file"
+assert_file_not_grep 'fixture-key' "$LAUNCH_LOG" \
+    "keeps the key value out of the docker argv"
 assert_file_grep '-e PDD_PROJECT_DIR=/workspace/.agents/planning/feature/login' \
     "$LAUNCH_LOG" "passes PDD_PROJECT_DIR"
 assert_file_grep '-e PDD_CHECKOUT=/workspace' "$LAUNCH_LOG" "passes PDD_CHECKOUT"
@@ -1744,6 +1747,38 @@ assert_file_grep '-e GIT_AUTHOR_EMAIL=fixture@example.com' "$LAUNCH_LOG" \
     "passes the clone-resolved author email"
 assert_file_grep '-e GIT_COMMITTER_EMAIL=fixture@example.com' "$LAUNCH_LOG" \
     "passes the clone-resolved committer email"
+
+group "launch_container.py: stale env.txt from an older version"
+
+# R6: the run directory no longer needs env.txt, and a leftover from an older
+# version is removed on launch with a stderr note (never a blocker).
+printf 'MISTRAL_API_KEY=stale\n' > "$LAUNCH_RUN/env.txt"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 0 "a stale env.txt does not block the launch"
+assert_missing "$LAUNCH_RUN/env.txt" "removes the stale env.txt"
+assert_err_grep "removed stale .*env\.txt" "notes the removal on stderr"
+assert_err_grep '~/.mistral_key' "says where the key comes from now"
+assert_file_grep 'run -d -i -t' "$LAUNCH_LOG" "starts the container anyway"
+assert_file_not_grep 'MISTRAL_API_KEY=stale' "$LAUNCH_LOG" \
+    "keeps the stale value out of argv"
+
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 0 "a run directory without env.txt launches"
+assert_err_not_grep 'env\.txt' "says nothing about env.txt when it is absent"
+
+# An unremovable leftover only warns: a resume must never be blocked. The
+# fixture is a directory in place of the file, so the unlink fails for every
+# user (a read-only run directory cannot model it when the suite runs as root).
+mkdir "$LAUNCH_RUN/env.txt"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 0 "an unremovable env.txt does not block the launch"
+assert_exists "$LAUNCH_RUN/env.txt" "leaves what it cannot remove"
+assert_err_grep 'cannot remove the stale .*env\.txt' "warns about the leftover"
+assert_file_grep 'run -d -i -t' "$LAUNCH_LOG" "starts the container anyway"
+rmdir "$LAUNCH_RUN/env.txt"
 
 group "launch_container.py: container name sanitization and suffixing"
 
