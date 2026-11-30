@@ -164,9 +164,10 @@ def load_mistral_api_key() -> str:
     """Read the raw key from ~/.mistral_key and export it to the container.
 
     The validation order is fixed: exists, regular file, mode exactly 0600
-    (checked before the contents are read), readable, non-empty, a single
-    line, and not a `MISTRAL_API_KEY=…` assignment. Every failure exits 3
-    before docker runs, so the container never starts without API access.
+    (checked before the contents are read), readable as UTF-8 text, non-empty,
+    a single line, free of NUL bytes, and not a `MISTRAL_API_KEY=…`
+    assignment; a leading UTF-8 BOM is ignored. Every failure exits 3 before
+    docker runs, so the container never starts without API access.
     """
     path = Path.home() / KEY_FILE_NAME
     try:
@@ -185,10 +186,12 @@ def load_mistral_api_key() -> str:
     if mode != KEY_FILE_MODE:
         die(3, f"{path} must have mode 600 (got 0{mode:o}); run: chmod 600 {path}")
     try:
+        # A binary file must end in the launcher's message, not a traceback.
         text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         die(3, f"cannot read {path}: {exc}; {KEY_READ_HINT}")
-    key = text.strip()
+    # A BOM is an editor artefact, never part of the key.
+    key = text.removeprefix("\ufeff").strip()
     if not key:
         die(
             3,
@@ -200,6 +203,12 @@ def load_mistral_api_key() -> str:
             3,
             f"{path} must contain a single line (the raw key), not an export "
             "statement or multiple lines",
+        )
+    if "\x00" in key:
+        die(
+            3,
+            f"{path} must hold the raw key without NUL bytes; save it as one "
+            "plain-text line",
         )
     if KEY_ASSIGNMENT_RE.match(key):
         die(

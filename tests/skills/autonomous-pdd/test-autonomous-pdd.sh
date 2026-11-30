@@ -1607,6 +1607,11 @@ case "${1:-}" in
         exit 0
         ;;
     run)
+        # Optional hook: record the key value the docker client resolves from
+        # its inherited environment (docker run --env FILE would forward it).
+        if [[ -n "${DOCKER_STUB_ENV_DUMP:-}" ]]; then
+            printf '%s' "${MISTRAL_API_KEY-}" > "$DOCKER_STUB_ENV_DUMP"
+        fi
         if [[ "${DOCKER_STUB_RUN_FAIL:-0}" == "1" ]]; then
             echo "simulated docker run failure" >&2
             exit 1
@@ -1849,6 +1854,27 @@ assert_err_grep 'cannot read' "K4: explains the unreadable key file"
 assert_file_not_grep '^run ' "$LAUNCH_LOG" "K4: does not start the container"
 rm -f "$KEY_FILE"
 
+# An undecodable file and a NUL-bearing file must stay inside the exit-3
+# contract: no Python traceback (exit 1) and the usual launcher message.
+printf '\377\376fixture-key\n' > "$KEY_FILE"
+chmod 600 "$KEY_FILE"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "a non-UTF-8 .mistral_key exits 3"
+assert_err_grep 'cannot read' "explains the undecodable key file"
+assert_err_not_grep 'Traceback' "prints no traceback for a non-UTF-8 key"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start the container"
+
+printf 'fixture-key\000x\n' > "$KEY_FILE"
+chmod 600 "$KEY_FILE"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "a NUL byte in .mistral_key exits 3"
+assert_err_grep 'without NUL bytes' "explains the NUL byte"
+assert_err_not_grep 'Traceback' "prints no traceback for a NUL byte"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start the container"
+rm -f "$KEY_FILE"
+
 : > "$KEY_FILE"
 chmod 600 "$KEY_FILE"
 : > "$LAUNCH_LOG"
@@ -1881,6 +1907,38 @@ run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
 assert_rc 3 "K7: an export MISTRAL_API_KEY= paste exits 3"
 assert_err_grep 'raw key only' "K7: rejects the export form too"
 assert_file_not_grep '^run ' "$LAUNCH_LOG" "K7: does not start the container"
+rm -f "$KEY_FILE"
+
+group "launch_container.py: the key file wins over the ambient environment"
+
+# R1: an exported MISTRAL_API_KEY is neither required nor consulted. The keyless
+# home has no key file, so the run must fail on the file even with the variable
+# exported by the caller.
+LAUNCH_KEYLESS_AMBIENT_ENV=(env PATH="$LAUNCH_BIN:$PATH" HOME="$LAUNCH_KEYLESS" \
+    XDG_CONFIG_HOME="$LAUNCH_KEYLESS/.config" GIT_CONFIG_NOSYSTEM=1 \
+    GIT_CONFIG_GLOBAL="$LAUNCH_IDENTITY" DOCKER_STUB_LOG="$LAUNCH_LOG" \
+    MISTRAL_API_KEY="stale-ambient-key")
+
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_AMBIENT_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "an exported MISTRAL_API_KEY does not stand in for the key file"
+assert_err_grep "MISTRAL_API_KEY is not set: $KEY_FILE is missing" \
+    "names the missing key file, not the exported variable"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" \
+    "does not start the container from the exported key"
+
+# The file is the single source of truth: a BOM saved by an editor is stripped
+# and the file's key replaces the exported one, seen in the docker client's
+# inherited environment (the only place the value exists before Step 2).
+printf '\357\273\277fixture-key\n' > "$KEY_FILE"
+chmod 600 "$KEY_FILE"
+printf 'fixture-key' > "$LAUNCH_DIR/key-expected"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_AMBIENT_ENV[@]}" \
+    DOCKER_STUB_ENV_DUMP="$LAUNCH_DIR/key-env.dump" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 0 "a BOM-prefixed key file launches the container"
+assert_files_eq "$LAUNCH_DIR/key-expected" "$LAUNCH_DIR/key-env.dump" \
+    "strips the BOM and exports the file key instead of the ambient one"
 rm -f "$KEY_FILE"
 
 group "launch_container.py: fail-fast environment checks"

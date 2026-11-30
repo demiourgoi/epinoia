@@ -83,7 +83,8 @@ until the whole group passed.
   `load_mistral_api_key()` plus the constants `KEY_FILE_NAME`,
   `KEY_FILE_MODE`, `KEY_READ_HINT`, `KEY_ASSIGNMENT_RE`. It validates in the
   design's order — exists → regular file → mode exactly `0600` (before any
-  read) → readable → non-empty after strip → single line → not an
+  read) → readable as UTF-8 text → non-empty after stripping, with one leading
+  BOM dropped → single line → free of NUL bytes → not an
   `(export )?MISTRAL_API_KEY=` assignment — with the design's messages, all
   through `die(3, …)`, and on success sets
   `os.environ["MISTRAL_API_KEY"] = key`. Called in `main()` right after the
@@ -99,12 +100,19 @@ until the whole group passed.
   any more. New group "launch_container.py: API key file failures (K1-K7)" in
   a dedicated keyless home (`$LAUNCH_DIR/keyless-home`) covers K1 (missing
   file, plus a case proving the key check fires before the run-directory
-  check), K2 (directory), K3 (mode 644), K4 (unreadable), K5 (empty), K6 (two
-  lines), and K7 (bare `MISTRAL_API_KEY=` and `export MISTRAL_API_KEY=`
-  pastes); every case asserts exit 3 and `assert_file_not_grep '^run '` on the
-  docker stub log. The old "unset MISTRAL_API_KEY exits 3" case became that K1
-  case: same four assertions plus the chmod-remedy one, so nothing was
-  weakened.
+  check), K2 (directory), K3 (mode 644), K4 (unreadable, plus an undecodable
+  file and a NUL-bearing file), K5 (empty), K6 (two lines), and K7 (bare
+  `MISTRAL_API_KEY=` and `export MISTRAL_API_KEY=` pastes); every case asserts
+  exit 3 and `assert_file_not_grep '^run '` on the docker stub log. The old
+  "unset MISTRAL_API_KEY exits 3" case became that K1 case: same four
+  assertions plus the chmod-remedy one, so nothing was weakened.
+- New group "the key file wins over the ambient environment" (R1): the same
+  keyless home with `MISTRAL_API_KEY=stale-ambient-key` exported instead of
+  scrubbed must still fail on the missing file, and a BOM-prefixed mode-600
+  key file must launch with the file's value, not the ambient one. To see that
+  value before Step 2 (the argv still uses `--env-file`) the docker stub gained
+  an inert hook, `DOCKER_STUB_ENV_DUMP`, which writes the inherited
+  `MISTRAL_API_KEY` on `run`.
 
 Deviations from the plan, with reasons:
 
@@ -120,8 +128,10 @@ Deviations from the plan, with reasons:
    drop `MISTRAL_API_KEY` from `LAUNCH_ENV`). The per-run
    `MISTRAL_API_KEY="fixture-key"` overrides are gone, so no launcher run
    supplies the key through the environment; keeping the scrub makes the suite
-   independent of whatever a developer's shell exports. Generator runs keep
-   their `MISTRAL_API_KEY=…` until Step 3 removes the generator's use of it.
+   independent of whatever a developer's shell exports. The ambient case added
+   in review round 1 uses its own array with the variable exported instead.
+   Generator runs keep their `MISTRAL_API_KEY=…` until Step 3 removes the
+   generator's use of it.
 3. The plan's gate commands assume `make`; this container has no `make`, and
    the run's approval policy denies `bash <script>`. The equivalent commands
    were run directly (`/workspace/tests/run.sh`, `uvx ruff check`,
@@ -142,6 +152,28 @@ Deviations from the plan, with reasons:
    `load_mistral_api_key()`. `$LAUNCH_HOME` already carries the mode-600
    `.mistral_key` fixture, so the added cases launch for the same reason they
    did on the base. Full suite after the resolution: 907 tests, 0 failures.
+
+Review round 1 (`implementation/step-1-review-v1.md`, verdict: fix): all three
+findings accepted and fixed, the rebuttal is
+`implementation/step-1-review-v1-rebuttal.md`. (a) The read now catches
+`UnicodeDecodeError` alongside `OSError` (a binary key file used to escape the
+exit-3 contract with a traceback and rc 1), and a NUL byte in the key is
+rejected with its own exit-3 message before `os.environ` is touched; two cases
+beside K4 cover an undecodable file and a NUL-bearing file, asserting exit 3,
+the message, no `Traceback` and no `docker run`. (b) R1's "the ambient
+`MISTRAL_API_KEY` is not consulted" is now tested by the ambient group above
+(keyless home with the variable exported must still fail on the file;
+`DOCKER_STUB_ENV_DUMP` is the test-only stub hook that observes the exported
+value). (c) A leading UTF-8 BOM is stripped from the key
+(`text.removeprefix("\ufeff")`) and pinned by a case asserting the docker
+client's inherited value is byte-identical to `fixture-key`. Behaviour the
+design did not spell out (decode failures, NUL, BOM) stays inside the
+documented 0/2/3 classes, and the design's seven-step order is unchanged
+(the BOM strip happens inside the read step, the NUL check sits between
+"single line" and the assignment check). Suite after the fixes:
+`test-autonomous-pdd.sh: 687 tests, 0 failures` (674 before; +13 assertions:
+8 for the decode/NUL cases, 5 for the ambient/BOM group), ruff check/format
+and mypy clean.
 
 Implications for later steps: the launcher already puts the validated key in
 its own environment, which is exactly what Step 2's `--env MISTRAL_API_KEY`

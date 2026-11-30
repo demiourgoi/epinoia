@@ -177,5 +177,34 @@ Environment limitations and judgement calls (for the Manager and reviewers):
    through the environment, and the scrub keeps the suite independent of the
    developer's shell.
 
+### Implementation step 1 — review round 1 (fix round done)
+
+Review `implementation/step-1-review-v1.md` (verdict: fix) raised one must-fix,
+one should-fix and one nice-to-have; **all three were accepted** and the
+rebuttal is `implementation/step-1-review-v1-rebuttal.md`.
+
+- Must fix: a non-UTF-8 `.mistral_key` (UnicodeDecodeError) and a NUL-bearing
+  one (`ValueError: embedded null byte`) escaped the exit-3 contract with a
+  traceback and rc 1. The read guard now catches `UnicodeDecodeError` next to
+  `OSError`, and a NUL check rejects the key before `os.environ` is touched.
+- Should fix: R1's "an exported `MISTRAL_API_KEY` is not consulted" had no
+  test; a new group runs the keyless home with a stale ambient
+  `MISTRAL_API_KEY` exported and asserts the failure still names the missing
+  key file.
+- Nice to have: a leading UTF-8 BOM was kept inside the key; it is now
+  stripped (`removeprefix("\ufeff")`) and pinned by a case that compares the
+  docker client's inherited value byte-for-byte with `fixture-key`. To observe
+  that value before Step 2 the docker stub gained the inert
+  `DOCKER_STUB_ENV_DUMP` hook.
+
+Results: `/workspace/tests/run.sh` → `test-autonomous-pdd.sh: 687 tests, 0
+failures` (674 before the round, +13 assertions); `test-install.sh` still fails
+only because `make` is absent (42 × rc=127, pre-existing). `uvx ruff check` →
+"All checks passed!", `uvx ruff format --check` → "10 files already
+formatted", `uvx mypy --python-version 3.11` → "Success: no issues found in 10
+source files". No existing assertion was weakened; the design's validation
+order and the 0/2/3 exit classes are unchanged. Open item for Step 5 is still
+the `REUSE.toml` annotation gap noted above.
+
 Nothing is blocked; the step leaves the tree green apart from the two
 environment-only failures above.
