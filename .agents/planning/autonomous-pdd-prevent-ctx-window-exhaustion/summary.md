@@ -14,3 +14,137 @@
 - tools_mount_paths: (empty)
 - git_user_name: (empty)
 - git_user_email: (empty)
+
+## Codebase summaries
+
+Written by the part-1 Architect (this run); the Architect agent owns creating
+and recording codebase summaries, and the Manager refreshes them at the end
+of a run with the codebase-summary skill. Locations relevant to this change
+(target: `skills/autonomous-pdd`):
+
+- `/workspace/AGENTS.md` — repo-level agent instructions; rules 10 and 14-19
+  pin the Vibe model limits, the run directory contract, the tool policy, the
+  Vibe pin, and the commit grammar.
+- `/workspace/.agents/summary/index.md` — knowledge-base index; routes
+  autonomous-pdd questions to the files below (start here).
+- `/workspace/.agents/summary/codebase_info.md` — repo identity, stack,
+  directory map, entry points.
+- `/workspace/.agents/summary/architecture.md` — layers and execution
+  surfaces (host scripts vs container session).
+- `/workspace/.agents/summary/components.md` — `autonomous-pdd` component
+  entry (lines ~31, ~108-139): skill layout, generated agents, tests and
+  golden-run fixtures.
+- `/workspace/.agents/summary/interfaces.md` — script rows (lines ~42-44),
+  env-var table (lines ~265-267), entrypoint row (~44), commit grammar
+  (~253).
+- `/workspace/.agents/summary/data_models.md` — run-directory tree and
+  `params.json` fields (~119-138), generated Vibe config (~140-145), Vibe
+  model preset fields incl. `max_context_length` / `auto_compact_threshold`
+  (~168-171), commit-grammar table (~110).
+- `/workspace/.agents/summary/workflows.md` — §9 "Run PDD unattended"
+  (lines ~155-234): setup, host SOP sequence, in-container Manager workflow,
+  resume and publish.
+- `/workspace/.agents/summary/dependencies.md` — required tools, image
+  contents, Vibe pin.
+- `/workspace/.agents/summary/review_notes.md` — verified consistency
+  findings and known gaps for autonomous-pdd (golden fixtures cover the
+  generated config; image build and live session are e2e-only; judgment
+  fallback is live-only).
+- Tests covering the change: `/workspace/tests/skills/autonomous-pdd/test-autonomous-pdd.sh`
+  (hermetic, stubbed docker), `/workspace/tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh`
+  (live, `--e2e` only), `/workspace/tests/skills/autonomous-pdd/lib.sh`,
+  `/workspace/tests/skills/autonomous-pdd/fixtures/golden-run/`,
+  `/workspace/tests/test-install.sh`, discovered by `/workspace/tests/run.sh`;
+  Makefile targets `test`, `test-e2e`, `lint`, `format`, `typecheck`;
+  CI `.github/workflows/tests.yml` runs `make test`.
+
+Freshness check (part 1): the knowledge base was read against the code while
+writing `idea-honing.md` and `research/`; its claims about the run directory,
+`params.json`, env vars, commit grammar, golden fixtures, and Vibe model
+limits match `skills/autonomous-pdd` as checked out, so no refresh was needed.
+
+## Judgement calls (part 1: requirements + research)
+
+- `rough-idea.md` ends mid-sentence at "Can we instead detect"; interpreted
+  as "can we instead detect context exhaustion", answered in idea-honing Q8
+  (deterministic schedule is the default; detection has no reliable
+  in-session signal in the Vibe harness today and stays a possible later
+  additional trigger).
+- The two new parameters are named exactly `max_coding_rounds_per_coder`
+  (default 2) and `max_review_rounds_per_reviewer` (default 3), CLI flags
+  `--max-coding-rounds-per-coder` / `--max-review-rounds-per-reviewer`, env
+  vars `PDD_MAX_CODING_ROUNDS_PER_CODER` / `PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER`,
+  threaded exactly like the existing `max_*_review_rounds` parameters
+  (scaffold_pdd.py, gen_container_config.py, launch_container.py,
+  run_config.py, templates); `create_project.py` intentionally does not take
+  them. Validation mirrors the existing `positive_int` rule.
+- "Two instances of the Architect" is implemented as two separate
+  `agents_spawn` delegations (summary+honing+research, then design+review
+  rounds), not a new agent config; each spawn has fresh context and reads the
+  PDD artifacts from disk. This run itself is split that way (part 1 wrote
+  idea-honing.md and research/; part 2 will write design/).
+- Respawn counts are per agent config per run and must be reconstructable
+  from the review files and commit grammar on resume; the Manager treats them
+  as derived state, not context state.
+- Codebase-summary locations are recorded in this file's `## Codebase
+  summaries` section above; `## Project parameters` was kept byte-identical.
+- No codebase-summary refresh was required: `/workspace/AGENTS.md` and
+  `/workspace/.agents/summary/` were verified current against the code.
+
+## Judgement calls (part 2: detailed design)
+
+Written by the part-2 Architect while producing `design/detailed-design.md`
+(the `design/` directory was empty, so no `detailed-design-r{J}.md` archive
+move was needed). `## Project parameters` above is byte-identical. No
+corrections to `idea-honing.md` or `research/` were needed; both were read
+in full and the design consolidates all ten Q/A pairs as requirements
+R1-R12 with none dropped.
+
+- Respawn counters count **artifact-backed rounds**, not raw `agents_spawn`
+  calls: a coder coding round = one `PDD implementation step {m}` commit
+  plus one per review round whose `verdict.py` result is `fix`; a reviewer
+  round = one review file authored by that reviewer config (basic vs
+  advanced split by the existing floor(n/2) rule). A failed/empty
+  delegation does not increment a counter. This makes the counters exactly
+  reconstructable from the review files + commit grammar on resume, which is
+  what lets the Manager treat them as derived state (idea-honing Q6/Q10
+  caveat). A reviewer might contest counting only fix rounds for the coder;
+  chosen because ship rounds contain no coder delegation, and the counter
+  must match what actually grew a coder context.
+- The two-Architect split needs no counter: instance 1 vs 2 is derived
+  from artifact presence (empty `idea-honing.md` / empty `research/` /
+  missing `design/detailed-design.md` vs the `PDD design for {branch}`
+  commit), which is simpler and more resume-robust than a numeric rule.
+- The final review resets both counters and spawns a fresh coder + advanced
+  reviewer even below the limits, per the rough idea's "fresh Coder and
+  reviewer, with the same turn limits"; "same turn limits" is interpreted
+  as: `max_final_review_rounds` still bounds the loop and the respawn
+  limits still apply inside it.
+- Reviewer respawn is per reviewer **config** (basic and advanced have
+  separate counters), since they are separate agent files and separate
+  contexts; the rough idea's "reviewers" was read as per-config.
+- Respawn enforcement is Manager **prompt logic** (rendered templates), not
+  a new script: the Manager already owns the loops, budgets, and commits,
+  and rounds are artifact-backed. Consequence recorded for reviewers: the
+  hermetic suite proves the plumbing and the rendered instructions, and the
+  e2e suite (launched with both new parameters = 1) exercises real respawns.
+- Compatibility consequence accepted deliberately: a pre-change run
+  directory lacks the two new `params.json` keys, so the launcher's drift
+  guard refuses it (exit 2 naming the field) until `gen_container_config.py`
+  is re-run — the documented resume path; old CLI invocations without the
+  flags keep working with defaults 2 and 3.
+- The design document references PDD artifact names (`summary.md`,
+  `idea-honing.md`, `research/`, `design/`, `implementation/`) only as
+  generic `{project_dir}`-relative names — the same names the agent
+  templates use — and inlines all requirement/research content, so it
+  stays standalone per the pdd skill's no-local-paths rule; no links to
+  this planning directory appear in it.
+- `harness/vibe/config.toml.tpl` is deliberately unchanged: model presets,
+  `max_subagents = 4`, and the global tool policy stay as-is, and the
+  `reviewer-advanced` 1M/800k preset stays per AGENTS.md rule 10;
+  compaction remains a safety net, not the control.
+- Golden fixtures under `tests/skills/autonomous-pdd/fixtures/golden-run/`
+  must be regenerated with the fixture arguments of the "golden files" test
+  group (branch `feature/gen`, budgets 4/3/2) after the templates change;
+  the manager prompt and manager agent must keep byte-identical workflow
+  mermaid diagrams (an existing assertion enforces it).
