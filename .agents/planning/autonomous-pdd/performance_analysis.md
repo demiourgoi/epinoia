@@ -142,9 +142,13 @@ level for the whole session, which covers every agent:
 - `tests/skills/autonomous-pdd/test-autonomous-pdd.sh` — added a regression
   assertion for `log_level = "DEBUG"`.
 
+The key was validated against the pinned CLI: `vibe config schema` (Vibe
+3.1.5) lists `log_level` as a top-level string property, so `DEBUG` is
+schema-valid. A live session with the new key remains the E2E confirmation.
+
 The log lands at `{checkout_root}.run/vibe/logs/vibe.log` on the host
 (`/home/agent/.vibe/logs/vibe.log` in the container). The hermetic
-autonomous-pdd suite passes: 644 tests, 0 failures.
+autonomous-pdd suite passes: 646 tests, 0 failures.
 
 ## Reproducing the analysis
 

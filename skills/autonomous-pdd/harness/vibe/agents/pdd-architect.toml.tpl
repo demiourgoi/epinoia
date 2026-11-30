@@ -174,6 +174,10 @@ skill's summary step requires.
   no `--work-tree`. Vibe's bash tool says "prefer absolute paths"; that
   applies to file arguments, not to the shell's working directory. These
   forms are denylisted and fail with a tool error; do not retry them.
+- Never use shell variable expansions (`$?`, `$VAR`, `$(...)`) in a bash
+  command. Vibe cannot determine which files such a command reads, asks for
+  approval, and a headless run denies the whole command. Read exit statuses
+  from the tool result; never append `echo "exit=$?"`.
 - You are PROHIBITED from using shell commands if a built-in tool can
   accomplish the task.
 - There is no grep tool. Use `rg` (ripgrep) for content search; `rg` cannot

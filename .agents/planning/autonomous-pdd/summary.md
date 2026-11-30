@@ -7,9 +7,9 @@ committed with their ponytail review rounds, and the supervised live E2E run
 passed (49 checks, 0 failures) against the built image. The full gate is
 green: `make test` (five suites, 646 autonomous-pdd hermetic checks),
 `uvx reuse lint`, `validate-skill.py` (0 errors, 0 warnings), and a
-`make install` smoke into a temporary target. Final review round 1 is
-complete (findings in `summary-review-v1.md`, response in
-`summary-review-v1-rebuttal.md`); `## PR summary` follows.
+`make install` smoke into a temporary target. Final review rounds 1–2 are
+complete (findings in `summary-review-v1.md` and `summary-review-v2.md`,
+responses in the matching rebuttals); `## PR summary` follows.
 
 ## Artifacts created (planning phase)
 
@@ -116,6 +116,9 @@ the update procedure.
   E2E run, which passed.
 - The judgment fallback's prompt-level behavior remains live-only (E2E); its
   deterministic grammar is covered hermetically.
+- DEBUG-level logs may capture request details; the log stays in the
+  host-only run directory, the same trust domain as `env.txt`. Whether
+  request headers with the API key reach the log was not audited.
 
 ## Recorded deviations
 
@@ -156,8 +159,9 @@ the update procedure.
 
 ## Next steps
 
-- Final review round 1 is complete: findings are in `summary-review-v1.md`
-  and the response is in `summary-review-v1-rebuttal.md`.
+- Final review rounds 1–2 are complete: findings are in
+  `summary-review-v1.md` and `summary-review-v2.md`, with responses in the
+  matching rebuttals.
 - Append `## PR summary` and commit `PDD summary update` as the closing
   record. The work is already on `origin/main`; no branch push or PR opening
   remains.

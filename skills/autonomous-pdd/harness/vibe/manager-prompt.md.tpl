@@ -171,6 +171,9 @@ decision, and its basis in summary.md before continuing.
   status.
 - Never change directory: no `cd`, no `pushd`, no `git -C`, no `--git-dir`,
   no `--work-tree`. Those forms are denylisted and fail with a tool error.
+- The Vibe home (`/home/agent/.vibe`) is runtime configuration, never
+  project state: do not read or list it. It is generated per run, and each
+  attempt is denied outside the workdir and costs a turn.
 
 ## Commits
 

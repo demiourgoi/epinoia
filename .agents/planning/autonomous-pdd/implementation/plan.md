@@ -1068,3 +1068,13 @@ one-function program, so it pays the fixed ceremony cost without the benefit
 of a large change. The Manager's own orchestration turns and the occasional
 API 503 retry are likewise accepted costs; the report records them so a
 future optimization has a baseline, not because they need fixing.
+
+## Post-implementation correction: DEBUG logging
+
+The performance analysis added `log_level = "DEBUG"` to
+`harness/vibe/config.toml.tpl` (the generated `config.toml`) so the session
+log captures retries and warnings. The key was validated against the pinned
+CLI: `vibe config schema` (Vibe 3.1.5) lists `log_level` as a top-level
+string property (`anyOf: string/null`, default `null`), so the key is
+recognized and `DEBUG` is schema-valid. The hermetic suite pins the rendered
+line; a live session with the new key remains the E2E confirmation.
