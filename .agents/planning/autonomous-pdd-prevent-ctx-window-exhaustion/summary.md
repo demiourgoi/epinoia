@@ -250,18 +250,71 @@ and both optional items were fixed; nothing rejected.
   forced final-review reset, and they reconstruct on resume like the
   counters. The old `1 + floor(run_total / limit)` formula is removed from
   the design (it had exactly one home; verified by search — it now appears
-  only in the archived r3). `run_total` remains solely in rule 2 for the
-  since-last-respawn subtraction. This supersedes the round-1 judgement
-  bullet above that recorded "ordinals derive from a never-reset run-total";
-  that bullet described the r1 revision and is kept as history.
-- Optional 2: C3 now names the homes in `pdd-manager.toml.tpl` — protocol
-  counting/reconstruction in Step 1, retirement/spawn rules in loop steps
-  3-5, the phase-6 re-read rule in Step 6 beside the `## PR summary`
-  constraint — so the hermetic greps have an implementable placement in
-  both manager files.
 - Optional 3: the Error Handling exhaustion row now scopes "no fix+rebuttal
   delegation on the exhausted final round" to the step and final loops and
   notes the design loop may still write a design rebuttal; the counter
   conclusion (C unaffected) rests on the stem exclusion in C5 rule 2 for
   all three loops.
+- `## Project parameters` above remains byte-identical (append-only edits).
+
+## Phases
+
+- **Requirements + research (part 1).** Artifacts: `idea-honing.md` (10
+  Q/A pairs, each marked researched/assumed), `research/`
+  (`agent-context-lifecycle.md`, `context-degradation-and-mitigations.md`,
+  `parameter-plumbing.md`), and the `## Codebase summaries` section of this
+  file.
+- **Detailed design (part 2).** Artifacts: `design/detailed-design.md`
+  (canonical), archived revisions `design/detailed-design-r1.md`,
+  `-r2.md`, `-r3.md`. Design review outcome: round 1 `Verdict: fix 1, 2, 3,
+  and 4` (all fixed in the r1→current revision, rebuttal
+  `design/detailed-design-review-v1-rebuttal.md`); round 2 `Verdict: fix 1,
+  2, 3, 4, and 5` (all fixed, rebuttal
+  `design/detailed-design-review-v2-rebuttal.md`); round 3 `Verdict: fix 1`
+  (fixed with the reviewer's log-count ordinal formula, rebuttal
+  `design/detailed-design-review-v3-rebuttal.md`); round 4
+  `Verdict: Ship.` (`design/detailed-design-review-v4.md`) — design
+  approved.
+- **Implementation plan (this phase).** Artifact: `implementation/plan.md`
+  (checklist, working agreements adapted to the unattended run, 6 numbered
+  steps: parameter plumbing end to end; every-file rendered instructions;
+  Manager respawn protocol; respawn log + e2e assertions; docs + skill
+  validation; end-to-end wiring demo).
+
+## Open findings
+
+Optional review findings that were not fixed (each excluded from its
+round's fix list by the reviewer):
+
+- `design/detailed-design-review-v4.md` (nice-to-have 1): the C3 sentence
+  naming the manager agent file's homes for the respawn protocol covers
+  neither the 1a/1b architect split (Step 2) nor the final-review fresh
+  pair (Step 6); content-based greps and golden fixtures pin either
+  placement, so it is a placement nicety only. To be resolved during
+  implementation step 3.
+- Standing caveat from all four reviews ("Not checked"): live Vibe
+  `agents_spawn` fresh-context semantics are treated as the harness
+  contract and are exercised only by the `--e2e` suite.
+
+## Judgement calls (part 2: implementation plan phase)
+
+- Plan split into 6 steps following the review's suggested order (plumbing →
+  rendered agent instructions → Manager protocol → respawn log → docs →
+  wiring demo); each template-touching step (2-4) regenerates the golden
+  fixtures in the same step so the byte-for-byte comparison never sees a
+  mixed state.
+- Step 4 carries the e2e assertions (env dump + `## Respawn log` trace)
+  even though they run only under `tests/run.sh --e2e`; the hermetic
+  rendered-text assertion for rule 7 lives in the same step so the step is
+  green under plain `make test` too.
+- Step 6 touches no repo files (scratch run under /tmp with a stubbed
+  docker, as the hermetic suite does); it exists to wire the steps together
+  and demo the real scripts, per the pdd skill's "ends with wiring things
+  together" rule, not as a testing-only step — every step's test command is
+  named inside that step.
+- The working agreements keep the pdd skill's verbatim opening and replace
+  only the user-confirmation line with the Manager's review loops (Coder →
+  basic reviewer rounds → advanced rounds, each committed; fixes and
+  rebuttals by the next Coder instance), as the base skill requires for
+  unattended adaptation.
 - `## Project parameters` above remains byte-identical (append-only edits).
