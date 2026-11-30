@@ -1,0 +1,245 @@
+# Implementation plan — avoid env.txt in autonomous-pdd
+
+Implements the shipped design (`design/detailed-design.md`, review round 1
+fixed and rebutted in `design/detailed-design-review-v1-rebuttal.md`, review
+round 2 verdict: Ship) against the real code under `skills/autonomous-pdd/`
+and `tests/skills/autonomous-pdd/`.
+
+## Checklist
+
+- [ ] Step 1: launcher reads and validates `~/.mistral_key` (K1–K7), hermetic failure-matrix tests
+- [ ] Step 2: launcher passes `--env MISTRAL_API_KEY`, drops the env.txt requirement, unlinks stale env.txt; happy-path and e2e prerequisite tests
+- [ ] Step 3: generator stops writing `env.txt` (deletes the write path, the wrapper guard, and `import subprocess`); generator and e2e env.txt test groups rewritten
+- [ ] Step 4: skill documentation (SKILL.md, README.md, references/references.md) plus the suite's doc-guard assertions
+- [ ] Step 5: repo truth contracts (AGENTS.md, tests/README.md, `.agents/summary/*.md`) and the full gate run
+
+## Working agreements
+
+```
+Proceed step by step:
+
+- After each step, ask me for confirmation before completing it
+- When completing a step, add an "Implementation notes" subsection to its section in the plan, summarizing what we did, focusing on deviations from the plan, why we made them, and implications for subsequent steps
+```
+
+This is an unattended PDD run: the confirmation in the first bullet is given by
+the committed review rounds (design review round 2 shipped the design)
+rather than by a human, so the implementer proceeds step by step without
+stopping. Additional working agreements for this repository:
+
+- Run `make test` (hermetic suites), `make lint`, `make format`, `make typecheck`, and `uvx reuse lint` after each step; a step is done only when its tests and these gates pass.
+- Keep tests hermetic: no network, no model calls, fixtures under the gitignored `.local/` tree; the live e2e suite (`tests/run.sh --e2e`) is updated in step but only run manually with Docker and a real key.
+- Never commit; the Manager commits with the PDD commit grammar. Never run git branch/remote/push commands.
+- Every step must leave the hermetic suite green: no step may leave a failing suite behind.
+- Do not change `params.json` fields, the exit-code classes (2 = caller errors, 3 = runtime prerequisites), or the `MISTRAL_API_KEY is not set` stderr substring.
+
+Step 1: launcher loads and validates `~/.mistral_key` (K1–K7)
+
+**Objective:** `launch_container.py` gains `load_mistral_api_key()`, which
+reads the raw key exclusively from `Path.home() / ".mistral_key"` and sets
+`os.environ["MISTRAL_API_KEY"]`; all key-file failures exit 3. The docker
+invocation still uses `--env-file` in this step (changed in Step 2), so the
+suite stays green.
+
+**Guidance — files touched:** `skills/autonomous-pdd/scripts/launch_container.py`
+(new `load_mistral_api_key()` called where the old `os.environ.get("MISTRAL_API_KEY")`
+check sat, after the image check; docstring exit-code text updated);
+`tests/skills/autonomous-pdd/test-autonomous-pdd.sh` (launch fixture: write a
+mode-600 `.mistral_key` into `$LAUNCH_HOME`, `$LAUNCH_XDG` (:1468-1481), and
+`$LAUNCH_SPARSE` (:1526-1537); drop `MISTRAL_API_KEY` from `LAUNCH_ENV` and the
+launch run commands; new fail-fast group cases in a dedicated keyless home).
+Covers R1, R2, R5, R9 (launcher failure tests).
+
+**Test requirements (test-first):** write the failure cases before the loader:
+each asserts exit 3 and `assert_file_not_grep '^run ' "$LAUNCH_LOG"`, in the
+validation order exists → regular file → mode → readable → non-empty → single
+line → not a `KEY=VALUE` assignment: K1 missing file → `MISTRAL_API_KEY is not
+set`; K2 `.mistral_key` as a directory → `cannot read` + `not a regular file`;
+K3 mode 644 → `mode 600`; K4 unreadable → `cannot read`; K5 empty →
+`MISTRAL_API_KEY is not set`; K6 two lines → `single line`; K7 a bare
+`MISTRAL_API_KEY=fixture-key` line → `raw key only`. The existing happy-path
+launch assertions keep passing because every launcher HOME now carries the
+fixture key file.
+
+**Integration:** none — this is the first step; it only adds a validated key
+source and leaves the existing `--env-file` path working.
+
+**Demo:** with `$LAUNCH_HOME/.mistral_key` mode 600 containing `fixture-key`,
+the launcher reaches `docker run` exactly as before; with the file missing,
+mode 644, empty, a directory, two lines, or a `KEY=VALUE` paste, it exits 3
+with the matching `launch_container.py:` message and never invokes docker.
+
+#### Implementation notes
+
+(to be filled when the step completes)
+
+Step 2: launcher passes `--env MISTRAL_API_KEY` and forgets env.txt
+
+**Objective:** the `docker run` argv carries `--env MISTRAL_API_KEY` (name
+only) instead of `--env-file <run_dir>/env.txt`; the launcher no longer
+requires `run_dir/env.txt` and unlinks a stale one with a stderr note.
+
+**Guidance — files touched:** `skills/autonomous-pdd/scripts/launch_container.py`
+(replace the `--env-file` pair in `docker_args` with `"--env", "MISTRAL_API_KEY"`;
+remove the `env_file` existence check; add the stale-`env.txt` unlink during
+run-directory validation, warn-and-continue on `OSError`);
+`tests/skills/autonomous-pdd/test-autonomous-pdd.sh` (line ~1242: assert
+`--env MISTRAL_API_KEY` in the docker stub log, `assert_file_not_grep -- '--env-file'`,
+and `assert_file_not_grep 'fixture-key'` proving the value never enters the
+argv; new stale-env.txt case: plant `run/env.txt`, launch, assert removed +
+stderr note + exit 0);
+`tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh` (prerequisite at
+:42-44 becomes a real-`~/.mistral_key` exists/regular/mode-600/non-empty check,
+then `install -m 600 "$HOME/.mistral_key" "$E2E_HOME/.mistral_key"` because the
+launcher runs under `HOME="$E2E_HOME"` (:95); the `docker inspect .Config.Env`
+dump additionally asserts `^MISTRAL_API_KEY=`). Covers R4, R5, R6 (launcher
+side), R7 (behaviour), R9 (launcher happy-path/e2e tests).
+
+**Test requirements (test-first):** update the docker-stub log assertions
+before changing `docker_args`: the happy-path launch must log `--env
+MISTRAL_API_KEY`, must not log `--env-file`, and must not log the string
+`fixture-key`; all `-e PDD_*`, `-e GIT_*`, mount, name, and report assertions
+stay unchanged. The stale-env.txt case asserts removal plus a stderr note.
+
+**Integration:** builds on Step 1's validated key in `os.environ`, which the
+docker client inherits and resolves for `--env MISTRAL_API_KEY`. The
+generator still writes `env.txt` in this step, so all generator test groups
+keep passing unchanged.
+
+**Demo:** the stubbed launch logs `run … --env MISTRAL_API_KEY …` with no key
+value and no `--env-file`; a run directory containing a stale `env.txt` from
+an older version launches fine and the file is gone afterwards with a stderr
+note; in the e2e flow the real container's `Config.Env` shows
+`MISTRAL_API_KEY=…`.
+
+#### Implementation notes
+
+(to be filled when the step completes)
+
+Step 3: generator stops writing env.txt
+
+**Objective:** `gen_container_config.py` never reads `MISTRAL_API_KEY` and never
+writes `env.txt`; the wrapper-work-tree guard is gone; regeneration unlinks a
+stale `env.txt`.
+
+**Guidance — files touched:** `skills/autonomous-pdd/scripts/gen_container_config.py`
+(delete `write_env_file`, `write_private_file`, `check_env_placement`,
+`run_git`, and the now-unused `import subprocess` (:32, only used by `run_git`
+at :202-204 — otherwise ruff F401 fails `make lint`); unlink a stale
+`run_dir/env.txt` on regen with warn-and-continue; module docstring no longer
+mentions `env.txt`);
+`tests/skills/autonomous-pdd/test-autonomous-pdd.sh` (run-directory-layout
+group ~753-786: assert no `env.txt` even with `MISTRAL_API_KEY` set, key value
+nowhere under the run dir; "env.txt only with MISTRAL_API_KEY" group
+~1029-1049 becomes "generator never touches the key": no file, no warning,
+stale file removed on regen; wrapper group ~1051-1086 rewritten: exit 0,
+`params.json` written, no key file, with and without `*.run/` ignored; drop the
+now-meaningless `env MISTRAL_API_KEY=…` wrappers at ~1102/1109/1116/1192/etc.);
+`tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh` (header comment :7,
+cleanup `rm -f "$E2E_RUN/env.txt"` :27 deleted, step-3a assertions :141-142
+become `assert_missing "$E2E_RUN/env.txt"`). Covers R3, R6 (generator side),
+R9 (generator tests).
+
+**Test requirements (test-first):** rewrite the generator groups before
+deleting the functions: with `MISTRAL_API_KEY=fixture-key-123` in the
+environment the run directory must contain no `env.txt` (and none under
+`vibe/`) and the string `fixture-key-123` must appear nowhere under the run
+directory; regenerating over a planted stale `env.txt` removes it; the wrapper
+repo exits 0 and writes no key file. `params.json` assertions stay unchanged.
+
+**Integration:** Step 2 already made the launcher ignore `env.txt`, so
+removing the writer breaks nothing downstream; `params.json` stays
+byte-compatible, so old run directories still pass the launcher's drift guard.
+
+**Demo:** `gen_container_config.py` exits 0 with `MISTRAL_API_KEY` set and the
+run directory contains only `vibe/` and `params.json`; inside a wrapper git
+work tree it exits 0 (no more "not ignored there" exit 2) and stages nothing
+secret; a pre-existing `env.txt` is removed on regeneration.
+
+#### Implementation notes
+
+(to be filled when the step completes)
+
+Step 4: skill documentation and the suite's doc guards
+
+**Objective:** the skill's own documents describe the new key flow truthfully:
+`~/.mistral_key` (raw key, one line, `chmod 600`), `--env MISTRAL_API_KEY`
+passthrough, no `env.txt` anywhere, residual exposure (docker inspect, /proc,
+Vibe DEBUG logs) stated honestly.
+
+**Guidance — files touched:** `skills/autonomous-pdd/SKILL.md` (frontmatter
+`compatibility` :5; step 1 prerequisites :58-61; step 3 prose/constraints
+:132,168,171; resume pitfall :220; "The API key boundary" pitfall :225-233 —
+keep the docker-inspect/`/proc` honesty, change the mechanism; troubleshooting
+`MISTRAL_API_KEY is not set` :325-329 now names `~/.mistral_key` + launcher-only
+re-run; delete the wrapper-repo section :355-360; example :259);
+`skills/autonomous-pdd/README.md` (Requirements :20-36 replace `~/.mistral.env`+
+`source` with raw-key `~/.mistral_key`; Running :117; "API key boundary"
+:211-224; "Run directory" :228-236; How-to :243-250; Troubleshooting :304);
+`skills/autonomous-pdd/references/references.md` ("Mistral API key" :20-22);
+`tests/skills/autonomous-pdd/test-autonomous-pdd.sh` (doc-guard group
+~1797-1814: keep the `chat.mistral.ai/code/extensions` assertions; assert
+`~/.mistral_key` + `chmod 600` in all three documents; add
+`assert_file_not_grep 'env\.txt'` on SKILL.md, README.md, **and**
+references/references.md; replace the `git work tree`/`off disk` assertions;
+keep the `never exists inside the container` / `stays out of docker inspect`
+not-grep honesty guards). Covers R7/R8 (doc wording), R10 (skill documents),
+R9 (doc guards).
+
+**Test requirements (test-first):** write the doc-guard assertions first; they
+must pass together with `validate-skill.py` (run by the suite at ~1790) and
+the SKILL.md < 500 lines check.
+
+**Integration:** documents exactly the behaviour delivered by Steps 1-3; no
+code changes, so the hermetic suite stays green as long as the guards match
+the new text.
+
+**Demo:** `make test` passes with the new doc guards; reading SKILL.md/README.md
+an operator learns to create `~/.mistral_key` with an editor and `chmod 600`,
+and no skill document mentions `env.txt` or `~/.mistral.env`.
+
+#### Implementation notes
+
+(to be filled when the step completes)
+
+Step 5: repo truth contracts and the full gate run
+
+**Objective:** every repo-level document that states the e2e prerequisite or
+the run-directory layout is truthful, and the whole touched tree passes all
+gates.
+
+**Guidance — files touched:** `AGENTS.md` (convention 15 :109 rewritten: run dir
+= `vibe/` mounted + `params.json` host-only, key read from `~/.mistral_key`
+(mode 600) and passed as `--env MISTRAL_API_KEY`, no generator work-tree
+refusal; convention 7 :101 reworded to "Docker and a mode-600
+`~/.mistral_key`"); `tests/README.md` (:49-51 same rewording);
+`.agents/summary/interfaces.md` (:42-43, 217, 252, 264),
+`.agents/summary/data_models.md` (:122-138),
+`.agents/summary/architecture.md` (:88, 109, 121),
+`.agents/summary/components.md` (:40), `.agents/summary/review_notes.md`
+(:36 — trust domain becomes `~/.mistral_key`),
+`.agents/summary/workflows.md` (:117) and `.agents/summary/dependencies.md`
+(:78 — prerequisite reworded). Then run the full gates over the touched tree:
+`make lint`, `make format --check` (via `make lint`), `make typecheck`,
+`make test`, and `uvx reuse lint` (no `REUSE.toml` change is expected: no new
+top-level files, every edited file already annotated). Covers R8, R10 (repo
+contracts), and closes R9.
+
+**Test requirements (test-first):** after the doc edits, re-run
+`tests/skills/autonomous-pdd/test-autonomous-pdd.sh` via `make test`; add no
+new assertions — this step's tests are the existing suite plus the Step 4
+doc guards, which must all pass. The e2e suite is updated but only run
+manually (`tests/run.sh --e2e-only`) with Docker and a real key.
+
+**Integration:** wires the documentation to the shipped code; it changes no
+behaviour, so it must end with the whole hermetic suite and all quality gates
+green.
+
+**Demo:** `make test`, `make lint`, `make typecheck`, and `uvx reuse lint` all
+exit 0; `git status` shows exactly the design's impact list modified and
+nothing else; no `env.txt` reference remains anywhere under `skills/` or the
+knowledge base.
+
+#### Implementation notes
+
+(to be filled when the step completes)

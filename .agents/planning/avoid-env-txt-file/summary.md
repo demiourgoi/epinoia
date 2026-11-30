@@ -92,5 +92,21 @@ the research notes where they changed a recorded decision):
    `import subprocess` (ruff F401);
 6. the `env.txt` not-grep is pinned on `references/references.md` too.
 
-Next phase (Manager-owned): further design review rounds if any, then the
-implementation plan.
+Design review round 2 shipped the design (verdict: Ship, recorded in
+`design/detailed-design-review-v2.md`).
+
+### Implementation plan phase (completed)
+
+`implementation/plan.md` decomposes the shipped design into 5 incremental
+steps, each green after completion (hermetic `make test` plus lint/format/
+typecheck/reuse gates), test-first, with docs riding along with the step whose
+behaviour they describe:
+
+1. launcher reads and validates `~/.mistral_key` (K1–K7, all exit 3) — R1, R2, R5, R9
+2. launcher passes `--env MISTRAL_API_KEY`, drops the env.txt requirement, unlinks stale env.txt — R4, R5, R6, R7, R9
+3. generator stops writing `env.txt` (write path, wrapper guard, `import subprocess` deleted) — R3, R6, R9
+4. skill docs (SKILL.md, README.md, references/references.md) + doc-guard assertions — R7, R8, R10, R9
+5. repo truth contracts (AGENTS.md, tests/README.md, `.agents/summary/*.md`) + full gate run — R8, R10, R9
+
+No code was written in this phase; the plan is the artifact. Next phase
+(Manager-owned): implementation steps with their review rounds.
