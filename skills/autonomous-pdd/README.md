@@ -178,6 +178,16 @@ plus `summary.md`, finishes the interrupted work, and continues. Do not re-run
 `create_project.py` or `scaffold_pdd.py`. If the run directory is missing or
 the parameters changed, re-run `gen_container_config.py` first.
 
+### Host access and SELinux
+
+The container runs as the invoking host user (`--user <uid>:<gid>`), so files
+the agents create in the live checkout are owned by you, and the session can
+read and write the host-owned checkout and run directory. Every bind mount
+uses Docker's `:z` option so SELinux hosts can access it; `:z` is a no-op on
+non-SELinux daemons, and on SELinux hosts it relabels the mounted checkout
+and reference paths `container_file_t` (the standard devcontainer tradeoff).
+Your host user keeps access to those paths.
+
 ### API key boundary
 
 `MISTRAL_API_KEY` reaches the container through a mode-600 `--env-file` whose
@@ -276,6 +286,17 @@ docker run --rm --entrypoint cat autonomous-pdd:latest /opt/harness-versions.txt
 | `read_only_mount_paths entry does not exist` | Correct or remove the path; do not substitute an empty placeholder directory. |
 | `the run directory was generated with different parameters` | Re-run the generator with the same branch, budgets, and read-only paths. |
 | `unsupported harness` | Only `harness: vibe` is supported. |
+
+### `Permission denied` on a mounted path
+
+The launcher runs the session as your uid/gid and mounts with `:z`, so a
+container user mismatch or an SELinux denial should not occur. If you see one
+anyway, check that the Docker daemon uses the same user namespace as your
+shell. On SELinux hosts the launcher's `:z` mounts relabel the checkout, the
+run directory, the tool configs, and the read-only references
+`container_file_t`; this is expected and your host user keeps access. If you
+add mounts outside the launcher, give them `:z` (or `:Z` for a private
+label).
 
 ## References
 

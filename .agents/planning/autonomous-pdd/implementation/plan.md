@@ -421,9 +421,10 @@ starts the session from.
     union (`read_file`, `write_file`, `edit`, `bash`, `skill`, `todo`, plus
     `agents_spawn` for the Manager).
   - Model IDs: `mistral-large-4-0` and `zai-glm-5-3` are Mistral's documented
-    API IDs; `deepseek-v4.1-flash` uses the design's family name (Appendix D
-    assumption). If the provider exposes a versioned ID, update
-    `config.toml.tpl` (the single source).
+    API IDs. The provider's `/v1/models` list (Step 8 live run) shows the
+    account's DeepSeek ID is `deepseek-v4-1-flash-1017`; the manager and coder
+    presets use that exact ID at `thinking = "max"`. `config.toml.tpl` remains
+    the single source.
   - Network egress: the Architect may `curl` documentation and the Coder may
     run package managers (`pip`, `npm`, `uv`, `cargo`, …) that download and
     execute third-party code. This is accepted on purpose: the container is
@@ -931,18 +932,25 @@ image; all hermetic gates green in the same run.
   a valid `{checkout_root}.run/vibe/export.json` recording the Vibe version.
 - Secret hygiene: the container's environment dump is filtered to `PDD_*`
   before touching disk, the `env.txt` is removed on exit, and the container
-  is removed unless `E2E_KEEP_CONTAINER=1`. The logs, inspect dumps, and
-  checkout stay under `.local/autonomous-pdd-tests/e2e/` for inspection.
-- Live-run status: the suite was not executed end to end in this environment
-  because `MISTRAL_API_KEY` is unset. Its prerequisite guard was verified
-  (exit 1 with the key page and no Docker side effects). The live command is
+  is kept for inspection by default (`E2E_KEEP_CONTAINER=0` removes it), so
+  the test also honors the rough idea's no-`--rm` inspection property. The
+  logs, inspect dumps, and checkout stay under
+  `.local/autonomous-pdd-tests/e2e.*/` for inspection.
+- Live-run status: the supervised live run was attempted. The first attempt
+  exposed the launcher mount/uid problem fixed under review round 3 below.
+  The second attempt got past file access — the prompt was read, the session
+  streamed, and the export was written — but the Manager stopped with
+  `invalid_model` for `deepseek-v4.1-flash`. A read-only `/v1/models` query
+  showed the account's exact ID is `deepseek-v4-1-flash-1017`; the operator
+  approved using it with `max`, and the manager/coder presets, the golden
+  config, and the preset test were updated. Step 8 remains open until the
+  live run passes and the final review completes. The live command is
   `MISTRAL_API_KEY=... make test-e2e` (or `tests/run.sh --e2e-only`); it
-  spends model tokens and may use the full timeout. Step 8 therefore remains
-  open until the live run passes and the final review completes.
+  spends model tokens and may use the full timeout.
 - Final gate (hermetic): `make test` passes (five suites; the autonomous-pdd
-  hermetic suite is 719 checks and the e2e suite is skipped without
+  hermetic suite is 720 checks and the e2e suite is skipped without
   `--e2e`), `validate-skill.py` reports 0 errors and 0 warnings,
-  `uvx reuse lint` passes (239 files), and a `make install` smoke into
+  `uvx reuse lint` passes, and a `make install` smoke into
   `/tmp/autonomous-pdd-final-install` ships the complete skill.
 - The design's two "Not checked" entrypoint-flag items are covered by the
   live assertions: the session starts from `--prompt-file` + `--agent` with
@@ -958,3 +966,42 @@ image; all hermetic gates green in the same run.
     adds `assert_out_is "0"` for the session's printed exit code, so a
     Manager that dies with exit 2/3 or a timed-out wait fails. The live run
     remains the open condition. See `step-8-review-v1-rebuttal.md`.
+- Review round 2 (`step-8-review-v2.md`): Ship for the suite's code; the
+  exit-code assertion fix was confirmed, and Step 8 remained open pending
+  the live run.
+- Review round 3 (`step-8-review-v3.md`): the first supervised live run
+  exposed the launcher's mount/uid contract on this host. Must fix applied:
+  every bind mount now carries Docker's `:z` option (SELinux relabels the
+  sources `container_file_t`; a no-op elsewhere), and `docker run` passes
+  `--user <host uid>:<host gid>` so the session can read and write the
+  host-owned checkout and run directory and the agents' files stay
+  operator-owned. The launcher stub tests now pin `:z` on every mount and
+  the `--user` flag; the README documents the host-uid/relabel tradeoff.
+  The round-3 fix was **confirmed by the next live run**: the prompt was
+  read, the session streamed, and the export was written. That run then
+  stopped at the Manager's first model call: the API answered
+  `invalid_model` for `deepseek-v4.1-flash`. A read-only `/v1/models` query
+  showed the account's exact ID is `deepseek-v4-1-flash-1017`; the operator
+  approved using it with `max`, and the manager/coder presets, the golden
+  config, and the preset test were updated. Another supervised live run is
+  the confirmation for both the launcher fix and the model ID.
+- Live-run finding after the model fix (tool approvals): Vibe 3.1.5 rejects
+  agent-file `safety` and `[tools.*]` settings — it logs "an agent may not
+  set ... ignored. What runs without asking is the approval policy's". The
+  first fully-running session therefore wrote the PDD artifacts with the
+  file tools but had every `bash` call denied: the Manager could not run
+  `verdict.py` or `git add`/`git commit`, left the checkout uncommitted, and
+  recorded the denial in its run log. The effective policy now lives in the
+  generated `config.toml`: `read_file`/`write_file`/`edit` are always
+  allowed within the workdir with `outside_workdir = "deny"`; `bash` is
+  `permission = "always"` with the design's denylist (remote/branch/
+  history-rewriting git, `cd`/`pushd`, destructive shell commands,
+  `sed`/`awk`). `run_manager.py` also grants the fixed `/opt/skills`
+  directory with `--add-dir`, so the verdict script is inside the session's
+  working-directory set. The per-agent git-commit restriction and the
+  reviewer write allowlist remain instructions only, because the pinned
+  Vibe cannot enforce per-agent `[tools.*]`; the agent files keep those
+  lists as intent documentation and Vibe logs them as ignored. This is a
+  recorded design deviation: the container and the agent instructions are
+  the boundary. The E2E export assertion now checks `vibe_version` (the
+  export's actual key). Another supervised live run follows.

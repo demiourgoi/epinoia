@@ -6,7 +6,9 @@ Usage: run_manager.py   (no arguments)
 The R6 env vars configure the session: `PDD_CHECKOUT` is the project checkout
 and the session's working directory (default `/workspace`), and
 `PDD_RO_PATHS` is a comma-separated list of read-only reference directories,
-each becoming one `--add-dir` grant. The Manager prompt and the run export
+each becoming one `--add-dir` grant. The baked `/opt/skills` directory is
+always granted too, so the verdict script and skill files are inside the
+session's working-directory set. The Manager prompt and the run export
 live in the mounted Vibe home.
 
 The Vibe session runs in programmatic streaming mode so `docker logs -f`
@@ -22,6 +24,7 @@ import sys
 PROG = "run_manager.py"
 
 CONTAINER_CHECKOUT = "/workspace"
+CONTAINER_SKILLS = "/opt/skills"
 VIBE_HOME = "/home/agent/.vibe"
 MANAGER_PROMPT = f"{VIBE_HOME}/manager-prompt.md"
 MANAGER_AGENT = "pdd-manager"
@@ -43,6 +46,9 @@ def split_paths(raw: str) -> list[str]:
 
 def vibe_argv(ro_paths: list[str]) -> list[str]:
     argv = ["vibe", "--agent", MANAGER_AGENT, "--trust", "--output", "streaming"]
+    # The baked skills hold the verdict script; granting them keeps bash calls
+    # that run it inside the session's working-directory set.
+    argv.extend(["--add-dir", CONTAINER_SKILLS])
     for path in ro_paths:
         argv.extend(["--add-dir", path])
     argv.extend(

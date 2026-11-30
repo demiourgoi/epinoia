@@ -50,8 +50,9 @@ The `autonomous-pdd` e2e suite is heavier: it builds the image and runs a
 real PDD Manager session in a container, so it needs Docker and
 `MISTRAL_API_KEY` and spends model tokens for the whole session. Its
 wall-clock bound defaults to 3600 seconds and can be set with
-`E2E_TIMEOUT_SECS`; `E2E_KEEP_CONTAINER=1` keeps the container for
-inspection. It fails loudly when a prerequisite is missing.
+`E2E_TIMEOUT_SECS`; the container is kept for inspection by default
+(`E2E_KEEP_CONTAINER=0` removes it). It fails loudly when a prerequisite is
+missing.
 
 ## Conventions
 

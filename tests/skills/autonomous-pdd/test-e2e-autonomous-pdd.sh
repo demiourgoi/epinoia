@@ -10,12 +10,12 @@
 #
 # Tunables:
 #   E2E_TIMEOUT_SECS    wall-clock bound for the Manager session (default 3600)
-#   E2E_KEEP_CONTAINER  set to 1 to keep the container for inspection
+#   E2E_KEEP_CONTAINER  keep the container after the run (default 1; set 0 to remove)
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 E2E_TIMEOUT_SECS="${E2E_TIMEOUT_SECS:-3600}"
-E2E_KEEP_CONTAINER="${E2E_KEEP_CONTAINER:-0}"
+E2E_KEEP_CONTAINER="${E2E_KEEP_CONTAINER:-1}"
 E2E_NAME=""
 E2E_RUN=""
 
@@ -57,7 +57,8 @@ if [[ "$RC" -ne 0 ]]; then
     exit 1
 fi
 
-E2E_DIR="$WORK_DIR/e2e"
+mkdir -p "$WORK_DIR"
+E2E_DIR="$(mktemp -d "$WORK_DIR/e2e.XXXXXX")"
 E2E_HOME="$E2E_DIR/home"
 E2E_SOURCE="$E2E_DIR/source"
 E2E_CHECKOUT="$E2E_DIR/checkout"
@@ -71,7 +72,6 @@ E2E_COMMITS="$E2E_DIR/commits.txt"
 E2E_ENV_DUMP="$E2E_DIR/container-env.txt"
 E2E_MOUNT_DUMP="$E2E_DIR/container-mounts.txt"
 E2E_REFS="$E2E_DIR/refs"
-rm -rf "$E2E_DIR"
 mkdir -p "$E2E_HOME" "$E2E_REFS/dep-one" "$E2E_REFS/dep-two"
 printf 'reference one\n' > "$E2E_REFS/dep-one/README.md"
 printf 'reference two\n' > "$E2E_REFS/dep-two/README.md"
@@ -261,7 +261,7 @@ run_split python3 -c \
     'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' \
     "$E2E_RUN/vibe/export.json"
 assert_rc 0 "the run export is valid JSON"
-assert_file_grep '"version"' "$E2E_RUN/vibe/export.json" \
+assert_file_grep '"vibe_version"' "$E2E_RUN/vibe/export.json" \
     "the export records the Vibe version"
 
 echo

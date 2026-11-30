@@ -823,7 +823,8 @@ for ALIAS in manager architect reviewer-basic reviewer-advanced coder; do
 done
 assert_file_grep '^name = "zai-glm-5-3"$' "$GC_CONFIG" "uses the GLM 5.3 model id"
 assert_file_grep '^name = "mistral-large-4-0"$' "$GC_CONFIG" "uses the Mistral Large 4 model id"
-assert_file_grep '^name = "deepseek-v4.1-flash"$' "$GC_CONFIG" "uses the DeepSeek v4.1 Flash model id"
+assert_file_grep '^name = "deepseek-v4-1-flash-1017"$' "$GC_CONFIG" \
+    "uses the account's DeepSeek model id"
 assert_file_grep '^thinking = "high"$' "$GC_CONFIG" "pins the architect's thinking level"
 
 group "gen_container_config.py: agent permissions"
@@ -862,6 +863,21 @@ assert_file_grep 'There is no grep tool' "$GC_RUN/vibe/agents/pdd-manager.toml" 
     "the manager carries the no-grep workaround"
 assert_file_grep 'There is no grep tool' "$GC_RUN/vibe/agents/pdd-coder.toml" \
     "the coder carries the no-grep workaround"
+
+group "gen_container_config.py: global tool policy"
+
+assert_file_grep 'Vibe 3\.1\.5 ignores' "$GC_CONFIG" \
+    "records why the policy is global"
+assert_file_grep '^\[tools\.read_file\]$' "$GC_CONFIG" "sets the read_file policy"
+assert_file_grep '^\[tools\.write_file\]$' "$GC_CONFIG" "sets the write_file policy"
+assert_file_grep '^\[tools\.edit\]$' "$GC_CONFIG" "sets the edit policy"
+assert_file_grep '^\[tools\.bash\]$' "$GC_CONFIG" "sets the bash policy"
+assert_file_grep '^outside_workdir = "deny"$' "$GC_CONFIG" \
+    "denies file access outside the workdir"
+for DENIED in "git push" "git branch" "git checkout" "git reset" "git clean" \
+    "git rm" "git commit --amend" "rm" "sed" "awk" "cd" "pushd"; do
+    assert_file_grep "^  \"$DENIED\",$" "$GC_CONFIG" "the global denylist blocks $DENIED"
+done
 
 for AGENT in pdd-manager pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
     assert_file_grep 'Read /workspace/\.agents/planning/feature/gen/summary\.md' \
@@ -1194,6 +1210,7 @@ LAUNCH_ARGS=(--checkout-root "$LAUNCH_CHECKOUT" --project-git-branch feature/log
     --project-git-repo "$LAUNCH_SRC" --max-design-review-rounds 4 \
     --max-impl-step-review-rounds 3 --max-final-review-rounds 2 \
     --read-only-mount-paths "$LAUNCH_DIR/ro-src/dep")
+LAUNCH_UID_GID="$(id -u):$(id -g)"
 
 : > "$LAUNCH_LOG"
 run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" \
@@ -1225,6 +1242,8 @@ assert_grep "git -C $LAUNCH_CHECKOUT push -u origin feature/login" \
     "prints the push command"
 
 assert_file_grep '--name feature-login' "$LAUNCH_LOG" "names the container on docker run"
+assert_file_grep "--user $LAUNCH_UID_GID" "$LAUNCH_LOG" \
+    "runs the session as the invoking host user"
 assert_file_grep "--env-file $LAUNCH_RUN/env.txt" "$LAUNCH_LOG" \
     "passes the unmounted env file"
 assert_file_grep '-e PDD_PROJECT_DIR=/workspace/.agents/planning/feature/login' \
@@ -1238,26 +1257,26 @@ assert_file_grep '-e PDD_MAX_IMPL_STEP_REVIEW_ROUNDS=3' "$LAUNCH_LOG" \
     "passes the step budget"
 assert_file_grep '-e PDD_MAX_FINAL_REVIEW_ROUNDS=2' "$LAUNCH_LOG" \
     "passes the final budget"
-assert_file_grep "-v $LAUNCH_CHECKOUT:/workspace:rw" "$LAUNCH_LOG" \
+assert_file_grep "-v $LAUNCH_CHECKOUT:/workspace:rw,z" "$LAUNCH_LOG" \
     "mounts the workspace read-write"
-assert_file_grep "-v $LAUNCH_DIR/ro-src/dep:/ro/dep:ro" "$LAUNCH_LOG" \
+assert_file_grep "-v $LAUNCH_DIR/ro-src/dep:/ro/dep:ro,z" "$LAUNCH_LOG" \
     "mounts the reference path read-only"
-assert_file_grep "-v $LAUNCH_HOME/.npmrc:/home/agent/.npmrc:ro" "$LAUNCH_LOG" \
+assert_file_grep "-v $LAUNCH_HOME/.npmrc:/home/agent/.npmrc:ro,z" "$LAUNCH_LOG" \
     "mounts the default .npmrc"
-assert_file_grep "-v $LAUNCH_HOME/.gitconfig:/home/agent/.gitconfig:ro" "$LAUNCH_LOG" \
+assert_file_grep "-v $LAUNCH_HOME/.gitconfig:/home/agent/.gitconfig:ro,z" "$LAUNCH_LOG" \
     "mounts the default .gitconfig"
-assert_file_grep "-v $LAUNCH_HOME/.cargo:/home/agent/.cargo:ro" "$LAUNCH_LOG" \
+assert_file_grep "-v $LAUNCH_HOME/.cargo:/home/agent/.cargo:ro,z" "$LAUNCH_LOG" \
     "mounts the default .cargo"
-assert_file_grep "-v $LAUNCH_HOME/.gradle:/home/agent/.gradle:ro" "$LAUNCH_LOG" \
+assert_file_grep "-v $LAUNCH_HOME/.gradle:/home/agent/.gradle:ro,z" "$LAUNCH_LOG" \
     "mounts the default .gradle"
-assert_file_grep "-v $LAUNCH_HOME/.m2:/home/agent/.m2:rw" "$LAUNCH_LOG" \
+assert_file_grep "-v $LAUNCH_HOME/.m2:/home/agent/.m2:rw,z" "$LAUNCH_LOG" \
     "mounts the Maven cache read-write"
-assert_file_grep "-v $LAUNCH_HOME/.toolrc:/home/agent/.toolrc:ro" "$LAUNCH_LOG" \
+assert_file_grep "-v $LAUNCH_HOME/.toolrc:/home/agent/.toolrc:ro,z" "$LAUNCH_LOG" \
     "mounts a home tool config read-only"
-assert_file_grep "-v $LAUNCH_DIR/extra-tool:$LAUNCH_DIR/extra-tool:ro" \
+assert_file_grep "-v $LAUNCH_DIR/extra-tool:$LAUNCH_DIR/extra-tool:ro,z" \
     "$LAUNCH_LOG" "mounts a non-home tool config at the same path"
 assert_file_not_grep 'missing-tool' "$LAUNCH_LOG" "silently skips a missing tool config"
-assert_file_grep "-v $LAUNCH_RUN/vibe:/home/agent/.vibe:rw" "$LAUNCH_LOG" \
+assert_file_grep "-v $LAUNCH_RUN/vibe:/home/agent/.vibe:rw,z" "$LAUNCH_LOG" \
     "mounts the run directory's vibe subtree"
 assert_file_grep 'run -d -i -t' "$LAUNCH_LOG" "starts the container detached"
 assert_file_grep '^run .*autonomous-pdd:latest$' "$LAUNCH_LOG" "uses the built image"
@@ -1519,7 +1538,7 @@ LAUNCH_SPARSE_ENV=(env -u MISTRAL_API_KEY PATH="$LAUNCH_BIN:$PATH" HOME="$LAUNCH
 run_split "${LAUNCH_SPARSE_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}"
 assert_rc 0 "the sparse-home launch exits 0"
-assert_file_grep "-v $LAUNCH_SPARSE/.npmrc:/home/agent/.npmrc:ro" \
+assert_file_grep "-v $LAUNCH_SPARSE/.npmrc:/home/agent/.npmrc:ro,z" \
     "$LAUNCH_LOG" "mounts the present default config"
 assert_file_not_grep '\.cargo' "$LAUNCH_LOG" "skips a missing .cargo"
 assert_file_not_grep '\.gradle' "$LAUNCH_LOG" "skips a missing .gradle"
@@ -1723,7 +1742,7 @@ assert_rc 0 "the manager session exits 0"
 assert_out_is "stub vibe streaming output" "forwards the session's stdout"
 assert_err_grep 'starting pdd-manager' "announces the session on stderr"
 assert_eq \
-    "--agent pdd-manager --trust --output streaming --add-dir /ro/dep --add-dir /ro/other --output-dir /home/agent/.vibe --prompt-file /home/agent/.vibe/manager-prompt.md --max-turns 400" \
+    "--agent pdd-manager --trust --output streaming --add-dir /opt/skills --add-dir /ro/dep --add-dir /ro/other --output-dir /home/agent/.vibe --prompt-file /home/agent/.vibe/manager-prompt.md --max-turns 400" \
     "$(sed -n 1p "$RUNNER_LOG")" "composes the R5 session flags in order"
 assert_eq "cwd=$RUNNER_WORK" "$(sed -n 2p "$RUNNER_LOG")" \
     "runs in the project checkout"
@@ -1731,8 +1750,10 @@ assert_eq "cwd=$RUNNER_WORK" "$(sed -n 2p "$RUNNER_LOG")" \
 : > "$RUNNER_LOG"
 run_split "${RUNNER_ENV[@]}" PDD_RO_PATHS=' , ' "$RUN_MANAGER"
 assert_rc 0 "an empty PDD_RO_PATHS exits 0"
-assert_file_not_grep '--add-dir' "$RUNNER_LOG" \
-    "adds no --add-dir grants without reference mounts"
+assert_file_not_grep '--add-dir /ro/' "$RUNNER_LOG" \
+    "adds no reference --add-dir grants without PDD_RO_PATHS"
+assert_file_grep '--add-dir /opt/skills' "$RUNNER_LOG" \
+    "keeps the fixed /opt/skills grant"
 
 RUNNER_NO_VIBE="$RUNNER_DIR/no-vibe-bin"
 mkdir -p "$RUNNER_NO_VIBE"

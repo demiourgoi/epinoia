@@ -444,6 +444,12 @@ def main(argv: list[str]) -> int:
 
     name = unique_container_name(sanitize_container_name(args.project_git_branch))
 
+    # Run as the invoking host user so the session can read and write the
+    # host-owned checkout and run directory, and so files the agents create
+    # stay owned by the operator. The image's baked tools are world-readable
+    # and executable, so the uid switch does not hide them.
+    host_user = f"{os.getuid()}:{os.getgid()}"
+
     docker_args = [
         "run",
         "-d",
@@ -451,13 +457,17 @@ def main(argv: list[str]) -> int:
         "-t",
         "--name",
         name,
+        "--user",
+        host_user,
         "--env-file",
         str(env_file),
     ]
     for key, value in env_values:
         docker_args.extend(["-e", f"{key}={value}"])
     for host, container, mode in mounts:
-        docker_args.extend(["-v", f"{host}:{container}:{mode}"])
+        # `z` relabels the bind source container_file_t on SELinux hosts
+        # (the standard devcontainer tradeoff); Docker ignores it elsewhere.
+        docker_args.extend(["-v", f"{host}:{container}:{mode},z"])
     docker_args.append(DEFAULT_IMAGE)
 
     result = run_docker(docker_args)
