@@ -123,6 +123,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-design-review-rounds", type=positive_int, default=5)
     parser.add_argument("--max-impl-step-review-rounds", type=positive_int, default=5)
     parser.add_argument("--max-final-review-rounds", type=positive_int, default=3)
+    parser.add_argument("--max-coding-rounds-per-coder", type=positive_int, default=2)
+    parser.add_argument(
+        "--max-review-rounds-per-reviewer", type=positive_int, default=3
+    )
     parser.add_argument("--read-only-mount-paths", default="")
     args, extras = parser.parse_known_args(argv)
     if extras:
@@ -308,6 +312,12 @@ def env_var_table(
         "Per-implementation-step code review budget |",
         f"| `PDD_MAX_FINAL_REVIEW_ROUNDS` | `{args.max_final_review_rounds}` | "
         "Final review budget |",
+        f"| `PDD_MAX_CODING_ROUNDS_PER_CODER` | "
+        f"`{args.max_coding_rounds_per_coder}` | "
+        "Coding rounds before the Coder instance is respawned |",
+        f"| `PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER` | "
+        f"`{args.max_review_rounds_per_reviewer}` | "
+        "Review rounds before a Reviewer instance is respawned |",
         "| `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, "
         "`GIT_COMMITTER_EMAIL` | set by `launch_container.py` from "
         "`git_user_name` / `git_user_email` only when the checkout has no "
@@ -360,6 +370,8 @@ def main(argv: list[str]) -> int:
         "max_design_review_rounds": str(args.max_design_review_rounds),
         "max_impl_step_review_rounds": str(args.max_impl_step_review_rounds),
         "max_final_review_rounds": str(args.max_final_review_rounds),
+        "max_coding_rounds_per_coder": str(args.max_coding_rounds_per_coder),
+        "max_review_rounds_per_reviewer": str(args.max_review_rounds_per_reviewer),
         "verdict_script": VERDICT_SCRIPT,
     }
 
@@ -400,6 +412,8 @@ def main(argv: list[str]) -> int:
         "max_design_review_rounds": args.max_design_review_rounds,
         "max_impl_step_review_rounds": args.max_impl_step_review_rounds,
         "max_final_review_rounds": args.max_final_review_rounds,
+        "max_coding_rounds_per_coder": args.max_coding_rounds_per_coder,
+        "max_review_rounds_per_reviewer": args.max_review_rounds_per_reviewer,
         "read_only_mount_paths": split_csv(args.read_only_mount_paths),
     }
     write_text(

@@ -318,3 +318,49 @@ round's fix list by the reviewer):
   rebuttals by the next Coder instance), as the base skill requires for
   unattended adaptation.
 - `## Project parameters` above remains byte-identical (append-only edits).
+
+## Judgement calls (implementation step 1)
+
+Written by the step-1 Coder; the step's detail is in
+`implementation/plan.md` → Step 1 → Implementation notes. No corrections to
+earlier sections were needed; this section is appended.
+
+- The step added one hermetic case beyond the design's list: a second
+  generator fixture with explicit values (`--max-coding-rounds-per-coder 4
+  --max-review-rounds-per-reviewer 1`) asserting both generator surfaces,
+  because the design pins only the generator's defaults, so the design's
+  "the parameters reach every surface" claim would otherwise have no proof
+  that the two new generator flags accept non-default values. Recorded as a
+  deviation in the plan's Implementation notes.
+- The shared generator fixture that the "golden files" group compares
+  byte-for-byte still passes no new flags, so it renders the documented
+  defaults 2/3 (matching the design's hermetic assertions `"…": 2`,
+  `"…": 3`, `.*2`, `.*3`). Step 2 therefore regenerates the golden fixtures
+  with rendered defaults 2/3; the Working agreements sentence about "plus
+  the two new fixture flags" is satisfied by those defaults unless Step 2
+  chooses explicit values and updates the two `params.json`/env-table
+  assertions in the same step. Noted for Step 2 in the plan.
+- Sandbox limits of this unattended run, recorded so later steps and the
+  final review do not re-diagnose them: `make` is not installed, so
+  `make lint` / `make typecheck` / `make test` were run as their exact
+  recipes (`uvx ruff check`, `uvx ruff format --check`, `uvx mypy
+  --python-version 3.11`, `tests/run.sh`). `tests/test-install.sh` fails 42
+  of 54 assertions both before and after step 1 because it drives `make
+  install` (rc=127, `make: command not found`) — a sandbox gap, not a
+  regression. `uvx reuse lint` also needs a system `file` command the
+  sandbox lacks; it runs as `uvx --from 'reuse[charset-normalizer]' reuse
+  lint`.
+- **New open finding (needs a Manager decision; outside step 1's Files
+  touched):** `reuse lint` reports "not compliant" for 18 unannotated files
+  under `.agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/**`
+  (`rough-idea.md`, `idea-honing.md`, `design/*`, `research/*`,
+  `summary.md`, `implementation/plan.md`). `REUSE.toml`'s planning block
+  lists `.agents/planning/2026-11-26-mistral-vibe-cli/**` and
+  `.agents/planning/autonomous-pdd/**` but not this run's directory, so the
+  gap predates step 1 (step 1 added and removed no file). The plan's Step 5
+  runs `uvx reuse lint` but lists no `REUSE.toml` change, so either Step 5
+  gains that one path glob (cheapest: add
+  `".agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/**"` to the
+  same annotation block) or the gap is accepted and recorded. Step 1 did not
+  touch `REUSE.toml` because it is not in its Files touched list.
+

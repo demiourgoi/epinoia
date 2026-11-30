@@ -591,6 +591,8 @@ run_split "$SCAFFOLD" \
     --max-design-review-rounds 4 \
     --max-impl-step-review-rounds 3 \
     --max-final-review-rounds 2 \
+    --max-coding-rounds-per-coder 4 \
+    --max-review-rounds-per-reviewer 2 \
     --untracked-include ".local/" \
     --untracked-exclude "skip.txt" \
     --read-only-mount-paths "/deps/a,/deps/b" \
@@ -613,6 +615,10 @@ assert_file_grep "^- harness: vibe$" "$SC_PROJECT/summary.md" "records harness"
 assert_file_grep "^- max_design_review_rounds: 4$" "$SC_PROJECT/summary.md" "records max_design_review_rounds"
 assert_file_grep "^- max_impl_step_review_rounds: 3$" "$SC_PROJECT/summary.md" "records max_impl_step_review_rounds"
 assert_file_grep "^- max_final_review_rounds: 2$" "$SC_PROJECT/summary.md" "records max_final_review_rounds"
+assert_file_grep "^- max_coding_rounds_per_coder: 4$" "$SC_PROJECT/summary.md" \
+    "records max_coding_rounds_per_coder"
+assert_file_grep "^- max_review_rounds_per_reviewer: 2$" "$SC_PROJECT/summary.md" \
+    "records max_review_rounds_per_reviewer"
 assert_file_grep "^- checkout_root: $SC_CHECKOUT$" "$SC_PROJECT/summary.md" "records checkout_root"
 assert_file_grep "^- untracked_include: \.local/$" "$SC_PROJECT/summary.md" "records untracked_include"
 assert_file_grep "^- untracked_exclude: skip\.txt$" "$SC_PROJECT/summary.md" "records untracked_exclude"
@@ -638,6 +644,10 @@ assert_file_grep "^- harness: vibe$" "$SC_PROJECT2/summary.md" "defaults harness
 assert_file_grep "^- max_design_review_rounds: 5$" "$SC_PROJECT2/summary.md" "defaults max_design_review_rounds to 5"
 assert_file_grep "^- max_impl_step_review_rounds: 5$" "$SC_PROJECT2/summary.md" "defaults max_impl_step_review_rounds to 5"
 assert_file_grep "^- max_final_review_rounds: 3$" "$SC_PROJECT2/summary.md" "defaults max_final_review_rounds to 3"
+assert_file_grep "^- max_coding_rounds_per_coder: 2$" "$SC_PROJECT2/summary.md" \
+    "defaults max_coding_rounds_per_coder to 2"
+assert_file_grep "^- max_review_rounds_per_reviewer: 3$" "$SC_PROJECT2/summary.md" \
+    "defaults max_review_rounds_per_reviewer to 3"
 assert_file_grep "^- untracked_include: \(empty\)$" "$SC_PROJECT2/summary.md" "renders empty values as (empty)"
 assert_file_grep "^- git_user_email: \(empty\)$" "$SC_PROJECT2/summary.md" "renders an empty identity as (empty)"
 
@@ -736,6 +746,28 @@ run_split "$SCAFFOLD" \
 assert_rc 2 "a negative review budget exits 2"
 assert_err_grep "positive integer" "rejects a negative budget"
 
+SC_CHECKOUT8="$SC_DIR/positive-int-checkout"
+SC_ROUGH8="$SC_DIR/positive-int-rough.md"
+new_repo "$SC_CHECKOUT8"
+printf 'respawn limit idea\n' > "$SC_ROUGH8"
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT8" \
+    --project-git-branch main \
+    --rough-idea-path "$SC_ROUGH8" \
+    --max-coding-rounds-per-coder 0
+assert_rc 2 "a zero coding-round limit exits 2"
+assert_err_grep "positive integer" "explains the coding-round integer requirement"
+assert_missing "$SC_CHECKOUT8/.agents" "creates nothing for a zero coding-round limit"
+
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT8" \
+    --project-git-branch main \
+    --rough-idea-path "$SC_ROUGH8" \
+    --max-review-rounds-per-reviewer x
+assert_rc 2 "a non-integer reviewer-round limit exits 2"
+assert_err_grep "positive integer" "explains the reviewer-round integer requirement"
+assert_missing "$SC_CHECKOUT8/.agents" "creates nothing for a non-integer reviewer-round limit"
+
 run_split "$SCAFFOLD" --unknown
 assert_rc 2 "an unknown scaffold option exits 2"
 assert_err_grep "unknown option" "names the unknown scaffold option"
@@ -775,6 +807,10 @@ assert_file_grep '"project_git_branch": "feature/gen"' "$GC_RUN/params.json" \
     "records the branch"
 assert_file_grep '"max_design_review_rounds": 4' "$GC_RUN/params.json" \
     "records the design budget"
+assert_file_grep '"max_coding_rounds_per_coder": 2' "$GC_RUN/params.json" \
+    "records the default coding-round limit"
+assert_file_grep '"max_review_rounds_per_reviewer": 3' "$GC_RUN/params.json" \
+    "records the default reviewer-round limit"
 assert_file_grep '"/deps/alpha"' "$GC_RUN/params.json" \
     "records the read-only mount paths"
 
@@ -975,6 +1011,8 @@ assert_grep '--add-dir /ro/beta' "prints the second add-dir grant"
 assert_grep 'PDD_MAX_DESIGN_REVIEW_ROUNDS.*4' "prints the design budget"
 assert_grep 'PDD_MAX_IMPL_STEP_REVIEW_ROUNDS.*3' "prints the step budget"
 assert_grep 'PDD_MAX_FINAL_REVIEW_ROUNDS.*2' "prints the final budget"
+assert_grep 'PDD_MAX_CODING_ROUNDS_PER_CODER.*2' "prints the coding-round limit"
+assert_grep 'PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER.*3' "prints the reviewer-round limit"
 assert_not_grep '/deps/alpha' "host paths do not leak into the container table"
 
 assert_file_grep 'flowchart TD' "$GC_RUN/vibe/manager-prompt.md" \
@@ -991,6 +1029,26 @@ assert_file_grep 'Reconstruct the current state' "$GC_RUN/vibe/manager-prompt.md
     "the manager prompt carries the resume clause"
 assert_file_grep 'git add -f' "$GC_RUN/vibe/manager-prompt.md" \
     "the manager prompt scopes git add -f"
+
+# The default fixture above cannot show the two flags work: explicit values
+# must reach both generator surfaces, not only the documented defaults.
+GC_LIMITS="$GC_DIR/limits-checkout"
+GC_LIMITS_RUN="${GC_LIMITS}.run"
+mkdir -p "$GC_LIMITS/.agents/planning/main"
+run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+    --checkout-root "$GC_LIMITS" \
+    --project-git-branch main \
+    --max-coding-rounds-per-coder 4 \
+    --max-review-rounds-per-reviewer 1
+assert_rc 0 "the explicit respawn-limit fixture exits 0"
+assert_file_grep '"max_coding_rounds_per_coder": 4' "$GC_LIMITS_RUN/params.json" \
+    "records the explicit coding-round limit"
+assert_file_grep '"max_review_rounds_per_reviewer": 1' "$GC_LIMITS_RUN/params.json" \
+    "records the explicit reviewer-round limit"
+assert_grep 'PDD_MAX_CODING_ROUNDS_PER_CODER.*4' \
+    "prints the explicit coding-round limit"
+assert_grep 'PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER.*1' \
+    "prints the explicit reviewer-round limit"
 
 group "gen_container_config.py: read-only mount collisions"
 
@@ -1119,6 +1177,24 @@ run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
     --max-final-review-rounds 0
 assert_rc 2 "a zero review budget exits 2"
 assert_err_grep 'positive integer' "explains the positive integer requirement"
+
+GC_INT="$GC_DIR/integer-checkout"
+mkdir -p "$GC_INT"
+run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
+    --checkout-root "$GC_INT" \
+    --project-git-branch main \
+    --max-coding-rounds-per-coder 0
+assert_rc 2 "a zero coding-round limit exits 2"
+assert_err_grep 'positive integer' "explains the coding-round integer requirement"
+assert_missing "${GC_INT}.run" "writes no run directory for a zero coding-round limit"
+
+run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
+    --checkout-root "$GC_INT" \
+    --project-git-branch main \
+    --max-review-rounds-per-reviewer x
+assert_rc 2 "a non-integer reviewer-round limit exits 2"
+assert_err_grep 'positive integer' "explains the reviewer-round integer requirement"
+assert_missing "${GC_INT}.run" "writes no run directory for a non-integer reviewer-round limit"
 
 run_split "$GEN_CONFIG" --unknown
 assert_rc 2 "an unknown generator option exits 2"
@@ -1252,6 +1328,10 @@ assert_file_grep '-e PDD_MAX_IMPL_STEP_REVIEW_ROUNDS=3' "$LAUNCH_LOG" \
     "passes the step budget"
 assert_file_grep '-e PDD_MAX_FINAL_REVIEW_ROUNDS=2' "$LAUNCH_LOG" \
     "passes the final budget"
+assert_file_grep '-e PDD_MAX_CODING_ROUNDS_PER_CODER=2' "$LAUNCH_LOG" \
+    "passes the coding-round limit"
+assert_file_grep '-e PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=3' "$LAUNCH_LOG" \
+    "passes the reviewer-round limit"
 assert_file_grep "-v $LAUNCH_CHECKOUT:/workspace:rw,z" "$LAUNCH_LOG" \
     "mounts the workspace read-write"
 assert_file_grep "-v $LAUNCH_DIR/ro-src/dep:/ro/dep:ro,z" "$LAUNCH_LOG" \
@@ -1397,6 +1477,45 @@ run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
 assert_rc 2 "drifted read-only paths exit 2"
 assert_err_grep 'read_only_mount_paths' "names the drifted read-only paths"
 assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with drifted read-only paths"
+
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    "${LAUNCH_ARGS[@]}" --max-coding-rounds-per-coder 5
+assert_rc 2 "a drifted coding-round limit exits 2"
+assert_err_grep 'max_coding_rounds_per_coder' "names the drifted coding-round limit"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a drifted coding-round limit"
+
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    "${LAUNCH_ARGS[@]}" --max-review-rounds-per-reviewer 1
+assert_rc 2 "a drifted reviewer-round limit exits 2"
+assert_err_grep 'max_review_rounds_per_reviewer' "names the drifted reviewer-round limit"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a drifted reviewer-round limit"
+
+# A run directory generated before the two respawn limits existed has a
+# params.json without them; the launcher refuses it (naming the field) until
+# it is regenerated, which is the documented resume path.
+cp "$LAUNCH_RUN/params.json" "$LAUNCH_DIR/params.json.bak"
+cat > "$LAUNCH_RUN/params.json" <<OLD
+{
+  "max_design_review_rounds": 4,
+  "max_final_review_rounds": 2,
+  "max_impl_step_review_rounds": 3,
+  "project_git_branch": "feature/login",
+  "read_only_mount_paths": [
+    "$LAUNCH_DIR/ro-src/dep"
+  ]
+}
+OLD
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    "${LAUNCH_ARGS[@]}"
+assert_rc 2 "an old-format params.json exits 2"
+assert_err_grep 'max_coding_rounds_per_coder' "names the first missing respawn limit"
+assert_err_grep 'gen_container_config\.py' "points at the generator for the old format"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" \
+    "does not start from an old-format params.json"
+cp "$LAUNCH_DIR/params.json.bak" "$LAUNCH_RUN/params.json"
 
 : > "$LAUNCH_LOG"
 run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" DOCKER_STUB_RUN_FAIL=1 \
@@ -1562,6 +1681,21 @@ run_split "$LAUNCH" --checkout-root "$LAUNCH_CHECKOUT" \
     --project-git-branch feature/login --max-final-review-rounds 0
 assert_rc 2 "a zero launcher budget exits 2"
 assert_err_grep 'positive integer' "explains the positive integer requirement"
+
+: > "$LAUNCH_LOG"
+run_split "$LAUNCH" --checkout-root "$LAUNCH_CHECKOUT" \
+    --project-git-branch feature/login --max-coding-rounds-per-coder 0
+assert_rc 2 "a zero launcher coding-round limit exits 2"
+assert_err_grep 'positive integer' "explains the launcher coding-round integer requirement"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" \
+    "does not start with a zero launcher coding-round limit"
+
+run_split "$LAUNCH" --checkout-root "$LAUNCH_CHECKOUT" \
+    --project-git-branch feature/login --max-review-rounds-per-reviewer x
+assert_rc 2 "a non-integer launcher reviewer-round limit exits 2"
+assert_err_grep 'positive integer' "explains the launcher reviewer-round integer requirement"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" \
+    "does not start with a non-integer launcher reviewer-round limit"
 
 run_split "$LAUNCH" --unknown
 assert_rc 2 "an unknown launcher option exits 2"

@@ -7,7 +7,7 @@ proofs. All repository paths are relative to the epinoia checkout.
 
 ## Checklist
 
-- [ ] Step 1: parameter plumbing end to end (host scripts)
+- [x] Step 1: parameter plumbing end to end (host scripts)
 - [ ] Step 2: every-file rendered instructions (reading list + respawn limits)
 - [ ] Step 3: Manager respawn protocol in the two manager files
 - [ ] Step 4: respawn log trace + e2e assertions
@@ -102,6 +102,74 @@ hermetic suite does) logs `-e PDD_MAX_CODING_ROUNDS_PER_CODER=4
 -e PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=2`, and re-running it with a drifted
 `--max-review-rounds-per-reviewer` exits 2 naming
 `max_review_rounds_per_reviewer` without starting a container.
+
+**Implementation notes.** Done exactly as planned; scripts follow design C7
+(`create_project.py`, `run_manager.py` untouched).
+
+- `run_config.py::run_env` takes the two limits after
+  `max_final_review_rounds` and appends `PDD_MAX_CODING_ROUNDS_PER_CODER` /
+  `PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER` after `PDD_MAX_FINAL_REVIEW_ROUNDS`.
+  `scaffold_pdd.py` adds the two flags (defaults 2/3, `positive_int`) and the
+  two `render_summary` entries after `max_final_review_rounds`.
+  `gen_container_config.py` adds the flags, the two `values` entries, the two
+  env-table rows, and the two `params` keys.
+  `launch_container.py` adds the flags, the two `given` fields (after
+  `max_final_review_rounds`, so an old-format `params.json` names
+  `max_coding_rounds_per_coder` first), and passes both to `run_env`.
+- Tests: 43 new assertions in the existing suite groups (suite 646 → 689
+  assertions). scaffold: explicit (`4`/`2`) and default (`2`/`3`)
+  `summary.md` lines; `0` and non-integer rejections on a fresh checkout
+  with `assert_missing .agents`. generator: default `params.json` values and
+  env-table rows, explicit `4`/`1` fixture writing both surfaces, `0` and
+  non-integer rejections asserting no run directory is written. launcher:
+  `-e PDD_MAX_CODING_ROUNDS_PER_CODER=2` / `-e
+  PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=3` in the stub log, drift refusals for
+  a drifted coding limit, a drifted reviewer limit, and a hand-written
+  old-format `params.json` missing both keys (exit 2 naming
+  `max_coding_rounds_per_coder`, no `docker run`, fixture restored
+  afterwards), plus `0` and non-integer rejections. `ruff format` wrapped the
+  long `--max-review-rounds-per-reviewer` flag lines in all three scripts.
+- Deviations: (1) one explicit-value generator fixture (`4`/`1`, group
+  "env-var table") beyond the design's hermetic list — the design pins only
+  the generator defaults, so nothing would otherwise prove the two new
+  generator flags accept non-default values, which the design's
+  "parameters reach every surface" claim needs; the scaffold explicit case
+  and the launcher drift cases already cover non-default values on their
+  surfaces. (2) `make` is not installed in this run's sandbox, so `make
+  lint` / `make typecheck` / `make test` cannot execute; their exact recipes
+  were run instead: `uvx ruff check`, `uvx ruff format --check`, `uvx mypy
+  --python-version 3.11` over `skills/autonomous-pdd/scripts`, and
+  `tests/run.sh`. Result: ruff clean, mypy clean, 4 of 5 suites green
+  including `test-autonomous-pdd.sh` (689, 0 failures).
+  `tests/test-install.sh` fails 42 of 54 both before and after this step
+  because it drives `make install` (rc=127, `make: command not found`) — a
+  sandbox gap, not a regression. (3) `uvx reuse lint` needs a system `file`
+  command that the sandbox lacks; running it as `uvx --from
+  'reuse[charset-normalizer]' reuse lint` reports the pre-existing missing
+  annotation for this run's own
+  `.agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/**`
+  artifacts (18 files; this step adds or removes none of them, and
+  `REUSE.toml` is not in this step's Files touched). Flagged in `summary.md`
+  for the Manager; this step adds no third-party content, so no annotation
+  for the files it touched should change.
+- Implications for later steps: the two `values` entries are unused by the
+  templates until Step 2, so this step renders byte-identical files and the
+  golden comparison still passes untouched. The shared `$GC_RUN` fixture
+  whose rendered `vibe/` tree the "golden files" group compares passes no
+  new flags, so it renders the documented defaults 2/3 (as the design's
+  hermetic list requires for `params.json` and the env table): Step 2 should
+  keep that invocation and regenerate the fixtures with the rendered defaults
+  2/3, or, if it prefers explicit fixture values, update those two
+  `params.json`/env-table assertions in the same step. Step 4 only has to
+  launch the e2e suite with both new flags (`1`/`1`); Step 3/2 can rely on
+  `{{max_coding_rounds_per_coder}}` and `{{max_review_rounds_per_reviewer}}`
+  already resolving. Old-format run directories are now refused by the drift
+  guard, pinned by the new launcher case and already recorded as design
+  Error Handling row 5. Step 1 demos verified with the real scripts on a
+  scratch checkout: `summary.md` lines 10-11 (`4`/`2`), `params.json` keys,
+  env-table rows, `-e` flags, and a drifted
+  `--max-review-rounds-per-reviewer` exiting 2 naming the field with no
+  `docker run`.
 
 ## Step 2: every-file rendered instructions (reading list + respawn limits)
 

@@ -86,6 +86,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-design-review-rounds", type=positive_int, default=5)
     parser.add_argument("--max-impl-step-review-rounds", type=positive_int, default=5)
     parser.add_argument("--max-final-review-rounds", type=positive_int, default=3)
+    parser.add_argument("--max-coding-rounds-per-coder", type=positive_int, default=2)
+    parser.add_argument(
+        "--max-review-rounds-per-reviewer", type=positive_int, default=3
+    )
     parser.add_argument("--read-only-mount-paths", default="")
     parser.add_argument("--tools-mount-paths", default="")
     parser.add_argument("--git-user-name", default="")
@@ -283,6 +287,8 @@ def check_generated_parameters(run_dir: Path, args: argparse.Namespace) -> None:
         "max_design_review_rounds": args.max_design_review_rounds,
         "max_impl_step_review_rounds": args.max_impl_step_review_rounds,
         "max_final_review_rounds": args.max_final_review_rounds,
+        "max_coding_rounds_per_coder": args.max_coding_rounds_per_coder,
+        "max_review_rounds_per_reviewer": args.max_review_rounds_per_reviewer,
         "read_only_mount_paths": split_csv(args.read_only_mount_paths),
     }
     for field, value in given.items():
@@ -438,6 +444,8 @@ def main(argv: list[str]) -> int:
         args.max_design_review_rounds,
         args.max_impl_step_review_rounds,
         args.max_final_review_rounds,
+        args.max_coding_rounds_per_coder,
+        args.max_review_rounds_per_reviewer,
         read_only_pairs,
     )
     env_values.extend(identity_env(checkout_root, args))
