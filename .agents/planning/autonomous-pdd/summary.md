@@ -165,3 +165,85 @@ the update procedure.
 - Append `## PR summary` and commit `PDD summary update` as the closing
   record. The work is already on `origin/main`; no branch push or PR opening
   remains.
+
+## PR summary
+
+**What this is.** `skills/autonomous-pdd` runs Prompt-Driven Development
+unattended on a repository branch. A supervised host agent runs a cloning,
+scaffolding, run-configuration, and launch SOP; a Docker container then runs
+a Manager agent that drives Architect, Reviewer, and Coder subagents through
+design and its review loop, the implementation plan, every implementation
+step and its review loop, and the final review. The Manager commits every
+phase, review round, and step with a fixed message grammar, so a stopped
+session resumes from `git log` and `summary.md`. The host does the clone;
+the agents never push, and a human publishes the branch.
+
+**What ships.**
+
+- Host SOP scripts (Python 3, standard library only):
+  `create_project.py` (checkout and identity), `scaffold_pdd.py` (PDD tree
+  and `summary.md`), `gen_container_config.py` (per-run Vibe home),
+  `launch_container.py` (mounts and `docker run`), `setup.py` and
+  `build_image.py`, plus `verdict.py` (deterministic review-approval parser)
+  and `run_manager.py` (container entrypoint).
+- Generated per-run Vibe home: `config.toml` with the model presets and the
+  single global `[tools.*]` policy; four agent templates rendered to five
+  agent files (the reviewer is rendered as basic and advanced); the Manager
+  prompt.
+- Container: `VIBE_VERSION = 3.1.5` pinned as a Dockerfile `ARG`, the three
+  baked skills (`pdd`, `ponytail-review`, `codebase-summary`), the baked
+  `/opt/skills/verdict.py`, and the entrypoint. Bind mounts use `:z` and the
+  session runs as the host uid/gid.
+- Skill docs and packaging: `SKILL.md` (the SOP), `README.md` (manual,
+  parameters, contracts, troubleshooting), `LICENSE`, Makefile wiring, and
+  REUSE annotations.
+- Tests: a hermetic suite with golden fixtures (646 checks) and a live E2E
+  suite (49 checks); `make test` / `make test-e2e` run the Python quality
+  gates first.
+
+**Contracts a reviewer should know.**
+
+- Review budgets are parameters. Every review round commits its review
+  file; the commit grammar is `PDD design for {branch}`,
+  `PDD design review round {n}`, `PDD implementation plan for {branch}`,
+  `PDD implementation step {m}`, `PDD code review step {m} round {n}`,
+  `PDD final review round {n}`, and `PDD summary update`.
+- `env.txt` (mode 600) carries `MISTRAL_API_KEY`; it is never mounted and is
+  removed on exit. The key is still a container environment variable, so it
+  is visible to anyone with Docker access and readable from
+  `/proc/self/environ` inside the container; agent instructions keep it out
+  of commits.
+- The container is the trust boundary. The global denylist blocks
+  `git push`, branch and remote operations, history rewriting, `cd`/`pushd`,
+  and destructive shell commands. Per-agent commit/write restrictions are
+  instructions, not enforcement, because the pinned CLI ignores agent-file
+  allow/deny lists.
+- Models: manager and coder `deepseek-v4-1-flash-1017` (`max`), architect
+  `mistral-large-4-0` (`high`), reviewer-advanced `zai-glm-5-3` (`max`),
+  reviewer-basic `mistral-large-4-0` (`high`).
+
+**Verification.** The hermetic suite passed at 646/646 after the final
+corrections; the live E2E passed at 49/49 at the Step 8 milestone (real
+image build, real SOP scripts, Manager exit 0, every phase and review
+committed, a valid export with `vibe_version`); `uvx reuse lint` is clean,
+`validate-skill.py` reports 0 errors and 0 warnings, and a `make install`
+smoke into a temporary target ships the complete skill. The later `DEBUG`
+logging change is validated against the pinned CLI's config schema; the
+next live run is its behavioral confirmation.
+
+**Known limitations and follow-ups.**
+
+- The image's `/home/agent` is owned by uid 1000 while the launcher runs the
+  session as the host uid/gid. On a non-1000 host the session cannot write
+  `~/.npm`, `~/.cache`, and similar paths, and the nvm/sdk toolchains are
+  not on the configured PATH; a target repository whose package installs
+  need them fails at that call. Verified against the built image; the E2E
+  fixture is stdlib-only and does not exercise it.
+- The `.cargo` and `.gradle` host caches are mounted read-only (`.m2` is
+  read-write); a Rust or Gradle target cannot write its caches through
+  those mounts. Verified in the launcher's default tool-config mounts.
+- The judgment fallback's prompt-level behavior is only verifiable live; its
+  deterministic grammar is covered hermetically.
+- `DEBUG`-level logs may capture request details; the log stays in the
+  host-only run directory, the same trust domain as `env.txt`. Whether
+  request headers with the API key reach the log was not audited.
