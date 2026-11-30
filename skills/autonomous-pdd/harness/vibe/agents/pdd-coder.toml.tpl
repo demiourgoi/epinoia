@@ -193,150 +193,16 @@ Prefer the design and the previous steps' notes, record the interpretation
 in the Implementation notes, and return the ambiguity to the Manager in
 your summary.
 """
-safety = "neutral"
 # no grep tool: content search goes through rg in bash, line ranges through
 # read_file offset/limit.
 enabled_tools = ["read_file", "write_file", "edit", "bash", "skill", "todo"]
 active_model = "coder"
 
-[tools.read_file]
-permission = "always"
-outside_workdir = "deny"
-
-[tools.write_file]
-permission = "always"
-outside_workdir = "deny"
-
-[tools.edit]
-permission = "always"
-outside_workdir = "deny"
-
-[tools.skill]
-permission = "always"
-
-[tools.todo]
-permission = "always"
-
-[tools.bash]
-permission = "ask"
-# https://docs.mistral.ai/vibe/code/safety-approvals-permissions#bash-allow-deny
-# For the bash tool, allow or block specific commands by **prefix**. In
-# programmatic mode an unlisted command needs approval and is therefore
-# denied, so this allowlist is the coder's effective shell surface.
-allowlist = [
-  # read-only git
-  "git status",
-  "git log",
-  "git diff",
-  "git show",
-  "git blame",
-  "git ls-files",
-  "git rev-parse",
-  "git merge-base",
-  "git check-ignore",
-  # content search and inspection
-  "rg",
-  "ls",
-  "pwd",
-  "find",
-  "wc",
-  "head",
-  "tail",
-  "diff",
-  "file",
-  "stat",
-  "which",
-  # source scaffolding that file tools cannot do
-  "mkdir -p",
-  "touch",
-  "cp",
-  # build and test toolchains
-  "make",
-  "./gradlew",
-  "gradle",
-  "mvn",
-  "uv",
-  "uvx",
-  "python",
-  "python3",
-  "pytest",
-  "tox",
-  "nox",
-  "poetry",
-  "pip",
-  "pip3",
-  "npm",
-  "npx",
-  "node",
-  "yarn",
-  "pnpm",
-  "bun",
-  "deno",
-  "cargo",
-  "rustc",
-  "go",
-  "javac",
-  "java",
-  "dotnet",
-  "bundle",
-  "rake",
-  "rspec",
-  "php",
-  "composer",
-  "cmake",
-  "ninja",
-  "ctest",
-]
-denylist = [
-  # remote operations and branch changes belong to the human on the host
-  "git push",
-  "git fetch",
-  "git pull",
-  "git remote",
-  "git clone",
-  "git branch",
-  "git checkout",
-  "git switch",
-  "git worktree",
-  "git tag",
-  # history-destroying or history-rewriting commands
-  "git reset",
-  "git rebase",
-  "git merge",
-  "git clean",
-  "git restore",
-  "git stash",
-  "git cherry-pick",
-  "git revert",
-  "git am",
-  "git apply",
-  # directory-escape forms; the shell must stay in the working directory
-  "git -C",
-  "git --git-dir",
-  "git --work-tree",
-  "cd",
-  "pushd",
-  # destructive shell commands
-  "rm",
-  "rmdir",
-  "shred",
-  "dd",
-  "mkfs",
-  "fdisk",
-  "mount",
-  "umount",
-  "chmod",
-  "chown",
-  "chgrp",
-  "sudo",
-  "su",
-  "kill",
-  "pkill",
-  "reboot",
-  "shutdown",
-  "systemctl",
-  "service",
-  # file slicing belongs to read_file (offset/limit), not the shell
-  "sed",
-  "awk",
-]
+# Per-agent tool policy is deliberately absent: Vibe 3.1.5 logs agent-file
+# [tools.*] blocks as "an agent may not set ... ignored" for allow/deny
+# lists, and an agent-level "permission" can only narrow the session's. A
+# narrowing here (for example bash permission = "ask") is silently denied in
+# programmatic mode, so the single effective policy is the global [tools.*]
+# block in the generated config.toml. The instructions above still describe
+# each agent's intended shell surface; that intent is enforced by the global
+# denylist plus the prompt, not by per-agent allowlists.

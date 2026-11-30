@@ -799,6 +799,23 @@ for path in sorted(root.rglob("*.toml")):
 PY
 assert_rc 0 "every generated TOML file parses"
 
+run python3 - "$GC_RUN/vibe/config.toml" <<'PY'
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as handle:
+    config = tomllib.load(handle)
+tools = config["tools"]
+for name in ("read_file", "write_file", "edit", "skill", "todo", "agents_spawn", "bash"):
+    assert tools[name]["permission"] == "always", name
+for name in ("read_file", "write_file", "edit"):
+    assert tools[name]["outside_workdir"] == "deny", name
+denylist = tools["bash"]["denylist"]
+for command in ("git push", "git branch", "git commit --amend", "rm", "sed", "awk", "cd"):
+    assert command in denylist, command
+PY
+assert_rc 0 "the global policy allows every tool, confines writes, and keeps the denylist"
+
 run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
     --checkout-root "$GC_CHECKOUT" \
     --project-git-branch feature/gen \
@@ -827,38 +844,24 @@ assert_file_grep '^name = "deepseek-v4-1-flash-1017"$' "$GC_CONFIG" \
     "uses the account's DeepSeek model id"
 assert_file_grep '^thinking = "high"$' "$GC_CONFIG" "pins the architect's thinking level"
 
-group "gen_container_config.py: agent permissions"
+group "gen_container_config.py: agent files carry no tool policy"
 
 for AGENT in pdd-manager pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
     GC_AGENT="$GC_RUN/vibe/agents/$AGENT.toml"
-    for DENIED in "git push" "git fetch" "git pull" "git remote" "git clone" \
-        "git branch" "git checkout" "git reset" "git clean" "rm" "sed" "awk" \
-        "git -C" "git --git-dir" "git --work-tree" "cd" "pushd"; do
-        assert_file_grep "^  \"$DENIED\",$" "$GC_AGENT" "$AGENT denylists $DENIED"
-    done
-    assert_file_grep '^  "git status",$' "$GC_AGENT" "$AGENT allows read-only git status"
-    assert_file_grep '^  "git diff",$' "$GC_AGENT" "$AGENT allows read-only git diff"
+    assert_file_not_grep '^\[tools\.' "$GC_AGENT" \
+        "$AGENT sets no ineffective agent-file tool block"
+    assert_file_not_grep '^safety = ' "$GC_AGENT" \
+        "$AGENT sets no ignored safety level"
+    assert_file_grep 'single effective policy' "$GC_AGENT" \
+        "$AGENT points at the global policy"
 done
 
-assert_file_grep '^  "git add",$' "$GC_RUN/vibe/agents/pdd-manager.toml" \
-    "the manager may git add"
-assert_file_grep '^  "git commit",$' "$GC_RUN/vibe/agents/pdd-manager.toml" \
-    "the manager may git commit"
-assert_file_grep '^  "python3 /opt/skills/verdict.py",$' \
-    "$GC_RUN/vibe/agents/pdd-manager.toml" "the manager may run the verdict script"
 assert_file_grep 'python3 \{\{verdict_script\}\}' \
     "$SKILL_DIR/harness/vibe/agents/pdd-manager.toml.tpl" \
     "the manager template uses the verdict-script placeholder"
-for AGENT in pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
-    assert_file_not_grep '^  "git add",$' "$GC_RUN/vibe/agents/$AGENT.toml" \
-        "$AGENT cannot git add"
-    assert_file_not_grep '^  "git commit",$' "$GC_RUN/vibe/agents/$AGENT.toml" \
-        "$AGENT cannot git commit"
-done
-assert_file_grep 'Union rule' "$GC_RUN/vibe/agents/pdd-manager.toml" \
-    "the manager documents the union rule"
-assert_file_grep 'never widen' "$GC_RUN/vibe/agents/pdd-manager.toml" \
-    "the union rule states that subagent rules only narrow"
+assert_file_grep 'python3 /opt/skills/verdict.py' \
+    "$GC_RUN/vibe/agents/pdd-manager.toml" \
+    "the manager renders the verdict-script path"
 assert_file_grep 'There is no grep tool' "$GC_RUN/vibe/agents/pdd-manager.toml" \
     "the manager carries the no-grep workaround"
 assert_file_grep 'There is no grep tool' "$GC_RUN/vibe/agents/pdd-coder.toml" \
@@ -866,7 +869,7 @@ assert_file_grep 'There is no grep tool' "$GC_RUN/vibe/agents/pdd-coder.toml" \
 
 group "gen_container_config.py: global tool policy"
 
-assert_file_grep 'Vibe 3\.1\.5 ignores' "$GC_CONFIG" \
+assert_file_grep 'agent files carry no' "$GC_CONFIG" \
     "records why the policy is global"
 assert_file_grep '^\[tools\.read_file\]$' "$GC_CONFIG" "sets the read_file policy"
 assert_file_grep '^\[tools\.write_file\]$' "$GC_CONFIG" "sets the write_file policy"
@@ -948,29 +951,15 @@ sed -n '/^```mermaid$/,/^```$/p' "$GC_RUN/vibe/manager-prompt.md" \
 assert_files_eq "$GC_DIR/manager-prompt.mmd" "$GC_DIR/manager-instructions.mmd" \
     "the manager instructions and prompt share the same workflow diagram"
 
-group "gen_container_config.py: reviewer write allowlist"
+group "gen_container_config.py: reviewer write constraint"
 
 GC_REVIEWER="$GC_RUN/vibe/agents/pdd-reviewer-advanced.toml"
-assert_file_grep 'review-v\[0-9\]\.md' "$GC_REVIEWER" \
-    "the allowlist covers one-digit rounds"
-assert_file_grep 'review-v\[0-9\]\[0-9\]\.md' "$GC_REVIEWER" \
-    "the allowlist covers two-digit rounds"
-REV_GLOB_1='/workspace/.agents/planning/**/*-review-v[0-9].md'
-REV_GLOB_2='/workspace/.agents/planning/**/*-review-v[0-9][0-9].md'
-assert_matches "/workspace/.agents/planning/feature/gen/design/detailed-design-review-v1.md" \
-    "$REV_GLOB_1" "a one-digit design review matches"
-assert_matches "/workspace/.agents/planning/feature/gen/implementation/step-3-review-v42.md" \
-    "$REV_GLOB_2" "a two-digit step review matches"
-assert_matches "/workspace/.agents/planning/feature/gen/summary-review-v9.md" \
-    "$REV_GLOB_1" "a one-digit final review matches"
-assert_not_matches \
-    "/workspace/.agents/planning/feature/gen/implementation/step-3-review-v1-rebuttal.md" \
-    "$REV_GLOB_1" "a one-digit rebuttal is rejected"
-assert_not_matches \
-    "/workspace/.agents/planning/feature/gen/implementation/step-3-review-v42-rebuttal.md" \
-    "$REV_GLOB_2" "a two-digit rebuttal is rejected"
-assert_not_matches "/workspace/notes-review-v1.md" "$REV_GLOB_1" \
-    "a review outside the planning tree is rejected"
+assert_file_grep 'You MUST write only review files' "$GC_REVIEWER" \
+    "the reviewer carries the write-only-reviews instruction"
+assert_file_grep 'write outside the checkout is denied' "$GC_REVIEWER" \
+    "the reviewer explains the outside-workdir denial"
+assert_file_not_grep 'write_file allowlist' "$GC_REVIEWER" \
+    "the reviewer does not promise an unenforceable allowlist"
 
 group "gen_container_config.py: env-var table"
 

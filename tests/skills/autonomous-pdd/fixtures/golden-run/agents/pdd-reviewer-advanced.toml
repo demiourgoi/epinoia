@@ -136,9 +136,9 @@ Write exactly one review file for this round, using the ponytail-review
 output format.
 
 **Constraints:**
-- You MUST write only review files. Your write_file allowlist matches
-  `*-review-v{N}.md` and rejects `*-rebuttal.md`, because a rebuttal belongs
-  to the reviewed agent.
+- You MUST write only review files, named `*-review-v{N}.md`; a rebuttal
+  belongs to the reviewed agent. The tool policy cannot distinguish these
+  paths, so the constraint is on you.
 - You MUST NOT edit code, the design, the plan, or summary.md, because the
   reviewed agent owns the fixes.
 - Every finding MUST have a concrete failing case and all four ponytail
@@ -201,118 +201,22 @@ Every ponytail review ends with an explicit verdict or `Looks good. Ship.`
 If you cannot decide, report the blocker to the Manager instead of writing
 an ambiguous review; the Manager's judgment fallback handles parser misses.
 
-### A write to the review path is denied
+### A write outside the checkout is denied
 
-The path does not match the review-file allowlist. Check that the file name
-is `*-review-v{n}.md` under `/workspace/.agents/planning/feature/gen`; never try to write a rebuttal
-or a file outside the planning tree.
+The effective policy denies every write outside the working directory.
+Write the review as `*-review-v{n}.md` under `/workspace/.agents/planning/feature/gen`; never try to
+write a rebuttal or a file outside the planning tree.
 """
-safety = "neutral"
 # no grep tool: content search goes through rg in bash, line ranges through
 # read_file offset/limit.
 enabled_tools = ["read_file", "bash", "skill", "write_file", "todo"]
 active_model = "reviewer-advanced"
 
-[tools.read_file]
-permission = "always"
-outside_workdir = "deny"
-
-[tools.write_file]
-permission = "ask"
-# Review artifacts only. The digit-count globs cover -review-v1.md through
-# -review-v99.md; they do not match -rebuttal files (a rebuttal has
-# "-rebuttal" where the closing ".md" is expected). The allowlist is
-# exclusive because permission is "ask": a write that does not match needs
-# approval, which programmatic mode denies.
-allowlist = [
-  "/workspace/.agents/planning/**/*-review-v[0-9].md",
-  "/workspace/.agents/planning/**/*-review-v[0-9][0-9].md",
-]
-outside_workdir = "deny"
-
-[tools.skill]
-permission = "always"
-
-[tools.todo]
-permission = "always"
-
-[tools.bash]
-permission = "ask"
-# https://docs.mistral.ai/vibe/code/safety-approvals-permissions#bash-allow-deny
-# For the bash tool, allow or block specific commands by **prefix**. In
-# programmatic mode an unlisted command needs approval and is therefore
-# denied, so this allowlist is the reviewer's effective shell surface.
-allowlist = [
-  # read-only git
-  "git status",
-  "git log",
-  "git diff",
-  "git show",
-  "git blame",
-  "git ls-files",
-  "git rev-parse",
-  "git merge-base",
-  "git check-ignore",
-  # content search and inspection
-  "rg",
-  "ls",
-  "pwd",
-  "find",
-  "wc",
-  "head",
-  "tail",
-  "diff",
-]
-denylist = [
-  # remote operations and branch changes belong to the human on the host
-  "git push",
-  "git fetch",
-  "git pull",
-  "git remote",
-  "git clone",
-  "git branch",
-  "git checkout",
-  "git switch",
-  "git worktree",
-  "git tag",
-  # history-destroying or history-rewriting commands
-  "git reset",
-  "git rebase",
-  "git merge",
-  "git clean",
-  "git restore",
-  "git stash",
-  "git cherry-pick",
-  "git revert",
-  "git am",
-  "git apply",
-  # directory-escape forms; the shell must stay in the working directory
-  "git -C",
-  "git --git-dir",
-  "git --work-tree",
-  "cd",
-  "pushd",
-  # destructive shell commands
-  "rm",
-  "rmdir",
-  "shred",
-  "dd",
-  "mkfs",
-  "fdisk",
-  "mount",
-  "umount",
-  "chmod",
-  "chown",
-  "chgrp",
-  "sudo",
-  "su",
-  "kill",
-  "pkill",
-  "reboot",
-  "shutdown",
-  "systemctl",
-  "service",
-  # file slicing belongs to read_file (offset/limit), not the shell
-  "sed",
-  "awk",
-]
+# Per-agent tool policy is deliberately absent: Vibe 3.1.5 logs agent-file
+# [tools.*] blocks as "an agent may not set ... ignored" for allow/deny
+# lists, and an agent-level "permission" can only narrow the session's. A
+# narrowing here (for example bash permission = "ask") is silently denied in
+# programmatic mode, so the single effective policy is the global [tools.*]
+# block in the generated config.toml. The instructions above still describe
+# each agent's intended shell surface; that intent is enforced by the global
+# denylist plus the prompt, not by per-agent allowlists.

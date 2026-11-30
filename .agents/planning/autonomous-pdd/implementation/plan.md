@@ -14,7 +14,7 @@ plan; deviations found during implementation are recorded per step in the
 - [x] Step 5: `launch_container.py`
 - [x] Step 6: Docker image — `assets/Dockerfile`, `build_image.py`, `run_manager.py`
 - [x] Step 7: `setup.py`, `SKILL.md`, `README.md`, and repo wiring
-- [ ] Step 8: End-to-end suite and full validation
+- [x] Step 8: End-to-end suite and full validation
 
 ## Working agreements
 
@@ -935,7 +935,21 @@ image; all hermetic gates green in the same run.
   is kept for inspection by default (`E2E_KEEP_CONTAINER=0` removes it), so
   the test also honors the rough idea's no-`--rm` inspection property. The
   logs, inspect dumps, and checkout stay under
-  `.local/autonomous-pdd-tests/e2e.*/` for inspection.
+  `.local/autonomous-pdd-e2e/e2e.*/` for inspection; the e2e suite uses its
+  own parent because the hermetic suite rebuilds `.local/autonomous-pdd-tests`
+  on every run, and a concurrent `make test` must not delete a live session's
+  mounts.
+- Live-run finding after the tool-policy fix (design-round commit): the e2e
+  workflow reached the end and committed every phase, but the fixture's
+  single design review was a `fix`, the Manager's design-loop prompt skipped
+  the round commit on budget exhaustion, so `PDD design review round 1` was
+  never committed and the grammar check failed. The manager prompt and the
+  manager agent's SOP now require every design round to commit its review
+  file, including one whose budget is exhausted; the open findings still land
+  in `summary.md` under `PDD summary update`. This mirrors the per-step
+  loops, which already commit `PDD code review step {m} round {n}` after
+  every round. The README's review-loop paragraph states the rule; the golden
+  files were regenerated. Another supervised live run follows.
 - Live-run status: the supervised live run was attempted. The first attempt
   exposed the launcher mount/uid problem fixed under review round 3 below.
   The second attempt got past file access — the prompt was read, the session
@@ -948,10 +962,21 @@ image; all hermetic gates green in the same run.
   `MISTRAL_API_KEY=... make test-e2e` (or `tests/run.sh --e2e-only`); it
   spends model tokens and may use the full timeout.
 - Final gate (hermetic): `make test` passes (five suites; the autonomous-pdd
-  hermetic suite is 720 checks and the e2e suite is skipped without
-  `--e2e`), `validate-skill.py` reports 0 errors and 0 warnings,
-  `uvx reuse lint` passes, and a `make install` smoke into
+  hermetic suite is 643 checks after the agent-policy assertions replaced the
+  per-agent allowlist checks, and the e2e suite is skipped without `--e2e`),
+  `validate-skill.py` reports 0 errors and 0 warnings, `uvx reuse lint`
+  passes, and a `make install` smoke into
   `/tmp/autonomous-pdd-final-install` ships the complete skill.
+- Live-run pass: the supervised e2e run completed with **49 checks, 0
+  failures** after the tool-policy and design-round-commit fixes. The Manager
+  exited 0, streamed JSON from the entrypoint, produced the design, design
+  review round 1, plan, step 1, step review round 1, final review round 1,
+  and the closing summary update, and wrote a valid run export with
+  `vibe_version`. The commits include `PDD design review round 1` even though
+  that round's review was a `fix` with its one-round budget spent, which is
+  the behavior the prompt now requires. The run's workspace and container
+  stay under `.local/autonomous-pdd-e2e/e2e.*/` and
+  `docker ps -a` for inspection. The full gate passed in the same session.
 - The design's two "Not checked" entrypoint-flag items are covered by the
   live assertions: the session starts from `--prompt-file` + `--agent` with
   no CLI parse errors, and `PDD_RO_PATHS` composition is checked through the
@@ -985,23 +1010,29 @@ image; all hermetic gates green in the same run.
   approved using it with `max`, and the manager/coder presets, the golden
   config, and the preset test were updated. Another supervised live run is
   the confirmation for both the launcher fix and the model ID.
-- Live-run finding after the model fix (tool approvals): Vibe 3.1.5 rejects
-  agent-file `safety` and `[tools.*]` settings — it logs "an agent may not
-  set ... ignored. What runs without asking is the approval policy's". The
-  first fully-running session therefore wrote the PDD artifacts with the
-  file tools but had every `bash` call denied: the Manager could not run
-  `verdict.py` or `git add`/`git commit`, left the checkout uncommitted, and
-  recorded the denial in its run log. The effective policy now lives in the
-  generated `config.toml`: `read_file`/`write_file`/`edit` are always
-  allowed within the workdir with `outside_workdir = "deny"`; `bash` is
-  `permission = "always"` with the design's denylist (remote/branch/
-  history-rewriting git, `cd`/`pushd`, destructive shell commands,
-  `sed`/`awk`). `run_manager.py` also grants the fixed `/opt/skills`
-  directory with `--add-dir`, so the verdict script is inside the session's
-  working-directory set. The per-agent git-commit restriction and the
-  reviewer write allowlist remain instructions only, because the pinned
-  Vibe cannot enforce per-agent `[tools.*]`; the agent files keep those
-  lists as intent documentation and Vibe logs them as ignored. This is a
-  recorded design deviation: the container and the agent instructions are
-  the boundary. The E2E export assertion now checks `vibe_version` (the
+- Live-run finding after the model fix (tool approvals): the first fully
+  running session wrote the PDD artifacts with the file tools but had many
+  `bash` calls denied; `git log`, `ls`, and `cat` ran, while `git show`,
+  `git add`, `git commit`, and `python3` asked and were denied headless. The
+  generated `config.toml` already carried the global policy
+  (`read_file`/`write_file`/`edit` always within the workdir with
+  `outside_workdir = "deny"`; `bash` always with the design's denylist;
+  `agents_spawn` always), so the denials had another cause. Controlled
+  probes against the built image isolated it: Vibe 3.1.5 ignores agent-file
+  allow/deny lists, but an agent-level `permission` **is** honored as a
+  narrowing override. The agent files set `bash = "ask"` (and the reviewer
+  `write_file = "ask"`), which silently disabled those tools in programmatic
+  mode; removing the blocks or setting them to `always` made every critical
+  command run. The fix: all four agent templates now drop `safety` and every
+  `[tools.*]` block, so the generated global `config.toml` is the single
+  effective policy and its blame is obvious; each agent's intended shell
+  surface stays in its instructions. The probes also confirmed the global
+  denylist still denies `rm`, `git push`, and `git commit --amend` while
+  allowing `ls`. This narrows the recorded design deviation: the per-agent
+  git-commit restriction and the reviewer write allowlist are instructions
+  only, because the pinned Vibe cannot enforce per-agent allow/deny lists;
+  the container, the global denylist, and the agent instructions are the
+  boundary. The hermetic suite now asserts that agent files carry no
+  `[tools.*]`/`safety` and parses the generated policy; the golden files
+  were regenerated. The E2E export assertion checks `vibe_version` (the
   export's actual key). Another supervised live run follows.

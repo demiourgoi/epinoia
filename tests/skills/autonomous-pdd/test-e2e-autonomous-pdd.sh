@@ -57,8 +57,11 @@ if [[ "$RC" -ne 0 ]]; then
     exit 1
 fi
 
-mkdir -p "$WORK_DIR"
-E2E_DIR="$(mktemp -d "$WORK_DIR/e2e.XXXXXX")"
+# The hermetic suite rebuilds $WORK_DIR on every run. Keep e2e sessions in
+# their own parent so a concurrent `make test` cannot delete the live mounts.
+E2E_ROOT="$REPO_ROOT/.local/autonomous-pdd-e2e"
+mkdir -p "$E2E_ROOT"
+E2E_DIR="$(mktemp -d "$E2E_ROOT/e2e.XXXXXX")"
 E2E_HOME="$E2E_DIR/home"
 E2E_SOURCE="$E2E_DIR/source"
 E2E_CHECKOUT="$E2E_DIR/checkout"

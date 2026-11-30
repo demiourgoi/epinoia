@@ -44,13 +44,13 @@ provider = "mistral"
 alias = "coder"
 thinking = "max"
 
-# Effective tool policy. Vibe 3.1.5 ignores [tools.*] blocks in agent files
-# (it logs them as "an agent may not set ... ignored. What runs without
-# asking is the approval policy's"), so the enforceable allow/deny list
-# lives here, in the generated config. The per-agent blocks remain in the
-# agent files as intent documentation; the subagents' enabled_tools narrow
-# the tool set. The container is the trust boundary; the denylist keeps the
-# dangerous git and shell operations blocked for every agent.
+# Effective tool policy. The agent files carry no [tools.*] block: Vibe 3.1.5
+# ignores agent-file allow/deny lists and lets an agent-level permission only
+# narrow the session's, so a "permission = ask" there would silently turn
+# every shell call into a headless denial. This block is the single policy
+# for every agent; the subagents' enabled_tools narrow the tool set. The
+# container is the trust boundary; the denylist keeps the dangerous git and
+# shell operations blocked for every agent.
 [tools.read_file]
 permission = "always"
 outside_workdir = "deny"

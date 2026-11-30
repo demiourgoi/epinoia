@@ -4,10 +4,11 @@
 #     --output-dir /home/agent/.vibe \
 #     --prompt-file /home/agent/.vibe/manager-prompt.md
 #
-# Union rule: Vibe subagent tool rules only narrow the parent session's
-# permissions, never widen them. This file therefore grants the union of
-# everything the subagents need (file writes inside /workspace, git add and
-# git commit, read access to every mount); each subagent file narrows it.
+# Tool policy: the effective allow/deny rules are the global [tools.*] block
+# in the generated config.toml. Vibe 3.1.5 ignores agent-file allow/deny
+# lists and lets an agent-level permission only narrow the session's, so
+# this file carries no [tools.*] block; the prompts carry each agent's
+# intended shell surface instead.
 agent_type = "agent"
 display_name = "PDD Manager"
 description = "Orchestrates the unattended PDD workflow; the only agent allowed to commit."
@@ -146,9 +147,13 @@ delegate the rebuttal and revision to `pdd-architect`.
 **Constraints:**
 - You MUST run `python3 {{verdict_script}} <review-file>` before reading
   the review's verdict, because prose eyeballing is not deterministic.
-- You MUST stop the loop on a ship and commit `PDD design review round {n}`.
-- You MUST record open findings in summary.md when the budget is exhausted
-  without a ship, because findings must never be dropped silently.
+- You MUST commit `PDD design review round {n}` after every round,
+  including one whose budget is exhausted without a ship, because the review
+  file is the round's artifact.
+- You MUST stop the loop on a ship and continue to the plan.
+- You MUST record open findings in summary.md and commit `PDD summary
+  update` when the budget is exhausted without a ship, because findings must
+  never be dropped silently.
 - You MUST NOT block the run on an unapproved design, because the budget, not
   an endless loop, bounds the phase.
 
@@ -285,115 +290,16 @@ Retry once with a clearer, self-contained task. If it fails again, record
 the failure and its impact in summary.md and proceed if the phase allows;
 otherwise stop cleanly with the session report.
 """
-safety = "neutral"
 # no grep tool: content search goes through rg in bash, line ranges through
 # read_file offset/limit.
 enabled_tools = ["read_file", "write_file", "edit", "bash", "skill", "todo", "agents_spawn"]
 active_model = "manager"
 
-[tools.read_file]
-permission = "always"
-outside_workdir = "deny"
-
-[tools.write_file]
-permission = "always"
-outside_workdir = "deny"
-
-[tools.edit]
-permission = "always"
-outside_workdir = "deny"
-
-[tools.skill]
-permission = "always"
-
-[tools.todo]
-permission = "always"
-
-[tools.agents_spawn]
-permission = "always"
-
-[tools.bash]
-permission = "ask"
-# https://docs.mistral.ai/vibe/code/safety-approvals-permissions#bash-allow-deny
-# For the bash tool, allow or block specific commands by **prefix**. In
-# programmatic mode an unlisted command needs approval and is therefore
-# denied, so this allowlist is the manager's effective shell surface.
-allowlist = [
-  # read-only git
-  "git status",
-  "git log",
-  "git diff",
-  "git show",
-  "git blame",
-  "git ls-files",
-  "git rev-parse",
-  "git merge-base",
-  "git check-ignore",
-  # the only committer: add and commit
-  "git add",
-  "git commit",
-  # deterministic approval parser
-  "python3 {{verdict_script}}",
-  # content search and inspection
-  "rg",
-  "ls",
-  "pwd",
-  "find",
-  "wc",
-  "head",
-  "tail",
-  "diff",
-]
-denylist = [
-  # remote operations and branch changes belong to the human on the host
-  "git push",
-  "git fetch",
-  "git pull",
-  "git remote",
-  "git clone",
-  "git branch",
-  "git checkout",
-  "git switch",
-  "git worktree",
-  "git tag",
-  # history-destroying or history-rewriting commands
-  "git reset",
-  "git rebase",
-  "git merge",
-  "git clean",
-  "git restore",
-  "git stash",
-  "git cherry-pick",
-  "git revert",
-  "git am",
-  "git apply",
-  # directory-escape forms; the shell must stay in the working directory
-  "git -C",
-  "git --git-dir",
-  "git --work-tree",
-  "cd",
-  "pushd",
-  # destructive shell commands
-  "rm",
-  "rmdir",
-  "shred",
-  "dd",
-  "mkfs",
-  "fdisk",
-  "mount",
-  "umount",
-  "chmod",
-  "chown",
-  "chgrp",
-  "sudo",
-  "su",
-  "kill",
-  "pkill",
-  "reboot",
-  "shutdown",
-  "systemctl",
-  "service",
-  # file slicing belongs to read_file (offset/limit), not the shell
-  "sed",
-  "awk",
-]
+# Per-agent tool policy is deliberately absent: Vibe 3.1.5 logs agent-file
+# [tools.*] blocks as "an agent may not set ... ignored" for allow/deny
+# lists, and an agent-level "permission" can only narrow the session's. A
+# narrowing here (for example bash permission = "ask") is silently denied in
+# programmatic mode, so the single effective policy is the global [tools.*]
+# block in the generated config.toml. The instructions above still describe
+# each agent's intended shell surface; that intent is enforced by the global
+# denylist plus the prompt, not by per-agent allowlists.

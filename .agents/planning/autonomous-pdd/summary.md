@@ -2,9 +2,13 @@
 
 ## Status
 
-Planning phase complete; implementation pending (8 steps in
-`implementation/plan.md`, executed step by step with a ponytail review per
-step per the working agreements).
+Implementation complete. All eight steps in `implementation/plan.md` are
+committed with their ponytail review rounds, and the supervised live E2E run
+passed (49 checks, 0 failures) against the built image. The full gate is
+green: `make test` (five suites, 643 autonomous-pdd hermetic checks),
+`uvx reuse lint`, `validate-skill.py` (0 errors, 0 warnings), and a
+`make install` smoke into a temporary target. The final review round and
+`## PR summary` follow.
 
 ## Artifacts created (planning phase)
 
@@ -24,11 +28,12 @@ step per the working agreements).
 - Design review rounds with rebuttals:
   `design/detailed-design-review-{ml4,glm}-v{1,2,3}.md` and the matching
   `-rebuttal` files (no GLM-v3 rebuttal: zero findings).
-- `implementation/plan.md` — 8 steps: scaffold + `verdict.sh` →
-  `create-project.sh` → `scaffold-pdd.sh` → harness templates +
-  `gen-container-config.sh` → `launch-container.sh` → image
-  (Dockerfile, `build-image.sh`, `run-manager.sh`) → `setup.sh`,
-  `SKILL.md`, `README.md`, wiring → E2E suite + full validation.
+- `implementation/plan.md` — 8 steps, all complete with Implementation
+  notes: `verdict.py` plus the checkout/scaffold/generate/launch scripts →
+  Vibe harness templates → Docker image and entrypoint → `setup.py`,
+  `SKILL.md`, `README.md`, wiring → the hermetic and live E2E suites plus the
+  final gate. The scripts were ported from bash to Python 3 (standard library
+  only) during Step 3; the design's `.sh` names are historical.
 - This summary.
 
 ## Overview of the design
@@ -92,22 +97,36 @@ the update procedure.
 
 ## Open items (areas needing refinement)
 
-- Live verification deferred to the E2E suite (implementation Step 8) —
-  the items both reviewers marked "Not checked": `--prompt-file` +
-  `--agent` combination in programmatic mode, multi-`--add-dir`
+- None blocking. The items both design reviewers marked "Not checked" —
+  `--prompt-file` + `--agent` in programmatic mode, multi-`--add-dir`
   composition with the generated config, a real image build, and the
-  generated `config.toml` against a live `vibe config schema`.
-- The judgment fallback's prompt-level behavior is only verifiable live
-  (E2E); its deterministic grammar is covered hermetically.
+  generated `config.toml` against the pinned CLI — are covered by the live
+  E2E run, which passed.
+- The judgment fallback's prompt-level behavior remains live-only (E2E); its
+  deterministic grammar is covered hermetically.
+
+## Recorded deviations
+
+- The deliverable scripts are Python 3 (standard library only), not the
+  design's bash; the bash wrapper rule was kept for what remains.
+- Every bind mount carries Docker's `:z` and the container runs as the host
+  uid/gid, so SELinux hosts and non-1000 host users can read and write the
+  checkout and run directory.
+- The manager/coder model is the account's exact DeepSeek ID
+  `deepseek-v4-1-flash-1017` at `thinking = "max"`.
+- The effective tool policy is the generated global `[tools.*]` block. Vibe
+  3.1.5 ignores agent-file allow/deny lists and lets an agent-level
+  `permission` only narrow the session's, so the agent files carry no tool
+  block; the per-agent commit restriction and the reviewer write constraint
+  are instructions, not enforcement.
+- Every design review round commits its review file, including a round whose
+  review budget is exhausted, matching the per-step loops.
+- The e2e suite uses its own `.local/autonomous-pdd-e2e/` parent so a
+  concurrent hermetic run cannot delete a live session's mounts.
 
 ## Next steps
 
-- Execute `implementation/plan.md` step by step (Step 1: skill scaffold +
-  `verdict.sh`), with a ponytail review per step, files named
-  `step-{m}-review-v{n}.md` next to the plan.
-- This summary grows during implementation: per-step review outcomes
-  (see "Design review history" above for the pattern) and verification
-  results are appended as they happen.
-- The flow ends with a `## PR summary` section appended here, per the
-  design's artifact conventions; a human pushes the branch and opens the
-  PR.
+- Final review round 1: review this summary and the whole change; record the
+  findings in `summary-review-v1.md` (plus a rebuttal if fixes are needed).
+- Append `## PR summary` and commit `PDD summary update`. A human pushes the
+  branch and opens the PR.

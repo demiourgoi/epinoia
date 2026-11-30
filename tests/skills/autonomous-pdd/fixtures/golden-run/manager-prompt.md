@@ -100,6 +100,9 @@ For round n = 1, 2, ... up to 4:
   `design/detailed-design-review-v{n}-rebuttal.md`, revise the design
   (archiving the previous version as `design/detailed-design-r{J}.md`), and
   return. Then commit `PDD design review round {n}`.
+- Commit `PDD design review round {n}` after every round, including one
+  whose budget is exhausted without a ship, because the review file is the
+  round's artifact.
 - When the budget is exhausted without a ship: record the open findings in
   summary.md, commit `PDD summary update`, and continue to the plan. Never
   block on an unapproved design.

@@ -19,11 +19,23 @@ parsing) lives there.
   inside the container.
 - A Mistral API key in `MISTRAL_API_KEY`. Get it from
   <https://chat.mistral.ai/code/extensions>: open the page, click
-  **Advanced**, copy the Mistral key, and export it in the host shell:
+  **Advanced**, copy the Mistral key, and keep it in `~/.mistral.env` — a
+  dedicated, owner-only key file — instead of a shell rc file or the command
+  line:
 
   ```bash
-  export MISTRAL_API_KEY=...
+  # once: create the file with an editor (so the key never lands in your
+  # shell history) with this one line:
+  #   export MISTRAL_API_KEY=<your key>
+  chmod 600 ~/.mistral.env
+
+  # in every shell that runs the SOP
+  source ~/.mistral.env
   ```
+
+  Mode 600 keeps the key readable only by you; sourcing the file exports it
+  for the SOP scripts and the launcher without leaving it in a world-readable
+  rc file or in the shell history.
 
 The source repository should be clean (no uncommitted tracked changes). The
 run image bakes the `pdd`, `ponytail-review`, and `codebase-summary` skills and
@@ -93,7 +105,7 @@ values everywhere. The commands below use `<skill_dir>` for this directory
 `.agents/skills/autonomous-pdd` in an installed project):
 
 ```bash
-export MISTRAL_API_KEY=...
+source ~/.mistral.env
 
 # 1. Clone or verify the checkout; stdout is the absolute checkout path
 python3 <skill_dir>/scripts/create_project.py \
@@ -149,9 +161,12 @@ versions stamp at `/opt/harness-versions.txt` records Vibe, opencode, and Node.
 | Reviewer (advanced) | subagent | Design reviews, late code-review rounds, final review |
 | Coder | subagent | Implements steps and review fixes/rebuttals |
 
-The Manager session carries the union of the subagents' permissions; each
-subagent file narrows it. `git push`, branch creation, and remote operations
-are denylisted for everyone.
+The effective tool policy is one global `[tools.*]` block in the generated
+`config.toml`: Vibe 3.1.5 ignores agent-file allow/deny lists, and an
+agent-level `permission` can only narrow the session's, so a per-agent
+policy would silently deny work in programmatic mode. `git push`, branch
+creation, and remote operations are denylisted for everyone; each agent's
+shell surface beyond that is instruction-only.
 
 ### Review loops
 
@@ -162,8 +177,11 @@ step runs `floor(n/2)` basic then `n - floor(n/2)` advanced rounds, with
 rebuttal/fixes. `verdict.py` decides first (`ship` on `Verdict: Ship.` or
 `Looks good. Ship.`, `fix` on `Verdict: fix …` or a numbered `Must fix`
 finding); if it exits 1, the Manager applies a safety-biased judgment fallback
-and records it in `summary.md`. An exhausted budget proceeds to the next phase
-and records the open findings; it never blocks forever.
+and records it in `summary.md`. Every design round commits its review file
+as `PDD design review round {n}`, even when that round exhausts the budget;
+an exhausted budget then records the open findings in `summary.md` under
+`PDD summary update` and proceeds to the next phase. It never blocks
+forever.
 
 ### State and resume
 
@@ -195,8 +213,8 @@ file is never mounted. The key is therefore never a file inside the container
 and never appears in the live-mounted checkout. It is still a container
 process environment variable (Vibe needs it to call the API), so it is visible
 in `docker inspect .Config.Env` to anyone with Docker access, and a shell
-command inside the container can read `/proc/self/environ`. Agent allowlists
-and instructions keep it out of commits; they are not a cryptographic
+command inside the container can read `/proc/self/environ`. Agent
+instructions keep it out of commits; they are not a cryptographic
 boundary.
 
 `env.txt` stays on disk until it is changed. Regenerate with a new
@@ -223,7 +241,10 @@ work tree.
 
 1. Open <https://chat.mistral.ai/code/extensions>.
 2. Click **Advanced**.
-3. Copy the Mistral key and export it as `MISTRAL_API_KEY` in the host shell.
+3. Copy the Mistral key into `~/.mistral.env` as
+   `export MISTRAL_API_KEY=<your key>` (create the file with an editor; set
+   `chmod 600 ~/.mistral.env`), and `source ~/.mistral.env` in every shell
+   that runs the SOP.
 
 The generator writes the key to the run directory's `env.txt`; the launcher
 refuses to start without it.
@@ -280,7 +301,7 @@ docker run --rm --entrypoint cat autonomous-pdd:latest /opt/harness-versions.txt
 | Symptom | Fix |
 | --- | --- |
 | `docker image autonomous-pdd:latest not found` | Run the absolute-path `setup.py` command the launcher prints, then re-run the launcher. Check `docker info` if the build fails. |
-| `MISTRAL_API_KEY is not set` | Get the key from <https://chat.mistral.ai/code/extensions> (**Advanced**), export it, re-run the generator, then the launcher. |
+| `MISTRAL_API_KEY is not set` | Get the key from <https://chat.mistral.ai/code/extensions> (**Advanced**), put it in `~/.mistral.env` (mode 600), `source ~/.mistral.env`, re-run the generator, then the launcher. |
 | `checkout_root is dirty` / wrong branch | Commit or stash and re-run, or fix `--checkout-root`. If `{checkout_root}.run/` exists, resume with the launcher only. |
 | `no git identity` | Pass `git_user_name`/`git_user_email`, or configure them in the checkout. |
 | `read_only_mount_paths entry does not exist` | Correct or remove the path; do not substitute an empty placeholder directory. |

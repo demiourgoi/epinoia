@@ -228,9 +228,9 @@ never appears in the live-mounted checkout. It is still a container process
 environment variable, because Vibe must call the API; it is visible in
 `docker inspect .Config.Env` to anyone with Docker access (who could equally
 `docker exec env`), and a shell command inside the container can read
-`/proc/self/environ`. Agent allowlists and instructions keep it out of
-commits; they are not a cryptographic boundary. Do not describe the key as
-unreadable inside the container.
+`/proc/self/environ`. Agent instructions keep it out of commits; they are
+not a cryptographic boundary. Do not describe the key as unreadable inside
+the container.
 
 ### The host checkout is live
 
