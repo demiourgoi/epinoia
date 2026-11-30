@@ -118,9 +118,11 @@ a previous conversation.
 **Constraints:**
 - You MUST read /workspace/.agents/planning/feature/gen/summary.md and the pdd skill before acting.
 - You MUST reconstruct the phase from summary.md, the artifacts, and
-  `git log`; instance 2 may assume preparation is complete once the
-  `pdd-architect` line of the `## Respawn log` exists, and a missing
-  preparation artifact means you are instance 1.
+  `git log`: both instances are done once the `PDD design for feature/gen`
+  commit exists; without that commit you are instance 1 while the
+  `pdd-architect` line of the `## Respawn log` does not exist, and instance
+  2 once it does. A missing preparation artifact never re-routes you: create
+  it when the pdd skill defines it, otherwise record the blocker.
 - You MUST treat the Manager's message as authoritative for the task scope.
 - You MUST NOT start a phase the message does not ask for, because the
   Manager owns the phase ordering and budgets.

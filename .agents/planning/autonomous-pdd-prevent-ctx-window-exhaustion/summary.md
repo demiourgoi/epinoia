@@ -470,3 +470,40 @@ section is appended.
   `test-run-review.sh` 87/0; `tests/test-install.sh` still fails 42 of 54
   because it drives `make install` (rc=127, `make: command not found`).
 
+## Judgement calls (implementation step 2, review round 2)
+
+Written by the step-2 fix Coder; detail in
+`implementation/step-2-review-v2-rebuttal.md` and the plan's Step 2 notes.
+Both must-fix findings are fixed; nothing rejected.
+
+- Must-fix 1: the architect template's Step 1 routing now states C5 rule 2's
+  two keys in order (design commit → both instances done; no commit and no
+  `pdd-architect` respawn-log line → instance 1; line present → instance 2)
+  and explicitly says a missing preparation artifact never re-routes the
+  instance. No artifact-presence test remains. The `pdd-architect` golden
+  fixture was regenerated.
+- Because the commit key now legitimately appears twice in that file
+  (Overview note and Step 1 routing rule), the existing commit-key
+  assertion pins the Overview's own `, which` continuation, and a new
+  assertion pins the routing clause — each still fails for its own reason
+  (mutation-verified in both directions).
+- Must-fix 2: the plan's Step 3 guidance and Step 2's deviation 1 text now
+  say the respawn sentence landed in Step 2 and must not be added to the
+  Basic context budgets bullet again. I left the `## Manager decisions`
+  section untouched because it belongs to the Manager; the plan text itself
+  is what the Step 3 coder reads, and it now matches the templates. The
+  Manager may mirror the ruling there if it prefers.
+- Four occurrence-count assertions per rendered file (reading-list header,
+  fresh-instance sentence, labelled `Respawn limits:` bullet, and the
+  sentence clause `respawn the Coder after`). The clause count is the one
+  that catches the review's failing case: a duplicate trimmed of its label
+  still trips it. Group 49 → 74 assertions, suite 736 → 761.
+- Round 1's three optional findings remain open, as the round-2 review
+  excluded them from the fix list.
+- The step's run-infrastructure notes still apply (`make` absent,
+  `bash`/`diff` denied by this session's approval callback,
+  `UV_CACHE_DIR=/workspace/.local/uv-cache`). Gates re-run after the fix:
+  `tests/run.sh` (autonomous-pdd 761/0), `uvx ruff check`,
+  `uvx ruff format --check`, `uvx mypy --python-version 3.11` (no Python
+  changed; clean).
+

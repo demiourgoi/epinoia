@@ -1073,6 +1073,19 @@ for RENDERED_NAME in manager-prompt.md \
         "$RENDERED_NAME lists all nine handover items"
     assert_file_grep 'You may be a fresh instance respawned mid-run' "$RENDERED" \
         "$RENDERED_NAME carries the fresh-instance sentence"
+    # A second home for any of these anchors is the design's single-home rule
+    # broken, and one grep per anchor cannot see a duplicate: a Step 3 coder
+    # appending the respawn sentence to the "- Review budgets:" bullet would
+    # leave every assertion above green. The last count pins the sentence
+    # itself, which also catches a duplicate trimmed of its label.
+    assert_eq 1 "$(grep -cE '^- Handover reading list, in this order, from' "$RENDERED")" \
+        "$RENDERED_NAME homes the handover reading list once"
+    assert_eq 1 "$(grep -cE 'You may be a fresh instance respawned mid-run' "$RENDERED")" \
+        "$RENDERED_NAME homes the fresh-instance sentence once"
+    assert_eq 1 "$(grep -cE '^- Respawn limits: respawn the Coder after' "$RENDERED")" \
+        "$RENDERED_NAME homes the Respawn limits bullet once"
+    assert_eq 1 "$(grep -cE 'respawn the Coder after' "$RENDERED")" \
+        "$RENDERED_NAME homes the respawn sentence once"
 done
 
 # The golden fixture renders the documented defaults 2/3, so a template that
@@ -1096,9 +1109,15 @@ for REVIEWER in pdd-reviewer-basic pdd-reviewer-advanced; do
         "$RENDERED" "$REVIEWER reads every previous rebuttal"
 done
 
-assert_file_grep 'PDD design for feature/gen` commit exists' \
+# The design commit key appears in the Overview note and in Step 1's routing
+# rule, so the assertion pins the Overview's own continuation instead of a
+# bare phrase both lines satisfy.
+assert_file_grep 'PDD design for feature/gen` commit exists, which' \
     "$GC_RUN/vibe/agents/pdd-architect.toml" \
     "the architect keys the two-instance split on the design commit"
+assert_file_grep 'without that commit you are instance 1 while' \
+    "$GC_RUN/vibe/agents/pdd-architect.toml" \
+    "the architect routes instance 1 on the design commit and the log line"
 assert_file_grep 'read all previous design review rounds and all their rebuttals' \
     "$GC_RUN/vibe/agents/pdd-architect.toml" \
     "the architect reads every previous design review and rebuttal"

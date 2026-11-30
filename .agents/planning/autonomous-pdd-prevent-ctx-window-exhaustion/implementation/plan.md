@@ -303,8 +303,9 @@ values).
      design asks for both the budgets-line extension and a labelled
      "Respawn limits" line in every rendered file; one uniform labelled
      bullet satisfies both without duplicating the sentence, keeps one home
-     per file, and leaves Step 3 free to extend the budgets line with
-     protocol detail.
+     per file, and leaves Step 3 free to add the protocol elsewhere — Step
+     3's guidance says so, and this step's occurrence-count assertions fail
+     if the sentence gains a second home.
   2. The design's sentence renders `round(s)` instead of `rounds`, the same
      precedent as C5 rule 7's log format, so a limit of 1 (Step 4's e2e
      launch runs both limits at 1) reads "1 coding round(s)" instead of
@@ -358,6 +359,43 @@ values).
      key and Step 6 reading, and the coder's reconstruction rule fails
      exactly those seven assertions (both reviewer variants, the architect
      twice, the coder once).
+- Review round 2 fix (advanced Reviewer, must-fix 1 and 2):
+  - must-fix 1: the architect Step 1 constraint no longer keys instance 1
+    on artifact presence. It states C5 rule 2's two keys in order — both
+    instances done once the `PDD design for {branch}` commit exists; without
+    that commit, instance 1 while the `pdd-architect` line of the
+    `## Respawn log` does not exist, instance 2 once it does — and adds that
+    a missing preparation artifact never re-routes the instance (it is
+    created when the pdd skill defines it, otherwise the blocker is
+    recorded). The `pdd-architect` fixture was regenerated. Because the
+    commit key now appears in both the Overview note and Step 1's routing
+    rule, the commit-key assertion pins the Overview's own continuation
+    (`… commit exists, which`) so Step 1's line cannot satisfy it, and a new
+    assertion pins the routing clause (`without that commit you are instance
+    1 while`).
+  - must-fix 2: the six-file loop gained four occurrence-count assertions
+    per file — reading-list header, fresh-instance sentence, labelled
+    `Respawn limits:` bullet, and the sentence clause `respawn the Coder
+    after` — so a second home for any anchor fails the suite. With the
+    routing assertion the group grows from 49 to 74 assertions and the
+    suite from 736 to 761. The plan text is fixed to match Step 2's
+    deviation 1: Step 3's guidance no longer asks for the respawn sentence
+    on the Basic context budgets bullet (it already landed here) and this
+    section's deviation 1 no longer promises Step 3 that extension.
+  - Mutation evidence: appending the design's respawn sentence to the
+    `- Review budgets:` bullet in `manager-prompt.md.tpl` fails
+    `manager-prompt.md homes the respawn sentence once` (`got '2', want
+    '1'`) while every other anchor assertion — including the labelled-bullet
+    count — still passes, plus the golden comparison; reverting the
+    architect Step 1 constraint to the artifact-presence wording fails the
+    new routing assertion and the Overview commit-key assertion plus the
+    golden comparison; deleting only the Overview commit sentence with
+    Step 1's key left intact fails only the commit-key assertion, which is
+    what the `, which` continuation is for.
+  - Round 1's three optional findings stay open, as the round-2 review
+    excluded them (the nine-item count's file scope, the fresh-instance
+    assertion's first-half-only pattern, and the earlier mutation bullets'
+    "and nothing else" phrasing).
 - Implications for later steps: Step 3 must leave the D4 list and the
   Respawn limits bullet alone and add the protocol elsewhere in the two
   manager files (their mermaid diagrams stay byte-identical); Step 4 adds
@@ -376,8 +414,12 @@ plus the Phase 1 1a/1b architect split and the Phase 6 re-read rule land in
 both manager files, with the workflow mermaid annotated identically in both.
 Implements C3's manager bullets and C5 rules 1-6 (R1-R5, R10).
 
-**Implementation guidance.** In `manager-prompt.md.tpl`: extend the Basic
-context budgets line, add the "Instance respawn protocol" subsection under
+**Implementation guidance.** In `manager-prompt.md.tpl`: the Basic context
+budgets bullet already carries the respawn sentence — Step 2 landed it as
+the labelled `- Respawn limits:` bullet (Step 2 deviation 1) and the
+occurrence-count assertions keep it single-homed — so extend that bullet at
+most with a pointer to the protocol subsection, never with the respawn
+sentence again. Add the "Instance respawn protocol" subsection under
 Phase details with rules 1-6 (naming, counters and the run-total-minus-log
 subtraction, retirement, final-review fresh pair, handover, review-trail
 naming), split Phase 1 into delegations 1a/1b with the single
