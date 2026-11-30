@@ -1129,6 +1129,81 @@ assert_file_grep 'reconstruct step m and round n from the plan' \
     "$GC_RUN/vibe/agents/pdd-coder.toml" \
     "the coder reconstructs the step and round from disk"
 
+group "gen_container_config.py: manager respawn protocol"
+
+# Design C5 rules 1-6 plus C3's Phase 1 split and Phase 6 re-read rule land in
+# both manager files: the prompt in its "Instance respawn protocol"
+# subsection, the agent file in the named steps that own each rule. Each rule
+# keeps its own bold name in both files, so a dropped or renamed rule fails
+# here even when the surrounding text survives. The limit assertions are the
+# second home of the rendered numbers on purpose: the Respawn limits bullet
+# pins the limits themselves, and these pin the numbers inside the rule that
+# applies them.
+GC_PROMPT="$GC_RUN/vibe/manager-prompt.md"
+assert_file_grep '^### Instance respawn protocol \(rules 1-6\)$' "$GC_PROMPT" \
+    "the manager prompt has the instance respawn protocol subsection"
+
+for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
+    MANAGER_FILE="$GC_RUN/vibe/$MANAGER_NAME"
+    for RULE in 'Instance naming and ordinals' 'Counters' 'Retirement' \
+        'Fresh final-review pair' 'Handover' 'Review-trail naming'; do
+        assert_file_grep "\*\*$RULE\.\*\*" "$MANAGER_FILE" \
+            "$MANAGER_NAME carries the $RULE rule"
+    done
+    # Rule 1's ordinal counts `## Respawn log` lines per agent config and rule
+    # 2's since-last-respawn value subtracts the logged retired rounds; both
+    # name the artifact they count, or a resumed Manager cannot rebuild them.
+    assert_file_grep '1 \+ the number of .## Respawn log. lines' "$MANAGER_FILE" \
+        "$MANAGER_NAME counts the ordinal from the respawn-log lines"
+    assert_file_grep 'run total minus the rounds recorded' "$MANAGER_FILE" \
+        "$MANAGER_NAME subtracts the retired rounds from the run total"
+    # Both numbers of the state most likely to drift: a swapped or hard-coded
+    # limit inside the rule that retires instances would survive the budgets
+    # assertions on the Respawn limits bullet. Pattern and fixture pairing are
+    # line-bound because the templates wrap the sentence.
+    assert_file_grep '3 review round\(s\) for each reviewer' "$MANAGER_FILE" \
+        "$MANAGER_NAME renders the reviewer limit inside the retirement rule"
+    assert_file_grep '2 coding round\(s\) for .pdd-coder.' "$MANAGER_FILE" \
+        "$MANAGER_NAME renders the Coder limit inside the retirement rule"
+    # The 1a/1b split: two separate spawn messages and one design commit after
+    # the second returns. A single-delegation design phase would still pass
+    # every other assertion in this group.
+    assert_file_grep 'Delegation 1a \(instance 1\)' "$MANAGER_FILE" \
+        "$MANAGER_NAME names delegation 1a as architect instance 1"
+    assert_file_grep 'Delegation 1b \(instance 2\)' "$MANAGER_FILE" \
+        "$MANAGER_NAME names delegation 1b as architect instance 2"
+    assert_file_grep 'once, after 1b returns' "$MANAGER_FILE" \
+        "$MANAGER_NAME commits the design once, after delegation 1b"
+    # Rule 4 forces the fresh pair below the limits; a Manager that only
+    # respawned at the limits would never start the final review fresh.
+    assert_file_grep 'fresh .pdd-coder. and' "$MANAGER_FILE" \
+        "$MANAGER_NAME spawns the fresh Coder for the final review"
+    # The Phase 6 re-read rule (R5): both halves, because re-reading one file
+    # and deriving the summary from memory is exactly the failure.
+    assert_file_grep '[Rr]e-read the latest .design/detailed-design.md. and' \
+        "$MANAGER_FILE" "$MANAGER_NAME re-reads the latest design before the PR summary"
+    assert_file_grep '.implementation/plan.md. from disk before writing .## PR summary.' \
+        "$MANAGER_FILE" "$MANAGER_NAME re-reads the plan from disk before the PR summary"
+    # The workflow diagram is annotated with the four respawn points design C3
+    # names; the byte-identical comparison elsewhere proves both files carry
+    # the same diagram, and this loop proves the diagram has them at all.
+    for POINT in '1a returns: instance 1 retires' 'retire, spawn a fresh coder' \
+        'retire the basic instance at' 'Fresh coder and fresh advanced reviewer'; do
+        assert_file_grep "$POINT" "$MANAGER_FILE" \
+            "$MANAGER_NAME marks a respawn point in the workflow diagram: $POINT"
+    done
+done
+
+# The limits inside the retirement rule must come from the arguments, not from
+# hard-coded defaults: the default fixture above cannot tell them apart.
+for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
+    MANAGER_FILE="$GC_LIMITS_RUN/vibe/$MANAGER_NAME"
+    assert_file_grep '1 review round\(s\) for each reviewer' "$MANAGER_FILE" \
+        "$MANAGER_NAME renders the explicit reviewer limit in the retirement rule"
+    assert_file_grep '4 coding round\(s\) for .pdd-coder.' "$MANAGER_FILE" \
+        "$MANAGER_NAME renders the explicit Coder limit in the retirement rule"
+done
+
 group "gen_container_config.py: read-only mount collisions"
 
 GC_COLLIDE="$GC_DIR/collide-checkout"

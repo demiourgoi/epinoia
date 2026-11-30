@@ -9,7 +9,7 @@ proofs. All repository paths are relative to the epinoia checkout.
 
 - [x] Step 1: parameter plumbing end to end (host scripts)
 - [x] Step 2: every-file rendered instructions (reading list + respawn limits)
-- [ ] Step 3: Manager respawn protocol in the two manager files
+- [x] Step 3: Manager respawn protocol in the two manager files
 - [ ] Step 4: respawn log trace + e2e assertions
 - [ ] Step 5: docs (SKILL.md, README.md, knowledge base) + skill validation
 - [ ] Step 6: end-to-end wiring demo with the real scripts
@@ -485,6 +485,128 @@ containing the protocol subsection with `{{...}}` substituted (respawn
 after 2 coding rounds / 3 review rounds), the 1a/1b phase text, and the
 annotated mermaid identical in both manager files (`diff` of the two
 extracted mermaid blocks is empty).
+
+**Implementation notes.** Done as planned: rules 1-6, the 1a/1b split and
+the Phase 6 re-read rule live in both manager files, the workflow diagram is
+annotated with the four respawn points in both, and 45 new hermetic
+assertions pin them. Deviations are the ones recorded below (the rule
+distribution between the two files, one added precedence clause, and the plan
+delegation in the agent file).
+
+- `manager-prompt.md.tpl`: the Basic context `- Respawn limits:` bullet
+  gained a one-line pointer to the new subsection, because the design's
+  respawn sentence stays single-homed on that bullet (Step 2, deviation 1).
+  New `### Instance respawn protocol (rules 1-6)` heads `## Phase details`,
+  with rules 1-6 as numbered items named exactly `Instance naming and
+  ordinals`, `Counters`, `Retirement`, `Fresh final-review pair`, `Handover`,
+  `Review-trail naming`. Phase 1 is now delegations 1a/1b with the single
+  `PDD design for {branch}` commit after 1b and the resume routing on that
+  commit plus the `pdd-architect` log line; Phase 5 points at rule 4; Phase 6
+  gained the re-read rule.
+- `pdd-manager.toml.tpl`: the same content in its named homes — Step 1
+  (`**Instance naming and ordinals.**`, `**Counters.**` with the
+  run-total-minus-log subtraction, and two new constraints), Step 2
+  (`**The 1a/1b split.**`, the routing, three new constraints), Step 3
+  (`**Retirement.**` with both rendered limits and a no-mid-delegation
+  constraint), Step 4 (the plan belongs to architect instance 2), Step 5
+  (`**Handover.**`, `**Review-trail naming.**`), Step 6
+  (`**Fresh final-review pair.**` and the re-read constraint beside the
+  `## PR summary` one). Its Basic context bullet gained the same pointer,
+  aimed at "Steps 1-6" because the file has no Phase details.
+- Workflow mermaid: the single architect node became `A1`/`A2` (1a/1b) with
+  the retirement on the edge between them, the coder edge labelled with the
+  rendered `{{max_coding_rounds_per_coder}}`, the basic→advanced edge with
+  `{{max_review_rounds_per_reviewer}}`, and the final-review node renamed
+  "Fresh coder and fresh advanced reviewer". Edge labels stay single-line:
+  only node labels use `<br>` in this diagram, and an edge label is the new
+  construct. The two blocks are byte-identical.
+- Golden fixtures: re-rendered with the documented "golden files" argument set
+  (branch `feature/gen`, budgets 4/3/2, mounts `/deps/alpha,/deps/beta`,
+  defaults 2/3 for the two new flags) into a scratch checkout and only the
+  `vibe/` subtree copied over `fixtures/golden-run/`; exactly
+  `manager-prompt.md` and `agents/pdd-manager.toml` changed, the other five
+  golden files are byte-identical to before the step.
+- New hermetic group `gen_container_config.py: manager respawn protocol`, 45
+  assertions (suite 761 → 806, 0 failures): the protocol heading (1); the six
+  rule names in each file (12); the ordinal formula's source and the
+  subtraction (4); both rendered limits inside the retirement rule (4);
+  delegation 1a and 1b by instance plus "once, after 1b returns" (6); the
+  fresh coder of the final pair (2); both halves of the re-read rule (4); the
+  four mermaid respawn points (8); and the same two limit assertions against
+  the explicit `4`/`1` fixture (4). Every pattern is line-bound because the
+  templates wrap the sentences.
+- Deviations:
+  1. The prompt keeps rules 1-6 in one subsection while the agent file
+     distributes them over Steps 1-6, which is what this section orders; the
+     rule names are shared verbatim so one file maps onto the other. Rule 2's
+     architect bullet only points at the routing ("Phase 1 states the
+     routing" / "Step 2 states the routing"), and Phase 5 only points at rule
+     4, so the routing keys and the fresh-pair statement keep one home per
+     file.
+  2. One sentence the design does not spell out: a dirty tree from an
+     interrupted 1a is that instance's partial work, re-delegating 1a appends
+     to it, and the phase still commits once, after 1b. Without it Phase 0's
+     "finish the interrupted round and commit with that phase's message"
+     collides with Phase 1's "never commit between 1a and 1b" for the mid-1a
+     case design review round 2 finding 5 was about.
+  3. Step 4's constraint states the plan belongs to architect instance 2. C5
+     rule 1 already lists the plan among instance 2's work, but the agent
+     file's Step 4 said only "Delegate to `pdd-architect`", which could be
+     read as a third instance.
+  4. Rule 7 (the `## Respawn log` write rule) is still absent as this section
+     orders, yet rules 1 and 2 already count its lines, so the protocol reads
+     as counting a log Step 4 will define. Noted for Step 4: add rule 7, do
+     not reword rules 1-2.
+- Tests: `make` is not installed in this sandbox, so the `make test` recipes
+  ran directly. `tests/run.sh`: `test-autonomous-pdd.sh` 806 tests / 0
+  failures (including the byte-for-byte golden comparison and the
+  byte-identical manager-mermaid assertion), `test-validate-skill.sh` 31/0,
+  `test-compute-diff.sh` 33/0, `test-run-review.sh` 87/0;
+  `tests/test-install.sh` still fails 42 of 54 (rc=127, `make: command not
+  found`), the sandbox gap Step 1 recorded. `uvx --cache-dir
+  /workspace/.local/uv-cache ruff check`, `… ruff format --check` and
+  `… mypy --python-version 3.11` over `skills/autonomous-pdd/scripts` are
+  clean (no Python changed). This session denies `bash …` and heredocs and
+  keeps the executable `tests/run.sh` (the suite file is mode 644), so the
+  suites ran through `tests/run.sh` filtered with `rg`, and scratch renders
+  live under the gitignored `.local/`.
+- Every new assertion was proved able to fail for its own reason by mutating
+  a template, running `tests/run.sh`, and restoring it (diff-verified clean
+  afterwards, and the fixtures were deliberately left untouched so a mutated
+  manager file also fails its golden comparison):
+  1. eight independent mutations in the prompt (heading reworded, ordinal
+     formula reworded away from "1 + the number of", subtraction reworded
+     away from "minus", the two limits swapped, `(instance 2)` dropped from
+     1b, "fresh" → "clean" for the final-pair coder, "from disk" dropped from
+     the plan re-read, and the coder respawn edge removed from the diagram)
+     produced exactly 13 failures: those nine group assertions, the two
+     explicit `4`/`1` limit assertions the swap also breaks, the
+     `manager-prompt.md` golden comparison and the byte-identical mermaid
+     comparison. No `agents/pdd-manager.toml` assertion failed, so the two
+     files' assertions are independent.
+  2. five independent mutations in the agent file (two rule names changed,
+     `(instance 1)` dropped, the reviewer limit's `(s)` dropped, the architect
+     split edge removed) produced exactly 8 failures: those five assertions
+     plus the agent golden comparison, the mermaid comparison and the
+     explicit reviewer-limit assertion. No `manager-prompt.md` assertion
+     failed.
+  3. hard-coding the two defaults inside the prompt's retirement rule renders
+     exactly like the default fixture: every default assertion, the golden
+     comparison and the mermaid comparison pass, and only the two explicit
+     `4`/`1` assertions fail — the reason that loop exists (the same lesson as
+     Step 2's deviation 4).
+- Open finding from design review round 4 (nice-to-have 1: the C3 sentence
+  covering the agent file's homes names neither the 1a/1b split nor the
+  fresh final pair) is resolved by placement as this section orders: the
+  split in Step 2, the pair in Step 6, both pinned by the new assertions. C3's
+  list was illustrative, not exhaustive.
+- Implications for later steps: Step 4 adds rule 7 (the log line format,
+  where the line is appended, which commit it rides) without touching rules
+  1-2, and regenerates both manager fixtures again. Any later mermaid label
+  must keep the case-insensitive `respawn the coder after` count at 1 (no
+  label may spell that phrase) and must avoid `^  [1-9]\. ` two-space
+  numbered lines, which the nine-item count reads as handover items. Step 5's
+  docs summarise the protocol; they do not repeat the rule text.
 
 ## Step 4: respawn log trace + e2e assertions
 

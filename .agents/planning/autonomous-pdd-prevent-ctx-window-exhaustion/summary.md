@@ -544,3 +544,48 @@ The one finding is fixed; nothing is rejected.
   `tests/run.sh` stays the way to run the suites (`make` still absent;
   `test-install.sh` still 42/54 on that gap).
 
+## Judgement calls (implementation step 3)
+
+Written by the step-3 Coder; detail in `implementation/plan.md` → Step 3 →
+Implementation notes. No corrections to earlier sections were needed; this
+section is appended.
+
+- The prompt keeps design C5 rules 1-6 in one "Instance respawn protocol"
+  subsection at the head of `## Phase details`; the agent file distributes
+  the same rules over its named steps (1: naming/ordinals/counters and the
+  subtraction, 2: the 1a/1b split and routing, 3: retirement, 4: the plan on
+  instance 2, 5: handover and review-trail naming, 6: the fresh final pair
+  and the Phase 6 re-read rule). Rule names are shared verbatim between the
+  files so the two placements map onto each other, and each rule has exactly
+  one home per file: rule 2's architect bullet points at Phase 1 for the
+  routing, and Phase 5 points at rule 4 for the fresh pair.
+- One added sentence (deviation 2 in the notes): a dirty tree from an
+  interrupted 1a is that instance's partial work, re-delegating 1a appends to
+  it, and the phase commits once after 1b. It resolves the collision between
+  Phase 0's "finish the interrupted round and commit with that phase's
+  message" and Phase 1's "never commit between 1a and 1b" for the mid-1a case
+  design review round 2 finding 5 was about; the design's error-handling
+  table covers the general case, not this one.
+- Rule 7 stays Step 4's content, as the plan orders, but rules 1-2 already
+  count `## Respawn log` lines and state the run-total-minus-log subtraction.
+  The protocol therefore reads as counting a log Step 4 will define; Step 4
+  must add rule 7 without rewording rules 1-2.
+- Phase 6's re-read rule is one bullet plus the agent file's sibling
+  constraint; both name `design/detailed-design.md` and
+  `implementation/plan.md`, "from disk", and "not from session memory", so R5
+  is auditable in both manager surfaces.
+- Design review round 4's open nice-to-have 1 (C3 named only some of the
+  agent file's homes for the protocol) is closed by placement: the split in
+  Step 2 and the fresh pair in Step 6, which the new assertions pin. No
+  design text changed; recorded here so the final review does not reopen it.
+- Run-infrastructure additions for later steps: this session's approval
+  callback denies `bash …` and heredocs (`python3 - <<'PY'` → `tool_denied`),
+  so ad-hoc Python runs as a script file written under the gitignored
+  `.local/` (`python3 /workspace/.local/step3/…`), `env MISTRAL_API_KEY=… …`
+  prefixing is allowed here (unlike the `UV_CACHE_DIR=…` prefix Step 2 hit),
+  and `cp -R` works for the fixture copy (`rm` stays denylisted). Gates after
+  the step: `tests/run.sh` (autonomous-pdd 806/0, validate-skill 31/0,
+  compute-diff 33/0, run-review 87/0, `test-install.sh` 42/54 on the missing
+  `make`) and `uvx --cache-dir /workspace/.local/uv-cache` ruff check, ruff
+  format --check, mypy 3.11 (clean, no Python changed).
+
