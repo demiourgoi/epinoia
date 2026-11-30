@@ -116,14 +116,15 @@ hermetic suite does) logs `-e PDD_MAX_CODING_ROUNDS_PER_CODER=4
   `launch_container.py` adds the flags, the two `given` fields (after
   `max_final_review_rounds`, so an old-format `params.json` names
   `max_coding_rounds_per_coder` first), and passes both to `run_env`.
-- Tests: 43 new assertions in the existing suite groups (suite 646 → 689
-  assertions). scaffold: explicit (`4`/`2`) and default (`2`/`3`)
+- Tests: 41 new assertions in the existing suite groups (suite 646 → 687
+  assertions; two more were added first and dropped in review round 1, see
+  the fix note below). scaffold: explicit (`6`/`7`) and default (`2`/`3`)
   `summary.md` lines; `0` and non-integer rejections on a fresh checkout
   with `assert_missing .agents`. generator: default `params.json` values and
   env-table rows, explicit `4`/`1` fixture writing both surfaces, `0` and
   non-integer rejections asserting no run directory is written. launcher:
-  `-e PDD_MAX_CODING_ROUNDS_PER_CODER=2` / `-e
-  PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=3` in the stub log, drift refusals for
+  `-e PDD_MAX_CODING_ROUNDS_PER_CODER=6` / `-e
+  PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=7` in the stub log, drift refusals for
   a drifted coding limit, a drifted reviewer limit, and a hand-written
   old-format `params.json` missing both keys (exit 2 naming
   `max_coding_rounds_per_coder`, no `docker run`, fixture restored
@@ -133,14 +134,17 @@ hermetic suite does) logs `-e PDD_MAX_CODING_ROUNDS_PER_CODER=4
   "env-var table") beyond the design's hermetic list — the design pins only
   the generator defaults, so nothing would otherwise prove the two new
   generator flags accept non-default values, which the design's
-  "parameters reach every surface" claim needs; the scaffold explicit case
-  and the launcher drift cases already cover non-default values on their
-  surfaces. (2) `make` is not installed in this run's sandbox, so `make
-  lint` / `make typecheck` / `make test` cannot execute; their exact recipes
+  "parameters reach every surface" claim needs. Non-default values are now
+  covered on all three surfaces: the scaffold explicit fixture (`6`/`7`),
+  the generator explicit fixture (`4`/`1`), and the launcher fixture, whose
+  run directory and `docker run` both carry `6`/`7`; the drift cases show
+  rejection, not delivery. (2) `make` is not installed in this run's
+  sandbox, so `make lint` / `make typecheck` / `make test` cannot execute;
+  their exact recipes
   were run instead: `uvx ruff check`, `uvx ruff format --check`, `uvx mypy
   --python-version 3.11` over `skills/autonomous-pdd/scripts`, and
   `tests/run.sh`. Result: ruff clean, mypy clean, 4 of 5 suites green
-  including `test-autonomous-pdd.sh` (689, 0 failures).
+  including `test-autonomous-pdd.sh` (687, 0 failures).
   `tests/test-install.sh` fails 42 of 54 both before and after this step
   because it drives `make install` (rc=127, `make: command not found`) — a
   sandbox gap, not a regression. (3) `uvx reuse lint` needs a system `file`
@@ -152,6 +156,25 @@ hermetic suite does) logs `-e PDD_MAX_CODING_ROUNDS_PER_CODER=4
   `REUSE.toml` is not in this step's Files touched). Flagged in `summary.md`
   for the Manager; this step adds no third-party content, so no annotation
   for the files it touched should change.
+- Review round 1 fix (basic Reviewer, must-fix finding 1): the first version
+  gave the scaffold fixture `4`/`2` and left the launcher fixture on the
+  defaults `2`/`3`, both colliding with other budgets in the same fixture,
+  so a transposed argument at `launch_container.py`'s `run_env` call or in
+  `scaffold_pdd.py`'s `render_summary` tuples still passed every assertion.
+  Both fixtures now use the unique pair `6`/`7` (run-dir generation,
+  `LAUNCH_ARGS`, and the two `-e` assertions), the golden fixture stays on
+  the documented defaults 2/3, and the drift (`5`/`1`) and old-format cases
+  are unchanged. Verified by mutation: substituting
+  `args.max_final_review_rounds` for the coding-round argument at the
+  `run_env` call fails only "passes the coding-round limit"; swapping the two
+  new positional arguments fails both `-e` assertions; substituting
+  `args.max_design_review_rounds` in the `render_summary` coding-round entry
+  fails "records max_coding_rounds_per_coder" (and the defaults case). The
+  optional finding was also fixed: the two launcher guard cases dropped
+  their `assert_file_not_grep '^run '` log assertions, which could not fail
+  (the stub is unreachable without `${LAUNCH_ENV[@]}`, and the drift guard
+  stops any value the validator would let through), leaving `assert_rc 2`
+  plus the `positive integer` stderr check as the real signals.
 - Implications for later steps: the two `values` entries are unused by the
   templates until Step 2, so this step renders byte-identical files and the
   golden comparison still passes untouched. The shared `$GC_RUN` fixture
@@ -166,7 +189,8 @@ hermetic suite does) logs `-e PDD_MAX_CODING_ROUNDS_PER_CODER=4
   already resolving. Old-format run directories are now refused by the drift
   guard, pinned by the new launcher case and already recorded as design
   Error Handling row 5. Step 1 demos verified with the real scripts on a
-  scratch checkout: `summary.md` lines 10-11 (`4`/`2`), `params.json` keys,
+  scratch checkout: `summary.md` lines 10-11 (`4`/`2`, the demo's own
+  values), `params.json` keys,
   env-table rows, `-e` flags, and a drifted
   `--max-review-rounds-per-reviewer` exiting 2 naming the field with no
   `docker run`.

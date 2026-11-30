@@ -364,3 +364,55 @@ earlier sections were needed; this section is appended.
   same annotation block) or the gap is accepted and recorded. Step 1 did not
   touch `REUSE.toml` because it is not in its Files touched list.
 
+## Manager decisions
+
+- Step 5's scope is extended to include the `REUSE.toml` annotation for
+  `.agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/**`, so
+  `uvx reuse lint` is a real gate for this branch instead of a known failure.
+  The step's plan section was not rewritten; this line is the authority.
+
+## Run infrastructure findings
+
+- The generated `pdd-reviewer-basic` agent cannot run in this container:
+  spawning it returns HTTP 400 from the provider with
+  `reasoning_effort max is not supported for this model, supported values:
+  high, low, medium`. The generated config pairs the basic reviewer with
+  `mistral-large-4-0` and `thinking = "max"`
+  (`skills/autonomous-pdd/harness/vibe/config.toml.tpl`, alias
+  `reviewer-basic`); the architect uses the same model at `thinking = "high"`
+  and works. This is a pre-existing defect in the harness template, not part
+  of this change's scope, so it is recorded here rather than fixed.
+- Workaround used for every basic review round of every step: a generic child
+  (`agents.spawn` without `config_name`) given the basic reviewer's role,
+  output contract, and file naming in its instructions. The substitution is
+  invisible in the artifacts except for this note; the reviews it produces are
+  ordinary `step-{m}-review-v{n}.md` files.
+
+## Judgement calls (implementation step 1, review round 1)
+
+Written by the step-1 fix Coder; detail in
+`implementation/step-1-review-v1-rebuttal.md` and the plan's Step 1
+Implementation notes. Both findings accepted and fixed; nothing rejected.
+
+- Must fix (value collisions): the scaffold explicit fixture and the launcher
+  fixture (run-dir generation, `LAUNCH_ARGS`, and the two `-e` assertions)
+  now carry the unique pair `6`/`7`; the golden fixture stays on the
+  documented defaults 2/3 and the drift (`5`/`1`) and old-format cases are
+  unchanged. Mutation-checked in the working tree and reverted: substituting
+  `args.max_final_review_rounds` at the `run_env` call fails only "passes the
+  coding-round limit", swapping the two new positional arguments fails both
+  `-e` assertions, and rendering the scaffold coding-round entry from
+  `args.max_design_review_rounds` fails "records max_coding_rounds_per_coder"
+  (plus the defaults case).
+- Optional (two unfailable log assertions): dropped. Running those guard
+  cases through `${LAUNCH_ENV[@]}` would not have made the assertion
+  meaningful, because the drift guard blocks any value the missing validator
+  would let through, so `assert_rc 2` plus the `positive integer` stderr
+  check are the real signals.
+- Assertion count corrected: 43 → 41 new assertions (suite 646 → 687). The
+  scripts are unchanged by this round; only the hermetic suite changed, so
+  ruff and mypy results carry over and were re-run clean, and
+  `tests/run.sh` gives `test-autonomous-pdd.sh: 687 tests, 0 failures` (4 of
+  5 suites OK; `test-install.sh` still fails 42/54 for the recorded missing
+  `make`).
+

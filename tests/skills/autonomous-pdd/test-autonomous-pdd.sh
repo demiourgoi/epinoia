@@ -591,8 +591,8 @@ run_split "$SCAFFOLD" \
     --max-design-review-rounds 4 \
     --max-impl-step-review-rounds 3 \
     --max-final-review-rounds 2 \
-    --max-coding-rounds-per-coder 4 \
-    --max-review-rounds-per-reviewer 2 \
+    --max-coding-rounds-per-coder 6 \
+    --max-review-rounds-per-reviewer 7 \
     --untracked-include ".local/" \
     --untracked-exclude "skip.txt" \
     --read-only-mount-paths "/deps/a,/deps/b" \
@@ -615,9 +615,9 @@ assert_file_grep "^- harness: vibe$" "$SC_PROJECT/summary.md" "records harness"
 assert_file_grep "^- max_design_review_rounds: 4$" "$SC_PROJECT/summary.md" "records max_design_review_rounds"
 assert_file_grep "^- max_impl_step_review_rounds: 3$" "$SC_PROJECT/summary.md" "records max_impl_step_review_rounds"
 assert_file_grep "^- max_final_review_rounds: 2$" "$SC_PROJECT/summary.md" "records max_final_review_rounds"
-assert_file_grep "^- max_coding_rounds_per_coder: 4$" "$SC_PROJECT/summary.md" \
+assert_file_grep "^- max_coding_rounds_per_coder: 6$" "$SC_PROJECT/summary.md" \
     "records max_coding_rounds_per_coder"
-assert_file_grep "^- max_review_rounds_per_reviewer: 2$" "$SC_PROJECT/summary.md" \
+assert_file_grep "^- max_review_rounds_per_reviewer: 7$" "$SC_PROJECT/summary.md" \
     "records max_review_rounds_per_reviewer"
 assert_file_grep "^- checkout_root: $SC_CHECKOUT$" "$SC_PROJECT/summary.md" "records checkout_root"
 assert_file_grep "^- untracked_include: \.local/$" "$SC_PROJECT/summary.md" "records untracked_include"
@@ -1271,6 +1271,8 @@ run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
     --max-design-review-rounds 4 \
     --max-impl-step-review-rounds 3 \
     --max-final-review-rounds 2 \
+    --max-coding-rounds-per-coder 6 \
+    --max-review-rounds-per-reviewer 7 \
     --read-only-mount-paths "$LAUNCH_DIR/ro-src/dep"
 assert_rc 0 "the launch fixture's run directory generates"
 
@@ -1280,6 +1282,7 @@ LAUNCH_ENV=(env -u MISTRAL_API_KEY PATH="$LAUNCH_BIN:$PATH" HOME="$LAUNCH_HOME" 
 LAUNCH_ARGS=(--checkout-root "$LAUNCH_CHECKOUT" --project-git-branch feature/login \
     --project-git-repo "$LAUNCH_SRC" --max-design-review-rounds 4 \
     --max-impl-step-review-rounds 3 --max-final-review-rounds 2 \
+    --max-coding-rounds-per-coder 6 --max-review-rounds-per-reviewer 7 \
     --read-only-mount-paths "$LAUNCH_DIR/ro-src/dep")
 LAUNCH_UID_GID="$(id -u):$(id -g)"
 
@@ -1328,9 +1331,9 @@ assert_file_grep '-e PDD_MAX_IMPL_STEP_REVIEW_ROUNDS=3' "$LAUNCH_LOG" \
     "passes the step budget"
 assert_file_grep '-e PDD_MAX_FINAL_REVIEW_ROUNDS=2' "$LAUNCH_LOG" \
     "passes the final budget"
-assert_file_grep '-e PDD_MAX_CODING_ROUNDS_PER_CODER=2' "$LAUNCH_LOG" \
+assert_file_grep '-e PDD_MAX_CODING_ROUNDS_PER_CODER=6' "$LAUNCH_LOG" \
     "passes the coding-round limit"
-assert_file_grep '-e PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=3' "$LAUNCH_LOG" \
+assert_file_grep '-e PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=7' "$LAUNCH_LOG" \
     "passes the reviewer-round limit"
 assert_file_grep "-v $LAUNCH_CHECKOUT:/workspace:rw,z" "$LAUNCH_LOG" \
     "mounts the workspace read-write"
@@ -1682,20 +1685,15 @@ run_split "$LAUNCH" --checkout-root "$LAUNCH_CHECKOUT" \
 assert_rc 2 "a zero launcher budget exits 2"
 assert_err_grep 'positive integer' "explains the positive integer requirement"
 
-: > "$LAUNCH_LOG"
 run_split "$LAUNCH" --checkout-root "$LAUNCH_CHECKOUT" \
     --project-git-branch feature/login --max-coding-rounds-per-coder 0
 assert_rc 2 "a zero launcher coding-round limit exits 2"
 assert_err_grep 'positive integer' "explains the launcher coding-round integer requirement"
-assert_file_not_grep '^run ' "$LAUNCH_LOG" \
-    "does not start with a zero launcher coding-round limit"
 
 run_split "$LAUNCH" --checkout-root "$LAUNCH_CHECKOUT" \
     --project-git-branch feature/login --max-review-rounds-per-reviewer x
 assert_rc 2 "a non-integer launcher reviewer-round limit exits 2"
 assert_err_grep 'positive integer' "explains the launcher reviewer-round integer requirement"
-assert_file_not_grep '^run ' "$LAUNCH_LOG" \
-    "does not start with a non-integer launcher reviewer-round limit"
 
 run_split "$LAUNCH" --unknown
 assert_rc 2 "an unknown launcher option exits 2"
