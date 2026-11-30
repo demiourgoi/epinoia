@@ -351,3 +351,10 @@ material.
 Re-run `gen_container_config.py` with the same branch, budgets, and
 read-only paths you pass to the launcher. The drift guard exists so an
 unattended run cannot use two budget sets.
+
+### `env.txt` is not ignored in a wrapping repository
+
+The generator exits 2 when `{checkout_root}.run/env.txt` would sit inside a
+git work tree that does not ignore it, and removes any existing `env.txt`.
+Add `*.run/` or `env.txt` to that repository's `.gitignore`, or move the
+checkout outside any git work tree; the file holds the live API key.

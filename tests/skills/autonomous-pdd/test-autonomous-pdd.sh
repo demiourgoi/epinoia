@@ -1037,6 +1037,43 @@ assert_rc 0 "the generator still succeeds without the key"
 assert_err_grep 'MISTRAL_API_KEY is not set' "warns that the key is missing"
 assert_missing "$GC_NOKEY_RUN/env.txt" "removes a stale env.txt"
 
+group "gen_container_config.py: env.txt placement in a wrapper work tree"
+
+GC_WRAPPER="$GC_DIR/wrapper-repo"
+GC_WRAPPER_CHECKOUT="$GC_WRAPPER/checkouts/wrap"
+GC_WRAPPER_RUN="${GC_WRAPPER_CHECKOUT}.run"
+new_repo "$GC_WRAPPER"
+mkdir -p "$GC_WRAPPER/checkouts"
+git clone --no-local "$GC_WRAPPER" "$GC_WRAPPER_CHECKOUT" >/dev/null 2>&1
+git -C "$GC_WRAPPER_CHECKOUT" checkout -q -b feature/wrap
+mkdir -p "$GC_WRAPPER_CHECKOUT/.agents/planning/feature/wrap"
+
+run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+    --checkout-root "$GC_WRAPPER_CHECKOUT" \
+    --project-git-branch feature/wrap
+assert_rc 2 "an unignored env.txt inside a wrapper repo exits 2"
+assert_err_grep 'is not ignored there' "explains the unignored env.txt"
+assert_err_grep "add '\*\.run/' or 'env\.txt'" "names the gitignore remedy"
+assert_missing "$GC_WRAPPER_RUN/env.txt" "writes no key into the wrapper work tree"
+
+printf 'MISTRAL_API_KEY=stale\n' > "$GC_WRAPPER_RUN/env.txt"
+run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+    --checkout-root "$GC_WRAPPER_CHECKOUT" \
+    --project-git-branch feature/wrap
+assert_rc 2 "a repeated unsafe placement exits 2"
+assert_missing "$GC_WRAPPER_RUN/env.txt" \
+    "removes a stale key from the unsafe work tree"
+
+printf '*.run/\n' > "$GC_WRAPPER/.gitignore"
+run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+    --checkout-root "$GC_WRAPPER_CHECKOUT" \
+    --project-git-branch feature/wrap
+assert_rc 0 "an ignored run directory exits 0"
+assert_exists "$GC_WRAPPER_RUN/env.txt" \
+    "writes env.txt when the wrapper repo ignores it"
+assert_mode 600 "$GC_WRAPPER_RUN/env.txt" \
+    "the ignored env.txt stays mode 600"
+
 group "gen_container_config.py: guards"
 
 run_split "$GEN_CONFIG" --help
@@ -1753,6 +1790,12 @@ assert_file_not_grep 'never exists inside the container' "$SKILL_DIR/README.md" 
     "the manual does not repeat the overstated key-file claim"
 assert_file_not_grep 'stays out of `docker inspect`' "$SKILL_DIR/README.md" \
     "the manual does not claim the key is absent from docker inspect"
+assert_file_grep 'git work tree' "$SKILL_DIR/README.md" \
+    "the manual names the unsafe-wrapper work tree error"
+assert_file_grep 'git work tree' "$SKILL_DIR/SKILL.md" \
+    "the SOP troubleshooting names the unsafe-wrapper work tree error"
+assert_file_grep 'off disk' "$SKILL_DIR/README.md" \
+    "the manual documents removing env.txt after a run"
 
 group "setup.py: local install"
 
@@ -1792,6 +1835,21 @@ assert_grep '^Installed vibe templates: ' "prints the installed template path"
 assert_grep 'autonomous-pdd:v0\.1\.0' "builds the versioned image"
 assert_file_grep "^build .*$REPO_ROOT/skills$" "$SETUP_LOG" \
     "builds from the repository skills context"
+
+group "setup.py: reinstall replaces the installed tree"
+
+printf 'stale\n' > "$SETUP_TARGET/.agents/skills/autonomous-pdd/scripts/obsolete.py"
+printf 'stale\n' > "$SETUP_TARGET/.vibe/autonomous-pdd/obsolete.tpl"
+: > "$SETUP_LOG"
+run_split env PATH="$LAUNCH_BIN:$PATH" DOCKER_STUB_LOG="$SETUP_LOG" \
+    "$SETUP" "$SETUP_TARGET"
+assert_rc 0 "the reinstall exits 0"
+assert_missing "$SETUP_TARGET/.agents/skills/autonomous-pdd/scripts/obsolete.py" \
+    "removes a stale skill file on reinstall"
+assert_missing "$SETUP_TARGET/.vibe/autonomous-pdd/obsolete.tpl" \
+    "removes a stale harness file on reinstall"
+assert_exists "$SETUP_TARGET/.agents/skills/autonomous-pdd/SKILL.md" \
+    "keeps the current skill files on reinstall"
 
 group "setup.py: global install"
 

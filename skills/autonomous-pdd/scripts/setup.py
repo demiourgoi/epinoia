@@ -114,30 +114,53 @@ def copy_tree(source: Path, destination: Path) -> None:
         die(3, f"failed to install into {destination}: {exc}")
 
 
+def replace_tree(source: Path, destination: Path) -> None:
+    """Replace a previous install; the destination is installer-owned."""
+    try:
+        if destination.is_symlink() or destination.is_file():
+            destination.unlink()
+        elif destination.exists():
+            shutil.rmtree(destination)
+    except OSError as exc:
+        die(3, f"failed to replace the previous install at {destination}: {exc}")
+    copy_tree(source, destination)
+
+
 def install_skill(skills_root: Path) -> Path:
-    destination = (skills_root / SKILL_NAME).resolve()
+    destination = (skills_root / SKILL_NAME).absolute()
+    resolved = destination.resolve()
     source = SKILL_DIR
-    if destination == source:
+    if resolved == source:
         print(f"{PROG}: skill already installed at {destination}", file=sys.stderr)
         return destination
-    if destination.is_relative_to(source) or source.is_relative_to(destination):
+    if resolved.is_relative_to(source) or source.is_relative_to(resolved):
         die(
             2,
             f"cannot install the skill into itself: {destination}",
         )
-    copy_tree(source, destination)
+    replace_tree(source, destination)
     return destination
 
 
 def install_harness(harness: str, vibe_root: Path) -> Path:
-    source = SKILL_DIR / "harness" / harness
+    source = (SKILL_DIR / "harness" / harness).resolve()
     if not source.is_dir():
         die(
             3,
             f"the skill installation is incomplete; missing harness templates: {source}",
         )
-    destination = vibe_root / SKILL_NAME
-    copy_tree(source, destination)
+    destination = (vibe_root / SKILL_NAME).absolute()
+    resolved = destination.resolve()
+    if (
+        resolved == source
+        or resolved.is_relative_to(source)
+        or source.is_relative_to(resolved)
+    ):
+        die(
+            2,
+            f"cannot install the harness templates into themselves: {destination}",
+        )
+    replace_tree(source, destination)
     return destination
 
 

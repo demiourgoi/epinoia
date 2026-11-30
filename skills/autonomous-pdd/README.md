@@ -57,10 +57,11 @@ python3 skills/autonomous-pdd/scripts/setup.py -g
   `{checkout_root}.run/vibe/` for each run, never installed statically.
 
 It then calls `scripts/build_image.py`, which builds and tags
-`autonomous-pdd:v{VERSION}` and `autonomous-pdd:latest`. `-harness vibe` is
-the only accepted value today; any other value exits with an explicit error.
-The repository's `make install` also copies the skill into a target project
-without building the image.
+`autonomous-pdd:v{VERSION}` and `autonomous-pdd:latest`. Re-running setup
+replaces those two `autonomous-pdd` directories, so files removed in a newer
+version do not linger. `-harness vibe` is the only accepted value today; any
+other value exits with an explicit error. The repository's `make install`
+also copies the skill into a target project without building the image.
 
 ## Parameters
 
@@ -188,13 +189,23 @@ command inside the container can read `/proc/self/environ`. Agent allowlists
 and instructions keep it out of commits; they are not a cryptographic
 boundary.
 
+`env.txt` stays on disk until it is changed. Regenerate with a new
+`MISTRAL_API_KEY` to overwrite it, or regenerate with the key unset to remove
+it. After a run, delete `{run_dir}/env.txt` if you want the key off disk;
+rotating the key means regenerating the run configuration with the new key
+exported.
+
 ### Run directory
 
 `{checkout_root}.run/` is a sibling of the checkout, never inside it. Only its
 `vibe/` subtree (config, agent files, Manager prompt, session logs, and
 `export.json`) is mounted at `/home/agent/.vibe`. `env.txt` and the host-only
 `params.json` sit beside it, unmounted, so the key and the parameter record
-cannot leak into the agents' commits.
+cannot leak into the agents' commits. If the run directory would sit inside
+another git work tree and `env.txt` is not ignored there, the generator exits
+2 and removes any existing `env.txt`, naming the fix: add `*.run/` or
+`env.txt` to that repository's `.gitignore`, or move the checkout outside any
+work tree.
 
 ## How-to
 

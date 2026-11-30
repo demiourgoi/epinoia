@@ -848,6 +848,24 @@ validator, `make test`, and `uvx reuse lint` all green in one pass.
 - Implications: Step 8's E2E suite drives the installed scripts and the real
   image; `make install` ships the complete skill; the README's Vibe update
   procedure is the documented bump path.
+- Review round 1 (`step-7-review-v1.md`): verdict `fix 1 first`.
+  - Finding 1 (Should fix): fixed the unguarded `env.txt` placement.
+    `gen_container_config.py` now checks whether the run directory is inside
+    a git work tree and whether `env.txt` is ignored there; an unsafe,
+    unignored placement exits 2 with the `.gitignore`/move remedy and
+    removes any existing `env.txt`, so a live key cannot sit one
+    `git add -A` from a commit. The deliberate gitignored case still runs.
+    New fixtures cover the wrapper-repo failure, the stale-key removal, and
+    the ignored success; the README "Run directory" section and the SKILL.md
+    troubleshooting name the error.
+  - Finding 2 (Nice to have): the README's "API key boundary" now documents
+    removing `env.txt` after a run and rotating it by regenerating with the
+    new key (or with the key unset).
+  - Finding 3 (Nice to have): `setup.py` now replaces the installer-owned
+    skill and harness directories instead of merging into them, so an
+    upgrade cannot leave stale removed files; a reinstall fixture covers
+    the stale-script and stale-template cases.
+  The suite is now 719 checks; see `step-7-review-v1-rebuttal.md`.
 
 ## Step 8: End-to-end suite and full validation
 

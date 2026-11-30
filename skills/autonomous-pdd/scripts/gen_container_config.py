@@ -29,9 +29,11 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn
 
 # Importing the shared helper must not leave a __pycache__ directory in the
 # installed skill tree; that would be an unannotated generated file.
@@ -93,7 +95,7 @@ REVIEWER_VARIANTS = (
 )
 
 
-def die(status: int, message: str) -> None:
+def die(status: int, message: str) -> NoReturn:
     print(f"{PROG}: {message}", file=sys.stderr)
     sys.exit(status)
 
@@ -197,6 +199,55 @@ def write_private_file(path: Path, content: str) -> None:
         die(3, f"failed to write {path}: {exc}")
 
 
+def run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ["git", *args],
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            errors="surrogateescape",
+            check=False,
+        )
+    except OSError as exc:
+        die(3, f"cannot run git to check the env.txt placement: {exc}")
+
+
+def check_env_placement(env_path: Path) -> None:
+    """Refuse to leave a live key where an unrelated repository can commit it.
+
+    The default checkout layout puts the run directory outside every work
+    tree, but a custom checkout_root may sit inside a wrapper repository. In
+    that case env.txt is untracked unless the wrapper ignores it, and a plain
+    `git add -A` would stage the live API key.
+    """
+    run_dir = env_path.parent
+    inside = run_git(["rev-parse", "--is-inside-work-tree"], run_dir)
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        return
+    ignored = run_git(["check-ignore", "-q", "--", env_path.name], run_dir)
+    if ignored.returncode == 0:
+        return
+
+    top = run_git(["rev-parse", "--show-toplevel"], run_dir).stdout.strip()
+    top_display = top or str(run_dir)
+    try:
+        env_path.unlink(missing_ok=True)
+    except OSError as exc:
+        print(
+            f"{PROG}: warning: cannot remove the unsafe {env_path}: {exc}",
+            file=sys.stderr,
+        )
+    die(
+        2,
+        f"{env_path} would be inside the git work tree {top_display} and is not "
+        "ignored there; add '*.run/' or 'env.txt' to that repository's "
+        ".gitignore, or move the checkout outside any git work tree, because "
+        "env.txt holds the live MISTRAL_API_KEY (an existing env.txt was "
+        "removed)",
+    )
+
+
 def write_env_file(run_dir: Path) -> None:
     env_path = run_dir / "env.txt"
     key = os.environ.get("MISTRAL_API_KEY", "")
@@ -215,6 +266,7 @@ def write_env_file(run_dir: Path) -> None:
         return
     if "\n" in key or "\r" in key:
         die(2, "MISTRAL_API_KEY must not contain a newline")
+    check_env_placement(env_path)
     write_private_file(env_path, f"MISTRAL_API_KEY={key}\n")
 
 
