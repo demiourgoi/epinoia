@@ -186,3 +186,49 @@ findings and all four nice-to-haves were fixed (none rejected):
   rendered-content assertions and golden fixtures catch the other
   direction).
 - `## Project parameters` above remains byte-identical (append-only edits).
+
+## Judgement calls (part 2: design review round 2 rebuttal)
+
+Rebuttal to `design/detailed-design-review-v2.md` is in
+`design/detailed-design-review-v2-rebuttal.md`; the revision under review is
+archived verbatim as `design/detailed-design-r2.md` and the canonical
+`design/detailed-design.md` was revised in place. All five must-fix
+findings and both optional wording items were fixed; none rejected.
+
+- Finding 1 (counter not closed): the coder counter's fix-round event is
+  now defined by the delegation's artifact — +1 per
+  `implementation/step-{m}-review-v{n}-rebuttal.md` /
+  `summary-review-v{n}-rebuttal.md` (committed or dirty) — which is 1:1
+  with coder fix delegations and closed under budget exhaustion (no
+  rebuttal written), judgment-fallback fix (rebuttal written), and failed
+  delegations (nothing written). `verdict.py` dropped from C's
+  reconstruction entirely. Chosen over verdict-based counting because the
+  rebuttal file is the delegation's own output, so the count cannot diverge
+  from what a session actually served.
+- Finding 2 (missing subtraction): C5 rule 2 now states that its counts are
+  per-run totals and the since-last-respawn value = run_total − retired
+  rounds recorded in the `## Respawn log`, making the log part of the
+  counter state on resume; the Error Handling resume row repeats the
+  formula.
+- Finding 3 (architect split unauditable): rule 7 now logs the 1a→1b
+  transition (`- pdd-architect instance 1 retired after 1 round(s)`, one
+  round = one delegation), appended when 1a returns and riding the
+  `PDD design for {branch}` commit; the e2e trace assertion requires the
+  `pdd-architect` line in every live run in addition to the final-review
+  pair.
+- Finding 4: C3's architect bullet now puts the `PDD design for {branch}`
+  commit key into the architect template's two-instance note, so the
+  hermetic assertion matches the component description.
+- Finding 5 (mid-1a interruption misrouting): the split no longer keys on
+  file presence; it keys on the design commit plus the `pdd-architect` log
+  line (committed or dirty). No line + no commit → instance 1 (re-delegating
+  1a is safe because honing/research append); line present + no commit →
+  instance 2. This reuses the rule-7 marker as the "1a complete" signal, so
+  no new artifact type or commit was introduced.
+- Nice-to-have 6: C3 now names the real per-file anchor for the D4 list
+  ("Read … summary.md first" line in the agent templates; the
+  "Project parameters:" line in the manager prompt) and gives the list a
+  single home per file (Basic context only).
+- Nice-to-have 7: rule 7 now states the final-review fresh pair's two log
+  lines ride the first `PDD final review round {n}` commit.
+- `## Project parameters` above remains byte-identical (append-only edits).

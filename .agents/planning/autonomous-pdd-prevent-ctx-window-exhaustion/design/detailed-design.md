@@ -212,8 +212,12 @@ All instructions are added to the templates under
 rendered file — `manager-prompt.md.tpl` and all four agent templates
 (`pdd-manager.toml.tpl`, `pdd-architect.toml.tpl`, `pdd-coder.toml.tpl`,
 `pdd-reviewer.toml.tpl`, the latter rendered twice as the two reviewer
-variants, giving five agent files) — gains in its Basic context, after the
-existing "Read `{project_dir}`/summary.md first" line:
+variants, giving five agent files) — gains the list in its Basic context,
+with a single home per file: after the existing
+"Read `{project_dir}`/summary.md first" line in the four agent templates,
+and after the "Project parameters: {{project_dir}}/summary.md
+(`## Project parameters`)" line in `manager-prompt.md.tpl` (whose Basic
+context has no "Read … first" line):
 
 - the handover reading list (fixed order, see Data Models D4) plus one
   sentence: "You may be a fresh instance respawned mid-run; reconstruct
@@ -223,10 +227,6 @@ existing "Read `{project_dir}`/summary.md first" line:
   — next to the review budgets. (Today only `manager-prompt.md.tpl`,
   `pdd-manager.toml.tpl`, and `pdd-reviewer.toml.tpl` render `{{max_*}}`
   budgets; the architect and coder templates gain the line.)
-
-`manager-prompt.md.tpl`'s Phase details carry the same D4 reading list for
-the Manager session itself, so the Manager and every subagent read the same
-handover set.
 
 - `manager-prompt.md.tpl` and `pdd-manager.toml.tpl` (they must keep
   byte-identical workflow mermaid diagrams — a test asserts it):
@@ -249,7 +249,10 @@ handover set.
 - `pdd-architect.toml.tpl`: Overview and Step 1 note that the Manager
   spawns two instances (preparation, then design/rebuttals/plan) and that
   each instance must first reconstruct the phase from `summary.md` +
-  `git log`; Step 6 (review rebuttals) additionally requires reading
+  `git log`; the note also states that instance 2 may assume preparation is
+  complete once the `PDD design for {branch}` commit — or the
+  `pdd-architect` line in the `## Respawn log` (C5 rule 7) — exists; Step 6
+  (review rebuttals) additionally requires reading
   `design/detailed-design-review-v{1..n}.md` and their
   `-rebuttal.md` files, and the previous design revision
   `design/detailed-design-r{J}.md` for deltas.
@@ -308,30 +311,42 @@ respawn observable in `summary.md`:
    message also states the rounds the previous instance served, the exact
    input files (the handover read list, D4), the output file(s), and the
    acceptance checks.
-2. **Counters (derived state, never context state).**
-   - Coder coding-round counter C: +1 for each `PDD implementation step {m}`
-     commit (one coder delegation), plus +1 for each round whose review file
-     is `implementation/step-{m}-review-v{n}.md` **or**
-     `summary-review-v{n}.md` and whose `verdict.py` result is `fix` (the
-     fix+rebuttal coder delegation). `design/detailed-design-review-v{n}.md`
-     files **never** count toward C: their fix rounds are Architect
-     delegations (rebuttal + design revision), not coder ones. Verdicts are
-     re-runnable: `python3 /opt/skills/verdict.py <review-file>` on each of
-     those step/final review files reproduces them.
-   - Reviewer counter R per reviewer config: +1 per review file that config
-     authored. Basic authored `implementation/step-{m}-review-v{n}.md` for
+2. **Counters (derived state, never context state).** Rule 2's counts are
+   per-run totals. The since-last-respawn value that rule 3 compares against
+   the limit is `run_total − (sum of the rounds recorded for retired
+   instances of that config in the `## Respawn log`, rule 7)`, so the log
+   is part of the counter state on resume.
+   - Coder coding-round counter C (run total): +1 for each
+     `PDD implementation step {m}` commit (one coder delegation), **plus +1
+     per existing `implementation/step-{m}-review-v{n}-rebuttal.md` or
+     `summary-review-v{n}-rebuttal.md`** (committed or merely dirty in the
+     working tree). The rebuttal file is the fix-round event because it is
+     1:1 with coder fix delegations: every fix+rebuttal delegation writes
+     exactly one (the Manager prompt's phases 4-5 and the coder template's
+     step 2 require it also for rejected findings), a budget-exhausted final
+     round writes none, a `verdict.py` exit-1 round that the judgment
+     fallback decides as fix writes one, and a failed/empty delegation
+     writes none. `design/detailed-design-review-v{n}.md` rebuttals
+     (`design/detailed-design-review-v{n}-rebuttal.md`) **never** count
+     toward C: their fix rounds are Architect delegations, not coder ones.
+     `verdict.py` is not part of C's reconstruction.
+   - Reviewer counter R per reviewer config (run total): +1 per review file
+     that config authored. Basic authored
+     `implementation/step-{m}-review-v{n}.md` for
      `n <= floor(max_impl_step_review_rounds/2)`; advanced authored
      `design/detailed-design-review-v{n}.md`, step reviews with larger n,
      and `summary-review-v{n}.md`. Reconstruct by listing the review files
      and applying the split rule.
-   - Architect: no counter — the split keys on the `PDD design for {branch}`
-     commit, the same key the phase grammar already uses: if that commit
-     exists, both architect instances are done; if it does not and the
-     preparation artifacts are incomplete (`idea-honing.md` empty or
-     `research/` without files), spawn instance 1; otherwise spawn instance
-     2. An interrupted, uncommitted design is finished and committed by
-     phase 0 first (creating the commit), so the interrupt case stays inside
-     the rule.
+   - Architect: no numeric counter — the split keys on the
+     `PDD design for {branch}` commit plus the rule-7 log marker: if the
+     commit exists, both architect instances are done; if it does not and
+     the `## Respawn log` contains no `pdd-architect instance 1 retired`
+     line (committed **or** dirty), spawn instance 1 — 1a is incomplete or
+     never started, and re-delegating 1a is safe because honing appends
+     Q/A pairs and research appends one file per topic; if the log line is
+     present but the commit is not, spawn instance 2 (1a done, 1b
+     interrupted — phase 0 finishes and commits 1b's work as the design
+     commit, creating it).
 3. **Retirement.** Before each delegation: if the config's counter has
    reached its limit, retire the current instance (let the in-flight
    delegation finish and be committed first — never retire mid-delegation),
@@ -359,14 +374,22 @@ respawn observable in `summary.md`:
    cannot lose it.
 7. **On-disk trace.** At every retirement/respawn the Manager appends one
    line to a `## Respawn log` section of `summary.md` (appended below
-   `## Project parameters`, committed with the same grammar commit as the
-   round that triggered it, via the existing `git add -f {project_dir}`):
+   `## Project parameters`, via the existing `git add -f {project_dir}`):
    `- {agent_config} instance {ordinal} retired after {rounds} round(s)`.
-   With both limits at 1, every live run records at least the final-review
-   fresh pair (rule 4 / R4), so the protocol is observable in the artifacts,
-   not only in the prompt. On resume the Manager cross-checks the log
-   against the counters reconstructed per rule 2; a mismatch is a judgement
-   call recorded in `summary.md`.
+   One round = one delegation for every config, including the architect: at
+   the 1a→1b boundary the Manager appends
+   `- pdd-architect instance 1 retired after 1 round(s)` when 1a returns
+   (the line is visible as a dirty change on resume) and it rides the
+   `PDD design for {branch}` commit; the split is unconditional, so this
+   line is deterministic in every run. For coder/reviewer respawns the line
+   rides the same grammar commit as the round that triggered it; the
+   final-review fresh pair's two lines are appended at loop start and ride
+   the first `PDD final review round {n}` commit. With both limits at 1,
+   every live run records at least the final-review pair (rule 4 / R4), so
+   the protocol is observable in the artifacts, not only in the prompt. On
+   resume the Manager cross-checks the log against the counters
+   reconstructed per rule 2 (run total minus logged retired rounds); a
+   mismatch is a judgement call recorded in `summary.md`.
 
 ### C6. Docs
 
@@ -465,10 +488,10 @@ Every spawn message repeats this list; every agent template carries it:
 
 | Case | Behavior | What it records |
 | --- | --- | --- |
-| Review budget exhausted without a ship (design, per-step, or final loop) | Existing behavior, unchanged by respawn: stop the loop, record the open findings in `summary.md`, commit `PDD summary update`, proceed to the next phase. Never block on an unapproved artifact. The review file of the last round is still committed with the round's grammar commit. | Open findings + the round's review/rebuttal files + `PDD summary update` commit; the respawn counter is unaffected (rounds are artifact-backed). |
+| Review budget exhausted without a ship (design, per-step, or final loop) | Existing behavior, unchanged by respawn: stop the loop, record the open findings in `summary.md`, commit `PDD summary update`, proceed to the next phase. Never block on an unapproved artifact. The review file of the last round is still committed with the round's grammar commit; no fix+rebuttal delegation runs for the exhausted final round. | Open findings + the round's review file + `PDD summary update` commit; the coder counter is unaffected because C counts delegation artifacts and the exhausted final round writes no rebuttal (C5 rule 2). |
 | A fresh instance finds a named artifact missing | Architect: create it if the pdd skill defines it, else stop and record the failure in `summary.md`. Reviewer: do not write a review of nothing — record the missing artifact in `summary.md` and return it as the result (blocker). Coder: stop and record in `summary.md` instead of inventing inputs. Manager: if `summary.md` itself is missing the scaffold is broken — stop cleanly with the session report. | The failure and its impact in `summary.md` (committed by the Manager), so the next fresh instance sees it in step 1 of the handover list. |
-| Interrupted round on resume | Phase 0 of the Manager prompt (unchanged): a dirty tree belongs to the interrupted round/step — inspect, finish, commit with that phase's grammar; never discard. Counters are reconstructed from the review files + `verdict.py` + commit grammar (C5.2), so the respawn decision after resume is the same as before the interruption. Resume is launcher-only. | The finished round's files + its grammar commit; any ambiguity as a judgement call in `summary.md`. |
-| A subagent returns nothing usable | Existing guardrail, unchanged: retry once with a clearer, self-contained task; if it fails again, record the failure and its impact in `summary.md` and proceed if the phase allows, otherwise stop cleanly with the session report. A failed/empty delegation does **not** increment the respawn counter (counters count artifact-backed rounds, C5.2), so a retry cannot trigger a spurious respawn. | Failure, retry outcome, and impact in `summary.md`. |
+| Interrupted round on resume | Phase 0 of the Manager prompt (unchanged): a dirty tree belongs to the interrupted round/step — inspect, finish, commit with that phase's grammar; never discard. Counters are reconstructed per C5 rule 2 (coder: step commits + rebuttal files; reviewer: authored review files), and the since-last-respawn value subtracts the retired rounds recorded in the `## Respawn log` (C5 rules 2 and 7), so the respawn decision after resume is the same as before the interruption. The architect split keys on the `PDD design for {branch}` commit plus the `pdd-architect` log line (committed **or** dirty): no line means an interrupted-mid-1a state routes to instance 1. Resume is launcher-only. | The finished round's files + its grammar commit; any ambiguity as a judgement call in `summary.md`. |
+| A subagent returns nothing usable | Existing guardrail, unchanged: retry once with a clearer, self-contained task; if it fails again, record the failure and its impact in `summary.md` and proceed if the phase allows, otherwise stop cleanly with the session report. A failed/empty delegation writes no artifact, so it does **not** increment the respawn counter (C5 rule 2 counts delegation artifacts), and a retry cannot trigger a spurious respawn. | Failure, retry outcome, and impact in `summary.md`. |
 | Existing run directory (pre-change) + drift guard | `params.json` gains two keys, so a run directory generated before the change lacks them: the launcher exits 2 naming the missing field and refuses to start. Remedy is the documented resume path: re-run `gen_container_config.py` with the same parameters (regenerates the run dir, including rendered templates with the new placeholders), then `launch_container.py`. Old CLI invocations without the new flags work unchanged (defaults 2/3). The commit grammar is unchanged, so git-based phase reconstruction is unaffected. | Exit-2 stderr naming the drifted/missing field; no container is started (`docker run` never appears in the stub log); after regeneration the run resumes from git + `summary.md`. |
 
 Additional guardrails that already exist and stay: `verdict.py` exit 1 →
@@ -550,8 +573,9 @@ rendered limits, the two-architect split keyed on the design commit, the
 fresh final-review pair, the `## Respawn log` trace rule, the phase-6
 re-read rule, the fixed handover read order, and the reviewer's
 read-all-previous-rounds rule. The behavioral enforcement (counters
-derived from review files + commits, retirement points, the on-disk trace)
-is exercised live by the e2e suite.
+derived per C5 rule 2 — coder: step commits + rebuttal files, reviewer:
+authored review files — minus logged retired rounds, retirement points,
+the on-disk trace) is exercised live by the e2e suite.
 
 ### e2e suite changes (`test-e2e-autonomous-pdd.sh`)
 
@@ -560,14 +584,17 @@ is exercised live by the e2e suite.
   `^PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=1$` when the suite launches with the
   new flags set to 1 alongside its budgets of 1 — this drives real respawns
   during the live run.
-- New respawn-trace assertion: with both new parameters at 1, the live
-  run's `summary.md` contains a `## Respawn log` section with at least one
-  line naming the mandatory final-review fresh pair (`pdd-coder` and
-  `pdd-reviewer-advanced` retired/respawned), proving the respawn protocol
-  actually fired — a Manager that ignores the protocol while every other
-  assertion passes now fails this one. The record rides the existing
-  `PDD final review round {n}` / `PDD summary update` commits, so the
-  commit-grammar assertions are unchanged.
+- New respawn-trace assertion: every live run's `summary.md` contains a
+  `## Respawn log` section with the unconditional
+  `- pdd-architect instance 1 retired after 1 round(s)` line (the 1a→1b
+  split, riding the `PDD design for {branch}` commit); with both new
+  parameters at 1 the log additionally names the mandatory final-review
+  fresh pair (`pdd-coder` and `pdd-reviewer-advanced`), whose two lines
+  ride the first `PDD final review round {n}` commit. Together these prove
+  the respawn protocol actually fired — a Manager that ignores the split
+  or the respawns while every other assertion passes now fails this one.
+  All log lines ride existing grammar commits only, so the commit-grammar
+  assertions are unchanged.
 - Existing assertions keep passing unchanged: artifact existence, verdict
   parsing of every review file, the commit grammar, `export.json` — they
   prove the respawn did not break the trail.
