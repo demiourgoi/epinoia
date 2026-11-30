@@ -148,3 +148,41 @@ R1-R12 with none dropped.
   group (branch `feature/gen`, budgets 4/3/2) after the templates change;
   the manager prompt and manager agent must keep byte-identical workflow
   mermaid diagrams (an existing assertion enforces it).
+
+## Judgement calls (part 2: design review round 1 rebuttal)
+
+Rebuttal to `design/detailed-design-review-v1.md` is in
+`design/detailed-design-review-v1-rebuttal.md`; the pre-review design is
+archived verbatim as `design/detailed-design-r1.md` and the canonical
+`design/detailed-design.md` was revised in place. All four must-fix
+findings and all four nice-to-haves were fixed (none rejected):
+
+- Finding 1 (C3 vs Testing Strategy): chose the reviewer's option (a) —
+  every rendered file (manager prompt + all five agent files) carries both
+  the D4 reading list and a "Respawn limits" line with both new
+  placeholders; verified against the templates that today only the manager
+  prompt, manager agent, and reviewer template render `{{max_*}}` budgets,
+  so the architect/coder templates gain the line. Test assertions now match
+  the component description one-to-one.
+- Finding 2: the coder counter C now names its stems — only
+  `implementation/step-{m}-review-v{n}.md` and `summary-review-v{n}.md` fix
+  verdicts count, plus `PDD implementation step {m}` commits;
+  `design/detailed-design-review-v{n}.md` never counts (Architect rounds).
+- Finding 3: new C5 rule 7 — the Manager appends a one-line record per
+  respawn to a `## Respawn log` section of summary.md, committed with the
+  round's grammar commit; e2e asserts the section exists (with both limits
+  at 1 the final-review fresh pair is mandatory), so an ignored protocol
+  fails a live test. Chosen over a new script-owned artifact because the
+  Manager already owns summary.md appends and commits.
+- Finding 4: C3 gained the phase-6 rule — the Manager re-reads the latest
+  design and plan from disk before writing `## PR summary` (implements R5's
+  second clause; Appendix D's coverage claim is now accurate).
+- Nice-to-haves: golden-fixture regen recipe now names the full fixture arg
+  set incl. `--read-only-mount-paths /deps/alpha,/deps/beta`; the architect
+  split keys on the `PDD design for {branch}` commit instead of file
+  presence; instance ordinals derive from a never-reset run-total so they
+  never repeat at the final-review reset; the `render_template` over-claim
+  was corrected (it only catches template-uses-unknown-placeholder; the
+  rendered-content assertions and golden fixtures catch the other
+  direction).
+- `## Project parameters` above remains byte-identical (append-only edits).

@@ -208,13 +208,25 @@ guard. `run_manager.py` is unchanged: it reads only `PDD_CHECKOUT` and
 ### C3. Rendered agent templates and their new instructions
 
 All instructions are added to the templates under
-`skills/autonomous-pdd/harness/vibe/`, never to generated files. Every agent
-template (`pdd-manager.toml.tpl`, `pdd-architect.toml.tpl`,
-`pdd-coder.toml.tpl`, `pdd-reviewer.toml.tpl`) gains in its Basic context,
-after the existing "Read `{project_dir}`/summary.md first" line, the
-handover reading list (fixed order, see Data Models D4) plus one sentence:
-"You may be a fresh instance respawned mid-run; reconstruct your state from
-these files and `git log`, never from conversation."
+`skills/autonomous-pdd/harness/vibe/`, never to generated files. **Every**
+rendered file — `manager-prompt.md.tpl` and all four agent templates
+(`pdd-manager.toml.tpl`, `pdd-architect.toml.tpl`, `pdd-coder.toml.tpl`,
+`pdd-reviewer.toml.tpl`, the latter rendered twice as the two reviewer
+variants, giving five agent files) — gains in its Basic context, after the
+existing "Read `{project_dir}`/summary.md first" line:
+
+- the handover reading list (fixed order, see Data Models D4) plus one
+  sentence: "You may be a fresh instance respawned mid-run; reconstruct
+  your state from these files and `git log`, never from conversation."
+- a "Respawn limits" line rendering both new placeholders —
+  `{{max_coding_rounds_per_coder}}` and `{{max_review_rounds_per_reviewer}}`
+  — next to the review budgets. (Today only `manager-prompt.md.tpl`,
+  `pdd-manager.toml.tpl`, and `pdd-reviewer.toml.tpl` render `{{max_*}}`
+  budgets; the architect and coder templates gain the line.)
+
+`manager-prompt.md.tpl`'s Phase details carry the same D4 reading list for
+the Manager session itself, so the Manager and every subagent read the same
+handover set.
 
 - `manager-prompt.md.tpl` and `pdd-manager.toml.tpl` (they must keep
   byte-identical workflow mermaid diagrams — a test asserts it):
@@ -229,6 +241,11 @@ these files and `git log`, never from conversation."
     commit after 1b returns; the workflow mermaid annotated with respawn
     points (architect split, coder respawn, reviewer respawn, fresh
     final-review pair).
+  - Phase 6 (closing summary): before writing `## PR summary`, re-read the
+    latest `design/detailed-design.md` and `implementation/plan.md` **from
+    disk** and derive the PR summary from those files, not from session
+    memory (R5); a resumed Manager must not write it from what its own
+    session happens to remember.
 - `pdd-architect.toml.tpl`: Overview and Step 1 note that the Manager
   spawns two instances (preparation, then design/rebuttals/plan) and that
   each instance must first reconstruct the phase from `summary.md` +
@@ -277,32 +294,44 @@ autonomous-pdd test suites.
 ### C5. The Manager's respawn protocol (deterministic rules)
 
 The protocol is prompt logic in the rendered Manager prompt/agent file; it
-is deterministic and reconstructable from disk:
+is deterministic and reconstructable from disk, and rule 7 makes every
+respawn observable in `summary.md`:
 
 1. **Instance naming.** Each `agents_spawn` message names the instance:
    `pdd-architect` instance 1 (preparation) or 2 (design/rebuttals/plan);
    `pdd-coder` instance k; `pdd-reviewer-basic` / `pdd-reviewer-advanced`
-   instance j, where the ordinal is `1 + floor(rounds_served / limit)` with
-   `limit` = the corresponding new parameter. The message also states the
-   rounds the previous instance served, the exact input files (the handover
-   read list, D4), the output file(s), and the acceptance checks.
+   instance j. The ordinal is `1 + floor(run_total / limit)`, where
+   `run_total` is the per-config total rounds served in the whole run (it
+   **never resets**) and `limit` is the corresponding new parameter; only
+   the since-last-respawn counter (rule 3) resets at a respawn, so ordinals
+   never repeat — the fresh final-review pair continues the sequence. The
+   message also states the rounds the previous instance served, the exact
+   input files (the handover read list, D4), the output file(s), and the
+   acceptance checks.
 2. **Counters (derived state, never context state).**
    - Coder coding-round counter C: +1 for each `PDD implementation step {m}`
-     commit (one coder delegation) and +1 for each review round whose
-     `verdict.py` result is `fix` (the fix+rebuttal coder delegation).
-     Verdicts are re-runnable: `python3 /opt/skills/verdict.py <review-file>`
-     on each review file reproduces them.
+     commit (one coder delegation), plus +1 for each round whose review file
+     is `implementation/step-{m}-review-v{n}.md` **or**
+     `summary-review-v{n}.md` and whose `verdict.py` result is `fix` (the
+     fix+rebuttal coder delegation). `design/detailed-design-review-v{n}.md`
+     files **never** count toward C: their fix rounds are Architect
+     delegations (rebuttal + design revision), not coder ones. Verdicts are
+     re-runnable: `python3 /opt/skills/verdict.py <review-file>` on each of
+     those step/final review files reproduces them.
    - Reviewer counter R per reviewer config: +1 per review file that config
      authored. Basic authored `implementation/step-{m}-review-v{n}.md` for
      `n <= floor(max_impl_step_review_rounds/2)`; advanced authored
      `design/detailed-design-review-v{n}.md`, step reviews with larger n,
      and `summary-review-v{n}.md`. Reconstruct by listing the review files
      and applying the split rule.
-   - Architect: no counter — two instances fixed by artifact presence:
-     if `idea-honing.md` is empty or `research/` has no files and no
-     `PDD design for {branch}` commit exists, spawn instance 1; if the
-     preparation artifacts exist but `design/detailed-design.md` does not,
-     spawn instance 2 only.
+   - Architect: no counter — the split keys on the `PDD design for {branch}`
+     commit, the same key the phase grammar already uses: if that commit
+     exists, both architect instances are done; if it does not and the
+     preparation artifacts are incomplete (`idea-honing.md` empty or
+     `research/` without files), spawn instance 1; otherwise spawn instance
+     2. An interrupted, uncommitted design is finished and committed by
+     phase 0 first (creating the commit), so the interrupt case stays inside
+     the rule.
 3. **Retirement.** Before each delegation: if the config's counter has
    reached its limit, retire the current instance (let the in-flight
    delegation finish and be committed first — never retire mid-delegation),
@@ -328,6 +357,16 @@ is deterministic and reconstructable from disk:
    `<stem>-v{n-1}-rebuttal.md` before writing round n), and takes the next
    free `v{n}`. Because the trail is files + commits, respawn and resume
    cannot lose it.
+7. **On-disk trace.** At every retirement/respawn the Manager appends one
+   line to a `## Respawn log` section of `summary.md` (appended below
+   `## Project parameters`, committed with the same grammar commit as the
+   round that triggered it, via the existing `git add -f {project_dir}`):
+   `- {agent_config} instance {ordinal} retired after {rounds} round(s)`.
+   With both limits at 1, every live run records at least the final-review
+   fresh pair (rule 4 / R4), so the protocol is observable in the artifacts,
+   not only in the prompt. On resume the Manager cross-checks the log
+   against the counters reconstructed per rule 2; a mismatch is a judgement
+   call recorded in `summary.md`.
 
 ### C6. Docs
 
@@ -461,20 +500,31 @@ Run with `make test` (= `make lint` + `make typecheck` + `tests/run.sh`),
   and `"max_review_rounds_per_reviewer": 3`; stdout env table asserts
   `PDD_MAX_CODING_ROUNDS_PER_CODER.*2` and
   `PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER.*3`; rendered-file assertions
-  (new group "respawn protocol"): the rendered `manager-prompt.md` and all
-  five agent files contain the rendered numbers and the respawn/reread
-  instructions; the reviewer files contain the read-all-previous-rounds
-  instruction; the architect file contains the two-instance note; the
-  manager prompt and manager agent still share a byte-identical workflow
-  mermaid diagram (existing assertion keeps passing after both are
-  updated).
+  (new group "respawn protocol"): the rendered `manager-prompt.md` and
+  **each of the five** rendered agent files (`pdd-manager`,
+  `pdd-architect`, `pdd-coder`, `pdd-reviewer-basic`,
+  `pdd-reviewer-advanced`) contain both rendered respawn numbers
+  (`max_coding_rounds_per_coder` / `max_review_rounds_per_reviewer` values)
+  **and** the D4 handover reading list; the manager prompt and manager
+  agent additionally contain the respawn protocol, the `## Respawn log`
+  rule (C5 rule 7), and the phase-6 re-read rule (C3); the reviewer files
+  contain the read-all-previous-rounds instruction; the architect file
+  contains the two-instance note keyed on the `PDD design for {branch}`
+  commit; the manager prompt and manager agent still share a byte-identical
+  workflow mermaid diagram (existing assertion keeps passing after both
+  are updated).
 - **golden fixtures**: regenerate
   `tests/skills/autonomous-pdd/fixtures/golden-run/{config.toml,manager-prompt.md,agents/*.toml}`
-  by running `gen_container_config.py` with the fixture arguments used in
-  the "golden files" group (branch `feature/gen`, budgets 4/3/2) into a
-  scratch checkout and copying the `vibe/` subtree; the existing
-  byte-for-byte comparison then pins the new rendered output, and
-  regeneration-over-existing-run stays deterministic.
+  by running `gen_container_config.py` with the **full** fixture argument
+  set of the "golden files" group — branch `feature/gen`,
+  `--max-design-review-rounds 4 --max-impl-step-review-rounds 3
+  --max-final-review-rounds 2 --read-only-mount-paths /deps/alpha,/deps/beta`,
+  plus the fixture values passed for the two new flags (the `{{mounts}}`
+  block renders from the read-only paths, so omitting them yields a
+  different golden file) — into a scratch checkout, then copy the `vibe/`
+  subtree over the fixtures; the existing byte-for-byte comparison then
+  pins the new rendered output, and regeneration-over-existing-run stays
+  deterministic.
 - **launcher**: the stubbed docker log asserts
   `-e PDD_MAX_CODING_ROUNDS_PER_CODER=2` and
   `-e PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=3`; new drift cases:
@@ -489,13 +539,19 @@ Run with `make test` (= `make lint` + `make typecheck` + `tests/run.sh`),
 The respawn rules are prompt logic, so the hermetic suite proves them at
 the level the scripts own: (a) the parameters reach every surface
 (summary.md lines, `params.json`, env table, `-e` flags, drift guard,
-rendered placeholders — a forgotten surface fails loudly, including via
-`render_template`'s unknown-placeholder check); (b) the rendered Manager
-prompt/agents contain the respawn protocol with the rendered limits, the
-two-architect split, the fresh final-review pair, the fixed handover read
-order, and the reviewer's read-all-previous-rounds rule. The behavioral
-enforcement (counters derived from review files + commits, retirement
-points) is exercised live by the e2e suite.
+rendered placeholders). Two directions of "forgotten surface" are covered
+differently: `render_template` fails loudly (exit 3) when a template uses
+a placeholder missing from the `values` dict, while the opposite direction
+— a `values` entry whose template was never updated — renders silently and
+is caught by the rendered-content assertions above and by the regenerated
+golden fixtures, which compare every rendered file byte-for-byte; (b) the
+rendered Manager prompt/agents contain the respawn protocol with the
+rendered limits, the two-architect split keyed on the design commit, the
+fresh final-review pair, the `## Respawn log` trace rule, the phase-6
+re-read rule, the fixed handover read order, and the reviewer's
+read-all-previous-rounds rule. The behavioral enforcement (counters
+derived from review files + commits, retirement points, the on-disk trace)
+is exercised live by the e2e suite.
 
 ### e2e suite changes (`test-e2e-autonomous-pdd.sh`)
 
@@ -504,6 +560,14 @@ points) is exercised live by the e2e suite.
   `^PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=1$` when the suite launches with the
   new flags set to 1 alongside its budgets of 1 — this drives real respawns
   during the live run.
+- New respawn-trace assertion: with both new parameters at 1, the live
+  run's `summary.md` contains a `## Respawn log` section with at least one
+  line naming the mandatory final-review fresh pair (`pdd-coder` and
+  `pdd-reviewer-advanced` retired/respawned), proving the respawn protocol
+  actually fired — a Manager that ignores the protocol while every other
+  assertion passes now fails this one. The record rides the existing
+  `PDD final review round {n}` / `PDD summary update` commits, so the
+  commit-grammar assertions are unchanged.
 - Existing assertions keep passing unchanged: artifact existence, verdict
   parsing of every review file, the commit grammar, `export.json` — they
   prove the respawn did not break the trail.
@@ -576,8 +640,11 @@ at every call site or mypy fails; `make test` runs all hermetic suites;
 ### D. Requirements traceability
 
 Every clarification requirement R1-R12 above is implemented by C1-C7 and
-verified in the Testing Strategy; none was dropped. The one interpretive
-judgement — the rough idea's trailing "Can we instead detect" read as
-"detect context exhaustion" — is recorded as the third Evaluate answer and
-as R12, and is revisitable without a rewrite (the seam is the Manager's
-between-rounds decision point, which already runs `verdict.py`).
+verified in the Testing Strategy; none was dropped. In particular R5's
+second clause (the PR summary is derived from the latest design and plan on
+disk) is implemented by the C3 phase-6 bullet and asserted in the hermetic
+rendered-content group. The one interpretive judgement — the rough idea's
+trailing "Can we instead detect" read as "detect context exhaustion" — is
+recorded as the third Evaluate answer and as R12, and is revisitable
+without a rewrite (the seam is the Manager's between-rounds decision point,
+which already runs `verdict.py`).
