@@ -20,9 +20,9 @@ This directory is the detailed knowledge base for the `epinoia` repository. It i
 | `architecture.md` | Layers, execution surfaces, design principles, failure containment | You need to understand how the pieces fit or why a decision was made |
 | `components.md` | Every component, its responsibility, and its key files | You need to find where a behavior lives |
 | `interfaces.md` | CLI flags, exit codes, stdout/stderr contracts, agent/config/file interfaces, environment variables | You are changing a command, config, or agent contract |
-| `data_models.md` | Skill frontmatter, PDD artifacts, review artifacts, permissions, Vibe config, compliance metadata, test harness model | You need the exact shape of a file or record |
-| `workflows.md` | Install, PDD lifecycle, PDD review, skill authoring, compliance, tests, Vibe review, aletheia change review | You need the order of operations or a sequence diagram |
-| `dependencies.md` | Required and optional tools, models, uvx tooling, third-party inventory, portability notes | You need to know what must be installed or what a change may break |
+| `data_models.md` | Skill frontmatter, PDD artifacts, review artifacts, run directory, verdict/commit grammars, permissions, Vibe config, compliance metadata, test harness model | You need the exact shape of a file or record |
+| `workflows.md` | Install, PDD lifecycle, PDD review, skill authoring, compliance, tests, Vibe review, aletheia change review, unattended PDD | You need the order of operations or a sequence diagram |
+| `dependencies.md` | Required and optional tools, models, container image contents, uvx tooling, third-party inventory, portability notes | You need to know what must be installed or what a change may break |
 | `review_notes.md` | Consistency findings, coverage gaps, recommendations | You need to know what is verified, what is not, and what to improve |
 
 ## Relationships
@@ -52,14 +52,19 @@ graph TB
 | --- | --- |
 | What is epinoia, and where is a given file? | `codebase_info.md` |
 | Why are opencode files installed at the git root but Vibe files at the target root? | `architecture.md`, `interfaces.md` |
-| How does a PDD review run end to end? | `workflows.md` |
+| How does a PDD review run end to end? | `workflows.md` (section 3) |
 | What flags does `run-review.sh` accept, and what does it print? | `interfaces.md` |
 | Where is the default review model defined? | `interfaces.md`, `dependencies.md` |
 | What does a review file or diff file look like? | `data_models.md` |
-| How do I add or validate a skill? | `workflows.md`, `.agents/skills/agent-sop-author/SKILL.md` |
+| How do I add or validate a skill? | `workflows.md` (section 4), `.agents/skills/agent-sop-author/SKILL.md` |
 | What is the aletheia MCP server, and how do agents review changes with it? | `codebase_info.md`, `components.md`, `workflows.md` (section 8) |
 | How does the aletheia `edit` tool create files, and which built-in tools does it replace? | `interfaces.md`, `components.md` |
-| How do I record third-party content? | `workflows.md`, `.agents/skills/update-third-party-notices/SKILL.md` |
+| How does `autonomous-pdd` run PDD unattended? | `codebase_info.md`, `architecture.md`, `workflows.md` (section 9) |
+| What does each `autonomous-pdd` script accept and print? | `interfaces.md` |
+| What is in `{checkout_root}.run/`, and which parts are mounted? | `data_models.md`, `interfaces.md` |
+| How does the Manager decide a review is approved? | `data_models.md` (verdict grammar), `interfaces.md` (`verdict.py`) |
+| How do I resume an interrupted autonomous-pdd run? | `workflows.md` (section 9.4), `skills/autonomous-pdd/SKILL.md` |
+| How do I record third-party content? | `workflows.md` (section 5), `.agents/skills/update-third-party-notices/SKILL.md` |
 | Which tests cover a change, and what is missing? | `review_notes.md` |
 | What external tools or licenses are involved? | `dependencies.md` |
 
@@ -72,3 +77,6 @@ graph TB
 - "Which file is the source of truth for the review model?"
 - "Which files must be updated when third-party content is added?"
 - "Which test suites run by default, and which spend model tokens?"
+- "What does `autonomous-pdd` bake into its Docker image, and how is the Vibe version pinned?"
+- "Why does the generated `config.toml` carry the tool policy instead of the agent files?"
+- "What happens when a review budget is exhausted without a ship?"

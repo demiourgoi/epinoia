@@ -6,10 +6,12 @@
 
 | Component | Responsibility | Key files |
 | --- | --- | --- |
+| `autonomous-pdd` skill | Runs PDD unattended in a Docker container with a Vibe Manager/subagent topology | `skills/autonomous-pdd/SKILL.md`, `README.md`, `scripts/*.py`, `assets/Dockerfile`, `harness/vibe/` |
 | `ponytail-review-pdd` skill | Orchestrates a read-only review of a PDD artifact | `skills/ponytail-review-pdd/SKILL.md`, `scripts/run-review.sh`, `scripts/compute-diff.sh` |
 | `pdd` skill | Guides a project from rough idea to requirements, research, detailed design, and implementation plan | `skills/pdd/SKILL.md` |
 | `codebase-summary` skill | Generates this knowledge base and a consolidated `AGENTS.md` | `skills/codebase-summary/SKILL.md` |
 | `edenai-zed-config` skill | Generates one Zed `settings.json` model entry from Zed docs and the LiteLLM catalog | `skills/edenai-zed-config/SKILL.md` |
+| `mistral-vibe-cli` skill | Delegates bounded coding tasks to the Vibe CLI in programmatic mode | `skills/mistral-vibe-cli/SKILL.md` |
 | `ponytail-review` skill | Upstream review methodology, shipped verbatim | `skills/ponytail-review/SKILL.md`, `LICENSE` |
 | opencode reviewer | Read-only review agent and its permissions | `.opencode/agents/ponytail-review-readonly.md`, `.opencode/opencode.json`, `.opencode/agents/LICENSE` |
 | Vibe reviewer | Equivalent read-only reviewer for Mistral Vibe | `.vibe/agents/ponytail-reviewer.toml`, `.vibe/config.toml` |
@@ -17,16 +19,47 @@
 | `update-third-party-notices` | Development skill that records reused third-party content | `.agents/skills/update-third-party-notices/SKILL.md` |
 | SOP converter | Converts `*.sop.md` sources into an Agent Skills directory | `bin/agent-sop-to-skill.sh` |
 | Installer | Copies skills and agent configs into a target project | `Makefile` (`install` target) |
-| Test harness | Discovers and runs shell suites; provides assertions and fixtures | `tests/run.sh`, `tests/lib.sh`, `tests/skills/ponytail-review-pdd/lib.sh` |
-| Test suites | Verify install placement, diff computation, orchestrator behavior, and live opencode permissions | `tests/test-install.sh`, `tests/skills/ponytail-review-pdd/test-*.sh` |
+| Test harness | Discovers and runs shell suites; provides assertions and fixtures | `tests/run.sh`, `tests/lib.sh`, `tests/skills/*/lib.sh` |
+| Test suites | Verify install placement, diff computation, orchestrator behavior, autonomous-pdd scripts, and live sessions | `tests/test-install.sh`, `tests/skills/*/test-*.sh` |
+| Python quality gates | Lint, format-check, and type-check the autonomous-pdd scripts | `Makefile` (`lint`, `format`, `typecheck`), `uvx ruff`, `uvx mypy` |
+| CI workflow | Runs the Python gates, hermetic suites, and aletheia tests | `.github/workflows/tests.yml` |
 | aletheia MCP server | Baseline-aware change review for terminal coding agents (stdio MCP + loopback web GUI) | `aletheia/src/aletheia_mcp/`, `aletheia/webui/`, `aletheia/tests/` |
 | Compliance artifacts | Record licenses, provenance, and per-file SPDX metadata | `LICENSES/`, `LICENSE`, `REUSE.toml`, `THIRD-PARTY-NOTICES.md` |
 
 ## Distributable skills (`skills/`)
 
+### `autonomous-pdd`
+
+The only component with a container runtime. It reproduces the `pdd` process without a human: a supervised host SOP clones the target repository, scaffolds the PDD project, generates a per-run Vibe configuration, and launches a Docker container whose Manager agent drives the phases.
+
+| Part | Responsibility | Key files |
+| --- | --- | --- |
+| SOP | Host-side steps, parameters, pitfalls, examples, troubleshooting | `SKILL.md`, `README.md` |
+| Checkout | Clone (`git clone --no-local`), branch selection, untracked copy, git identity | `scripts/create_project.py`, `scripts/git_identity.py` |
+| Scaffold | Create `.agents/planning/{branch}/` and `summary.md`; print the setup commit message | `scripts/scaffold_pdd.py` |
+| Run configuration | Write `{checkout_root}.run/` (`vibe/` config, agents, prompt; unmounted `env.txt`; `params.json`) | `scripts/gen_container_config.py`, `scripts/run_config.py` |
+| Launch | Verify image/key/run directory, build mounts, start the container, print the operator report | `scripts/launch_container.py` |
+| Image | `debian:bookworm-slim`, unprivileged `agent` user, uv/sdkman/nvm/opencode, baked skills, pinned Vibe | `assets/Dockerfile`, `scripts/build_image.py` |
+| Entrypoint | Start the Manager session in streaming mode with `--add-dir` grants | `scripts/run_manager.py` |
+| Approval parser | Deterministic `ship`/`fix` verdict from a review file | `scripts/verdict.py` |
+| Harness templates | Generated `config.toml`, Manager prompt, and five agent files | `harness/vibe/config.toml.tpl`, `manager-prompt.md.tpl`, `agents/*.toml.tpl` |
+| Installer | Install the skill and templates; build the image | `scripts/setup.py` |
+
+The generated agent topology:
+
+| Agent | Type | Role | Model alias |
+| --- | --- | --- | --- |
+| `pdd-manager` | agent | Orchestrates phases, runs `verdict.py`, only committer | `manager` |
+| `pdd-architect` | subagent | Codebase summary, idea honing, research, design, plan | `architect` |
+| `pdd-reviewer-basic` | subagent | Early per-step code-review rounds | `reviewer-basic` |
+| `pdd-reviewer-advanced` | subagent | Design reviews, late code-review rounds, final review | `reviewer-advanced` |
+| `pdd-coder` | subagent | Implements steps and review fixes/rebuttals | `coder` |
+
+The effective tool policy is one global `[tools.*]` block in the generated `config.toml`; the agent files carry no per-agent tool blocks because Vibe 3.1.5 ignores agent-file allow/deny lists and an agent-level `permission` can only narrow the session's. `git push`, branch creation, and remote operations are denylisted for everyone.
+
 ### `ponytail-review-pdd`
 
-The only component with executable orchestration. It reviews one of four subjects and writes an incrementally numbered review file:
+The only component with executable review orchestration. It reviews one of four subjects and writes an incrementally numbered review file:
 
 | Subject | Reviewed artifact | Review file |
 | --- | --- | --- |
@@ -49,6 +82,10 @@ A prose SOP that produces `.agents/summary/` (knowledge base) and a consolidated
 
 A prose SOP with no scripts. It fetches Zed's schema and the LiteLLM catalog, maps catalog fields to Zed fields, and emits one JSON model entry. It deliberately downloads the multi-megabyte catalog to disk instead of into context.
 
+### `mistral-vibe-cli`
+
+A prose SOP that delegates coding work to the Vibe CLI in programmatic mode: bounded one-shot runs (`--prompt`, `--max-turns`), session continuation (`--continue`/`--resume`), isolated worktrees, exit-code interpretation, and independent verification of the result. It documents the approval/denial behavior of headless runs and the `--trust` requirement.
+
 ### `ponytail-review`
 
 The upstream review methodology, copied byte-identically from `DietrichGebert/ponytail` (MIT). It defines the review order (correct, safe, holds under load, tested, fast, lean) and the report format. It is not executed directly here; its derivative is the opencode agent's prompt.
@@ -67,6 +104,10 @@ The upstream review methodology, copied byte-identically from `DietrichGebert/po
 - `.vibe/config.toml` — top-level `show_thinking_nodes` and the `reviewer` model preset: `zai-glm-5-3` via the built-in `mistral` provider, `thinking = "max"`, `max_context_length = 1000000`, `auto_compact_threshold = 800000`.
 
 The Vibe agent references the model alias instead of hardcoding the model; changing the preset name or alias requires updating the agent's `active_model`.
+
+### autonomous-pdd generated agents
+
+The templates under `skills/autonomous-pdd/harness/vibe/agents/` are rendered per run into `{checkout_root}.run/vibe/agents/`. Each agent file declares `agent_type`, `display_name`, `description`, `instructions`, `enabled_tools`, and `active_model`; the Manager is the only `agent_type = "agent"`, the rest are `subagent`. The reviewer template is rendered twice (basic and advanced) with different names, descriptions, scopes, and model aliases.
 
 ## Development-only skills (`.agents/skills/`)
 
@@ -94,4 +135,7 @@ The `edit` tool is the agent-facing surface of the feature from PR #1: it **repl
 - `bin/agent-sop-to-skill.sh` runs `uvx strands-agents-sops skills` and copies the generated files into `skills/<name>/`, leaving the old `*.sop.md` files for manual review.
 - `tests/lib.sh` provides `run`, `run_in`, `assert_*`, and `finish`; it stores command output in `$OUT_FILE` and the exit code in `$RC`.
 - `tests/skills/ponytail-review-pdd/lib.sh` builds a deterministic fixture repository with two commits, staged/unstaged/untracked changes, a PDD project, a codebase summary index, and the installed opencode agent.
+- `tests/skills/autonomous-pdd/lib.sh` adds split-stream helpers (`run_split`, `run_in_split`), exact-output assertions, mode checks, and Dockerfile layer-order checks; `test-autonomous-pdd.sh` covers the verdict grammar, checkout, scaffold, run configuration, launcher, image build, entrypoint, and installer with a stubbed `docker` binary and real git fixtures; `test-e2e-autonomous-pdd.sh` builds the image and runs a real Manager session.
+- `tests/skills/autonomous-pdd/fixtures/golden-run/` holds the expected generated `config.toml`, `manager-prompt.md`, and five agent files for a fixed parameter set.
 - `tests/run.sh` discovers every `test-*.sh` file, skips `test-e2e*` unless asked, and reports per-suite and aggregate results.
+- `.github/workflows/tests.yml` runs `make test` (Python gates plus hermetic suites) and the aletheia pytest suite on pull requests and pushes to `main`; live e2e suites stay a developer-side opt-in.

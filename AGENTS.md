@@ -24,9 +24,9 @@ If this page doesn't answer your question, open [`.agents/summary/index.md`](.ag
 
 <!-- tags: overview, stack -->
 
-- **What**: `epinoia` is demiourgoi's internal development toolkit. It ships reusable **agent skills** and **agent configurations** for opencode and Mistral Vibe, and orchestrates read-only reviews of Prompt-Driven Development (PDD) artifacts. There is no application binary, package build, or runtime service.
+- **What**: `epinoia` is demiourgoi's internal development toolkit. It ships reusable **agent skills** and **agent configurations** for opencode and Mistral Vibe, orchestrates read-only reviews of Prompt-Driven Development (PDD) artifacts, runs PDD fully unattended in a Docker container (`autonomous-pdd`), and includes **aletheia**, a Python MCP server for asynchronous change review.
 - **Two skill trees**: `skills/` holds distributable artifacts copied into target projects by `make install`; `.agents/skills/` holds development-only skills that are never installed elsewhere.
-- **Stack**: Bash for executable logic in the skills trees, Markdown for skills/agents/docs, JSON for opencode permissions, TOML for Vibe configuration, `Makefile` for tasks, `uvx` for compliance and skill validation. The `aletheia/` subproject is the exception: a Python 3.14 package (FastMCP, `uv.lock`) with a committed React GUI bundle.
+- **Stack**: Bash for `ponytail-review-pdd`, Python 3.11+ standard library for `autonomous-pdd`, Markdown for skills/agents/docs, JSON for opencode permissions, TOML for Vibe configuration, Docker for the unattended PDD image, `Makefile` for tasks, `uvx` for compliance, validation, and Python gates. The `aletheia/` subproject is a Python 3.14 package (FastMCP, `uv.lock`) with a committed React GUI bundle.
 - **License/compliance**: original content is MIT; bundled third-party content keeps upstream licenses and is tracked in `THIRD-PARTY-NOTICES.md`, `REUSE.toml`, and per-directory `LICENSE` sidecars.
 
 See: [`.agents/summary/codebase_info.md`](.agents/summary/codebase_info.md), [`.agents/summary/dependencies.md`](.agents/summary/dependencies.md).
@@ -39,18 +39,22 @@ See: [`.agents/summary/codebase_info.md`](.agents/summary/codebase_info.md), [`.
 graph TB
     R[epinoia/] --> SK[skills/<br>distributable skills]
     R --> AS[.agents/skills/<br>development-only skills]
+    R --> PL[.agents/planning/<br>PDD project artifacts]
     R --> SM[.agents/summary/<br>knowledge base]
     R --> OC[.opencode/<br>opencode agent + permissions]
     R --> VB[.vibe/<br>Vibe agent + model preset]
     R --> TS[tests/<br>shell test suites]
+    R --> CI[.github/workflows/<br>CI]
     R --> BN[bin/<br>SOP-to-skill converter]
     R --> AL[aletheia/<br>MCP change-review server]
     R --> LC[LICENSES/<br>upstream license texts]
     SK --> PDD[pdd]
     SK --> CS[codebase-summary]
     SK --> EZ[edenai-zed-config]
+    SK --> MVC[mistral-vibe-cli]
     SK --> PR[ponytail-review]
     SK --> PRP[ponytail-review-pdd<br>run-review.sh + compute-diff.sh]
+    SK --> AP[autonomous-pdd<br>scripts/ + Dockerfile + harness/]
     AS --> ASA[agent-sop-author]
     AS --> UTN[update-third-party-notices]
 ```
@@ -66,8 +70,12 @@ See: [`.agents/summary/components.md`](.agents/summary/components.md).
 
 <!-- tags: entry-points -->
 
-- **`Makefile`** — `install` copies artifacts into a target project; `test` runs hermetic suites; `test-e2e` adds live opencode smoke tests.
-- **`aletheia/`** — installable MCP server (Python 3.14, FastMCP stdio + loopback React review GUI) for asynchronous change review; `aletheia` CLI entry points, own `Makefile` (`install`, `webui`, `check`, `test`) and README.
+- **`Makefile`** — `install` copies artifacts into a target project; `test` runs the Python gates and hermetic suites; `test-e2e` adds live suites; `lint`, `format`, and `typecheck` cover the autonomous-pdd scripts.
+- **`skills/autonomous-pdd/scripts/setup.py`** — installs the skill and Vibe templates, then builds the `autonomous-pdd` image.
+- **`skills/autonomous-pdd/scripts/create_project.py`**, **`scaffold_pdd.py`**, **`gen_container_config.py`**, **`launch_container.py`** — the host-side SOP steps (checkout, scaffold, run config, launch).
+- **`skills/autonomous-pdd/scripts/run_manager.py`** — container entrypoint that starts the Vibe Manager session.
+- **`skills/autonomous-pdd/scripts/verdict.py`** — deterministic `ship`/`fix` review-approval parser.
+- **`skills/autonomous-pdd/assets/Dockerfile`** — the image recipe; `ARG VIBE_VERSION` is the single Vibe pin.
 - **`skills/ponytail-review-pdd/scripts/run-review.sh`** — validates a review request, computes code diffs, picks the next `rev{J}`, builds the prompt, and runs `opencode run --agent ponytail-review-readonly`.
 - **`skills/ponytail-review-pdd/scripts/compute-diff.sh`** — builds `uncommitted` or `commits` diffs and excludes review artifacts.
 - **`.opencode/agents/ponytail-review-readonly.md`** — the reviewer prompt; its frontmatter `model:` line is the single source of truth for the default review model.
@@ -76,6 +84,7 @@ See: [`.agents/summary/components.md`](.agents/summary/components.md).
 - **`.vibe/config.toml`** — the Vibe `reviewer` model preset (`zai-glm-5-3`, `thinking = "max"`, 1M context).
 - **`.agents/skills/agent-sop-author/validate-skill.py`** — validates a skill against the Agent Skills specification.
 - **`tests/run.sh`** — suite runner with `--e2e` and `--e2e-only` modes.
+- **`.github/workflows/tests.yml`** — CI: `make test` and the aletheia pytest suite.
 
 See: [`.agents/summary/interfaces.md`](.agents/summary/interfaces.md).
 
@@ -89,13 +98,19 @@ See: [`.agents/summary/interfaces.md`](.agents/summary/interfaces.md).
 4. **`run-review.sh` has a strict stdout/stderr contract.** On a real run, stdout is only the review report; paths, heartbeats, and errors go to stderr, and the full opencode transcript goes to `{review}.log`. The launching agent must present the report in full and must not modify the generated prompt.
 5. **Revision files never overwrite.** The next review is the first free `rev{J}` (`rev1`, `rev2`, …). Re-running after fixes is expected; do not delete earlier reviews to force `rev1`.
 6. **Vibe uses an alias.** `.vibe/agents/ponytail-reviewer.toml` sets `active_model = "reviewer"`, resolved by the `[[models]]` entry in `.vibe/config.toml`. Renaming the alias requires updating the agent.
-7. **Tests are hermetic by default.** `make test` runs only `test-*.sh` suites that do not touch the network. Suites named `test-e2e*` spend model tokens, need opencode authentication, and run only with `--e2e`. Fixtures live under gitignored `.local/` and are kept for inspection.
+7. **Tests are hermetic by default.** `make test` runs the Python gates and only `test-*.sh` suites that do not touch the network. Suites named `test-e2e*` spend model tokens, need opencode authentication (and, for autonomous-pdd, Docker and `MISTRAL_API_KEY`), and run only with `--e2e`. Fixtures live under gitignored `.local/` and are kept for inspection.
 8. **Skill authoring is validated, not improvised.** Use `.agents/skills/agent-sop-author/`; keep `SKILL.md` under 500 lines and move detail to `scripts/` or references. Run `validate-skill.py` after every change and fix all errors.
 9. **Compliance is part of every change.** Third-party content requires a `LICENSE` sidecar (verbatim copies stay byte-identical), a `THIRD-PARTY-NOTICES.md` entry, and a `REUSE.toml` annotation. Original new files also need REUSE annotations. Finish with `uvx reuse lint`.
 10. **Model/limits values in the Vibe config are deliberate.** `zai-glm-5-3` has a 1M-token context window; `auto_compact_threshold = 800000` leaves room for its 128k maximum output. Do not lower them without checking the provider's documented limits.
 11. **Opencode's local version may lack a `grep` tool.** The Vibe agent comments note that Vibe 3.1.0 does not expose one; shell allow/deny lists and built-in `read_file` are used instead.
 12. **aletheia's `edit` tool replaces two built-ins.** It is both an exact-string editor (existing files) and a whole-file creator (`old_string=""`, missing file). Hosts disable **both** built-ins: `disabled_tools = ["edit", "write_file"]`. The tool confines paths to the trusted root (git root of the CWD at server start), registers the baseline on first change (created files get creation markers; rejecting deletes them), and never creates parent directories. Aletheia tests, lint, and gates: `make -C aletheia check && make -C aletheia test`.
 13. **Never hand-edit `aletheia/webui/dist/assets`.** The GUI bundle is generated (`make webui`, checked into the package); edit `aletheia/webui/` sources and rebuild.
+14. **autonomous-pdd is host-scripted and container-run.** The host agent runs `create_project.py` → `scaffold_pdd.py` + commit → `gen_container_config.py` → `launch_container.py`; it must not clone, build, or `docker run` by hand. The launcher refuses a run directory generated with different parameters.
+15. **The autonomous-pdd run directory is `{checkout_root}.run/`.** Only its `vibe/` subtree is mounted at `/home/agent/.vibe`; `env.txt` (mode 600) and `params.json` stay host-only. `env.txt` holds the live `MISTRAL_API_KEY`; the generator refuses to leave it in an unignored work tree.
+16. **Resume is launcher-only.** After a stopped session, re-run only `launch_container.py` with the same parameters; the Manager reconstructs the phase from `git log` and `summary.md`. Do not re-run `create_project.py` or `scaffold_pdd.py`.
+17. **The autonomous-pdd tool policy is global.** Vibe 3.1.5 ignores agent-file allow/deny lists and lets an agent-level `permission` only narrow the session's, so the generated `config.toml` carries the single `[tools.*]` block. The agent files carry no tool blocks; per-agent restrictions are instructions.
+18. **The Vibe pin is a Dockerfile `ARG`.** Bump `VIBE_VERSION` in `skills/autonomous-pdd/assets/Dockerfile` (install-last layer), rebuild with `build_image.py`, and run the e2e suite before trusting the new image.
+19. **The autonomous-pdd commit grammar is a runtime contract.** The Manager commits `PDD design for {branch}`, `PDD design review round {n}`, `PDD implementation plan for {branch}`, `PDD implementation step {m}`, `PDD code review step {m} round {n}`, `PDD final review round {n}`, and `PDD summary update`. Do not rewrite these messages; resume depends on them.
 
 ## Repo-specific commands
 
@@ -103,11 +118,14 @@ See: [`.agents/summary/interfaces.md`](.agents/summary/interfaces.md).
 
 | Command | Purpose |
 | --- | --- |
-| `make test` | Run every hermetic suite (default; no network, no model calls) |
-| `make test-e2e` | Run hermetic suites plus live opencode smoke tests (spends tokens) |
-| `tests/run.sh --e2e-only` | Run only the live opencode smoke tests |
+| `make test` | Run the Python gates and every hermetic suite (default; no network, no model calls) |
+| `make test-e2e` | Run the Python gates, hermetic suites, and live suites (spends tokens; autonomous-pdd also needs Docker) |
+| `tests/run.sh --e2e-only` | Run only the live suites |
+| `make lint` / `make format` / `make typecheck` | Ruff check/format and mypy over `skills/autonomous-pdd/scripts` |
 | `make -C /path/to/epinoia install` | Install skills and agent configs into the current project |
 | `make -C /path/to/epinoia install TARGET_DIR=/path/to/project` | Install into an explicit target |
+| `python3 skills/autonomous-pdd/scripts/setup.py [-g] [TARGET_DIR]` | Install autonomous-pdd and build its image |
+| `python3 skills/autonomous-pdd/scripts/build_image.py` | Rebuild `autonomous-pdd:v{VERSION}` and `:latest` |
 | `.agents/skills/agent-sop-author/validate-skill.py skills/<name>` | Validate a skill |
 | `uvx reuse lint` | Run the license/compliance gate |
 | `bin/agent-sop-to-skill.sh <skill-name>` | Convert legacy `*.sop.md` sources into a skill |

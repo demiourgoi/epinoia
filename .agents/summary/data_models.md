@@ -2,7 +2,7 @@
 
 <!-- tags: data-models, schemas, file-formats -->
 
-Epinoia has no application data store. Its "data models" are the file formats that agents and scripts exchange: skill frontmatter, agent configuration, PDD artifacts, review outputs, and compliance metadata.
+Epinoia has no application data store. Its "data models" are the file formats that agents and scripts exchange: skill frontmatter, agent configuration, PDD artifacts, review outputs, run configuration, and compliance metadata.
 
 ## Skill definition (`SKILL.md`)
 
@@ -70,6 +70,8 @@ erDiagram
     }
 ```
 
+The `autonomous-pdd` scaffold creates the same layout under `{checkout_root}/.agents/planning/{branch}/`, with `summary.md` starting with a `## Project parameters` section that records every SOP parameter. The Manager appends phase records and, at the end, a `## PR summary` section.
+
 ## Review artifacts
 
 | Artifact | Path | Producer |
@@ -82,6 +84,64 @@ erDiagram
 | Vibe report | `.review.md` in the working directory root | Vibe reviewer agent |
 
 `{J}` is the smallest positive integer for which the review file does not exist. Re-running after fixes therefore produces `rev2`, `rev3`, and so on without overwriting earlier reports.
+
+The autonomous-pdd reviewers use a different, round-based naming convention: `design/detailed-design-review-v{n}.md`, `implementation/step-{m}-review-v{n}.md`, and `summary-review-v{n}.md`, with matching `-rebuttal.md` files written by the Architect or Coder. `{n}` is the next free round number in its own sequence.
+
+## Verdict grammar (`verdict.py`)
+
+The parser reads a review file and prints exactly one word:
+
+| Signal | Result |
+| --- | --- |
+| A line starting at column zero with `Verdict: Ship…` (case-insensitive, markdown `**` tolerated) | `ship` |
+| A line starting at column zero with `Looks good. Ship.` | `ship` |
+| A line starting at column zero with `Verdict: fix…` | `fix` |
+| A numbered finding under a `Must fix` heading or group label, when no verdict line is present | `fix` |
+| No parseable signal, or a missing/unreadable file | exit 1 |
+
+Precedence: an explicit fix verdict wins over an explicit ship verdict; an explicit verdict wins over the `Must fix` fallback; the fallback wins over `Looks good. Ship.`. Exit 2 is a usage error. The Manager's judgment fallback applies only to exit 1 and is recorded in `summary.md`.
+
+## Commit message grammar (autonomous-pdd)
+
+| Message | Phase |
+| --- | --- |
+| `PDD project setup for {branch}` | Host-side scaffold commit |
+| `PDD design for {branch}` | Design phase |
+| `PDD design review round {n}` | Each design review round |
+| `PDD implementation plan for {branch}` | Implementation plan |
+| `PDD implementation step {m}` | Each implementation step |
+| `PDD code review step {m} round {n}` | Each per-step code review round |
+| `PDD final review round {n}` | Each final review round |
+| `PDD summary update` | Summary/open-findings updates |
+
+The Manager commits every phase, round, and step; the grammar is the runtime contract used for phase reconstruction on resume.
+
+## autonomous-pdd run directory
+
+```text
+{checkout_root}.run/
+├── vibe/                    # mounted at /home/agent/.vibe
+│   ├── config.toml          # model aliases + global [tools.*] policy
+│   ├── manager-prompt.md    # Manager workflow, verdict contract, commit grammar
+│   ├── agents/
+│   │   ├── pdd-manager.toml
+│   │   ├── pdd-architect.toml
+│   │   ├── pdd-reviewer-basic.toml
+│   │   ├── pdd-reviewer-advanced.toml
+│   │   └── pdd-coder.toml
+│   ├── logs/                # Vibe session logs (DEBUG level)
+│   └── export.json          # Vibe run export (token usage, stop reason)
+├── env.txt                  # mode 600, unmounted; MISTRAL_API_KEY=...
+└── params.json              # host-only parameter record for the drift guard
+```
+
+`params.json` records `project_git_branch`, the three review budgets, and `read_only_mount_paths`. `launch_container.py` compares the invocation against it and refuses a mismatch. `env.txt` is written only when `MISTRAL_API_KEY` is set; a stale file is removed when the key is unset.
+
+## Generated Vibe configuration
+
+`config.toml` has `log_level = "DEBUG"`, `skill_paths = ["/opt/skills"]`, `max_subagents = 4`, `max_concurrent_subagents = 1`, five `[[models]]` entries (aliases `manager`, `architect`, `reviewer-advanced`, `reviewer-basic`, `coder`), and one global `[tools.*]` block. Agent files have `agent_type`, `display_name`, `description`, `instructions`, `enabled_tools`, and `active_model`; they deliberately have no `[tools.*]` block.
+
+The templates use `{{placeholder}}` substitution. `gen_container_config.py` rejects a template that uses an unknown placeholder and escapes TOML strings for the agent files.
 
 ## opencode agent and permissions
 
@@ -133,7 +193,7 @@ erDiagram
 - `SPDX-FileCopyrightText` — one copyright line or an array;
 - `SPDX-License-Identifier` — SPDX identifier.
 
-Groups in this repository: original MIT content, modified ponytail derivative (MIT), verbatim ponytail copy (MIT), modified Strands derivatives (Apache-2.0), and the agentskills specification asset (CC-BY-4.0). `LICENSES/` holds the full texts; `THIRD-PARTY-NOTICES.md` holds human-readable attribution.
+Groups in this repository: original MIT content (including `autonomous-pdd`, its planning artifacts, and its tests), modified ponytail derivative (MIT), verbatim ponytail copy (MIT), modified Strands derivatives (Apache-2.0), and the agentskills specification asset (CC-BY-4.0). `LICENSES/` holds the full texts; `THIRD-PARTY-NOTICES.md` holds human-readable attribution.
 
 ## Test harness model
 
@@ -145,4 +205,4 @@ Groups in this repository: original MIT content, modified ponytail derivative (M
 | `WORK_DIR` | Scratch directory under `.local/`; suites create fixtures there and leave them for inspection |
 | `finish` | Prints a summary and returns non-zero when any check failed |
 
-Suites signal failure only through `finish`; individual `assert_*` helpers record results and never exit early.
+Suites signal failure only through `finish`; individual `assert_*` helpers record results and never exit early. The autonomous-pdd suite adds `run_split`/`run_in_split` (separate stdout and stderr in `$OUT_FILE`/`$ERR_FILE`), `assert_out_is`, `assert_err_grep`, `assert_files_eq`, `assert_mode`, `assert_line_after`, and glob-based `assert_matches`/`assert_not_matches`.

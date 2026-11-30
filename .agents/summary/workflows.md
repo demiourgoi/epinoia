@@ -96,21 +96,27 @@ Rules the launching agent must follow:
 
 ```mermaid
 flowchart TD
-    A[tests/run.sh] --> B{flags}
-    B -->|default| C[collect test-*.sh]
-    B -->|--e2e| D[collect all]
-    B -->|--e2e-only| E[collect test-e2e* only]
-    C --> F{basename test-e2e*}
-    D --> G[run every suite]
-    E --> G
-    F -->|yes| H[skip]
-    F -->|no| G
-    G --> I{any failure?}
-    I -->|no| J[exit 0]
-    I -->|yes| K[exit 1]
+    A[make test] --> B[make lint + make typecheck]
+    B --> C[tests/run.sh]
+    C --> D{flags}
+    D -->|default| E[collect test-*.sh]
+    D -->|--e2e| F[collect all]
+    D -->|--e2e-only| G[collect test-e2e* only]
+    E --> H{basename test-e2e*}
+    F --> I[run every suite]
+    G --> I
+    H -->|yes| J[skip]
+    H -->|no| I
+    I --> K{any failure?}
+    K -->|no| L[exit 0]
+    K -->|yes| M[exit 1]
 ```
 
-Hermetic suites must not touch the network, spend tokens, or write outside `.local/`. Live suites run real opencode sessions and are gated behind `--e2e`.
+`make test` first runs the Python quality gates over `skills/autonomous-pdd/scripts` (`uvx ruff check`, `uvx ruff format --check`, `uvx mypy --python-version 3.11`), then the hermetic suites. Hermetic suites must not touch the network, spend tokens, or write outside `.local/`. Live suites run real opencode or Docker sessions and are gated behind `--e2e`.
+
+The autonomous-pdd live suite additionally requires Docker, `MISTRAL_API_KEY`, and `timeout`; it builds the image, runs the SOP scripts against a fixture repository, launches a real Manager container, and checks the artifacts, commits, verdicts, and run export. `E2E_TIMEOUT_SECS` bounds the session (default 3600) and `E2E_KEEP_CONTAINER=0` removes the container afterwards.
+
+CI (`.github/workflows/tests.yml`) runs `make test` and the aletheia pytest suite on pull requests and pushes to `main`; it does not run the live e2e suites.
 
 ## 7. Review with Mistral Vibe (alternative surface)
 
@@ -145,3 +151,84 @@ sequenceDiagram
 ```
 
 Recommended host setup: add the `aletheia` stdio MCP server and set `disabled_tools = ["edit", "write_file"]` so every file change (edit *and* creation) flows through the baseline-aware `edit` tool. The reminder hook from `aletheia setup` covers the remaining side channels (shell commands).
+
+## 9. Run PDD unattended (autonomous-pdd)
+
+### 9.1 Setup and image build
+
+1. From the epinoia checkout, run `python3 skills/autonomous-pdd/scripts/setup.py` (or `-g` for a global install, or a `TARGET_DIR` argument).
+2. `setup.py` installs the skill to `.agents/skills/autonomous-pdd/` and the harness templates to `.vibe/autonomous-pdd/`, replacing previous installs.
+3. It then calls `build_image.py`, which builds `autonomous-pdd:v{VERSION}` and `autonomous-pdd:latest` with `skills/` as the context.
+4. The image bakes `pdd`, `ponytail-review`, and `codebase-summary` at `/opt/skills`, plus `verdict.py` and `run_manager.py`; the Vibe CLI is pinned by `ARG VIBE_VERSION` and installed last.
+
+### 9.2 Host-side SOP
+
+```mermaid
+sequenceDiagram
+    participant Op as Operator
+    participant Agent as Host agent
+    participant CP as create_project.py
+    participant SC as scaffold_pdd.py
+    participant GC as gen_container_config.py
+    participant LC as launch_container.py
+    participant DK as Docker
+    participant M as Manager (container)
+
+    Op->>Agent: run autonomous-pdd with parameters
+    Agent->>CP: clone/verify checkout
+    CP-->>Agent: absolute checkout path
+    Agent->>SC: scaffold PDD project
+    SC-->>Agent: initial commit message
+    Agent->>Agent: git add + commit in checkout
+    Agent->>GC: generate run directory
+    GC-->>Agent: env-var table
+    Agent->>LC: launch with the same parameters
+    LC->>DK: docker run (detached, host uid/gid, :z mounts)
+    DK->>M: entrypoint starts Vibe Manager
+    LC-->>Agent: operator report
+    Agent-->>Op: report + live-mount caution
+```
+
+The host agent must pass every acquired parameter to each script, must not compute `checkout_root` or `{project_dir}` itself, and must not run `docker build`/`docker run`/`docker exec` in place of the scripts. The launcher refuses a run directory generated with different parameters.
+
+### 9.3 In-container Manager workflow
+
+```mermaid
+flowchart TD
+    S([Start]) --> RS[Reconstruct state:<br>summary.md + git log]
+    RS --> A1[Architect:<br>codebase summary, idea honing,<br>research, detailed design]
+    A1 --> DR1[Reviewer advanced:<br>design review round n]
+    DR1 --> DA{Verdict: Ship?}
+    DA -- no --> AR[Architect: rebuttal + revise design]
+    AR -- rounds < max_design_review_rounds --> DR1
+    AR -- budget exhausted --> IP
+    DA -- yes --> IP[Architect: implementation plan<br>+ append summary phases]
+    IP --> ST1[For each implementation step m]
+    ST1 --> C1[Coder: implement step m]
+    C1 --> BR[Reviewer basic:<br>early code review round]
+    BR --> BAV{Ship or basic budget done?}
+    BAV -- no, budget left --> CF[Coder: fixes + rebuttal]
+    CF --> BR
+    BAV -- yes --> AR2[Reviewer advanced:<br>late code review round]
+    AR2 --> AAV{Ship or budget done?}
+    AAV -- no, budget left --> CF2[Coder: fixes + rebuttal]
+    CF2 --> AR2
+    AAV -- yes --> NXT{More steps?}
+    NXT -- yes --> ST1
+    NXT -- no --> FR[Reviewer advanced + Coder:<br>final review rounds]
+    FR --> FRD{Ship or budget done?}
+    FRD -- no, rounds left --> CFX[Coder: fixes + rebuttal]
+    CFX --> FR
+    FRD -- yes --> CS[Manager: refresh the codebase summary]
+    CS --> PRS[Manager: append ## PR summary]
+    PRS --> E([End: a human pushes the branch])
+```
+
+The Manager runs `verdict.py` before reading any review. On exit 1 it applies a safety-biased judgment fallback and records the parser failure and its basis in `summary.md`; on exit 2 it stops the loop cleanly and records the command and stderr. Every phase, review round, and implementation step is committed with the grammar in `data_models.md`. An exhausted review budget records open findings and proceeds; it never blocks forever.
+
+### 9.4 Resume and publish
+
+- If the session stops, re-run **only** `launch_container.py` with the same parameters. The fresh Manager reconstructs the phase from `git log` and `summary.md`, finishes interrupted work, and continues.
+- Do not re-run `create_project.py` or `scaffold_pdd.py`.
+- If the run directory is missing or drifted, re-run `gen_container_config.py` first.
+- When the run ends, push from the host with the commands the launcher printed and open the PR from `## PR summary` in `summary.md`.

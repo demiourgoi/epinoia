@@ -4,9 +4,49 @@
 
 ## Command-line interfaces
 
+### `skills/autonomous-pdd/scripts/*.py`
+
+All host-side scripts are Python 3.11+ standard library only. They share a stdout/stderr discipline: stdout carries the result (a path, a commit message, an env table, or the operator report), while progress, hints, and errors go to stderr. Exit codes are consistent: `0` success, `2` bad parameters or a failed guard, `3` a missing tool, an incomplete installation, or a failed external command.
+
+```text
+setup.py [-g] [-harness HARNESS] [TARGET_DIR]
+build_image.py
+create_project.py --project-git-branch BRANCH [--project-git-repo REPO]
+    [--checkout-root DIR] [--untracked-include CSV] [--untracked-exclude CSV]
+    [--git-user-name NAME] [--git-user-email EMAIL]
+scaffold_pdd.py --checkout-root DIR --project-git-branch BRANCH
+    --rough-idea-path FILE [--project-git-repo REPO] [--harness HARNESS]
+    [--max-design-review-rounds N] [--max-impl-step-review-rounds N]
+    [--max-final-review-rounds N] [--untracked-include CSV]
+    [--untracked-exclude CSV] [--read-only-mount-paths CSV]
+    [--tools-mount-paths CSV] [--git-user-name NAME] [--git-user-email EMAIL]
+gen_container_config.py --checkout-root DIR --project-git-branch BRANCH
+    [--harness HARNESS] [--max-design-review-rounds N]
+    [--max-impl-step-review-rounds N] [--max-final-review-rounds N]
+    [--read-only-mount-paths CSV]
+launch_container.py --checkout-root DIR --project-git-branch BRANCH
+    [--project-git-repo REPO] [--harness HARNESS]
+    [--max-design-review-rounds N] [--max-impl-step-review-rounds N]
+    [--max-final-review-rounds N] [--read-only-mount-paths CSV]
+    [--tools-mount-paths CSV] [--git-user-name NAME] [--git-user-email EMAIL]
+run_manager.py
+verdict.py <review-file>
+```
+
+| Script | Contract |
+| --- | --- |
+| `setup.py` | Installs the skill to `TARGET_DIR/.agents/skills/autonomous-pdd/` (or `~/.agents/skills/…` with `-g`) and the harness templates to `TARGET_DIR/.vibe/autonomous-pdd/` (or `~/.vibe/…`), then calls `build_image.py`. Re-running replaces those two directories. `-harness` accepts only `vibe`. |
+| `build_image.py` | Builds with `skills/` as the Docker context and `assets/Dockerfile` as the recipe; tags `autonomous-pdd:v{VERSION}` and `autonomous-pdd:latest`; prints the tags on stdout. The Vibe pin lives in the Dockerfile `ARG`, not in this script. |
+| `create_project.py` | Clones (`git clone --no-local`) or verifies the checkout, checks out or creates the branch, initializes submodules, copies untracked files, and resolves the git identity. Prints the absolute checkout path. Exit 2 for a dirty source/checkout, wrong branch, invalid branch, or failed git operation; exit 3 for a missing tool or unresolved identity. |
+| `scaffold_pdd.py` | Creates `{checkout_root}/.agents/planning/{branch}/` with `research/`, `design/`, `implementation/`, `rough-idea.md`, `idea-honing.md`, and `summary.md` (starting with `## Project parameters`). Prints the initial commit message. Validates everything before any side effect. |
+| `gen_container_config.py` | Writes `{checkout_root}.run/`: `vibe/config.toml`, `vibe/agents/*.toml`, `vibe/manager-prompt.md`, host-only `params.json`, and mode-600 `env.txt` when `MISTRAL_API_KEY` is set. Prints the env-var table for `docker run`. Refuses an `env.txt` that would sit unignored inside a git work tree. |
+| `launch_container.py` | Verifies Docker, the image, the API key, the generated run directory, the mounts, and the git identity; refuses parameters that differ from `params.json`; sanitizes the container name from the branch; starts the container detached as the host uid/gid with `:z` mounts; prints the operator report. |
+| `run_manager.py` | Container entrypoint. Reads `PDD_CHECKOUT` (default `/workspace`) and `PDD_RO_PATHS`, changes to the checkout, and execs `vibe --agent pdd-manager --trust --output streaming --add-dir /opt/skills … --output-dir /home/agent/.vibe --prompt-file /home/agent/.vibe/manager-prompt.md --max-turns 400`. Exit 3 before exec; Vibe's exit codes propagate. |
+| `verdict.py` | Prints exactly `ship` or `fix` on stdout and exits 0; exits 1 when the review has no parseable signal; exits 2 on a usage error. |
+
 ### `skills/ponytail-review-pdd/scripts/run-review.sh`
 
-The main orchestration entry point. It validates the request, computes the diff for code subjects, selects the next review revision, builds the prompt, and launches opencode.
+The main review orchestration entry point. It validates the request, computes the diff for code subjects, selects the next review revision, builds the prompt, and launches opencode.
 
 ```text
 run-review.sh --project-dir DIR --subject SUBJECT [options]
@@ -78,8 +118,11 @@ Checks: `SKILL.md` exists; YAML frontmatter is present; `name` and `description`
 | Target | Interface |
 | --- | --- |
 | `make install` | `TARGET_DIR` selects the destination (default: caller's `PWD`). Copies `skills/` to `TARGET_DIR/.agents/skills/`, `.opencode/` to the git root of `TARGET_DIR`, and `.vibe/` to `TARGET_DIR`. Exits 2 for missing/self targets. |
-| `make test` | Runs `tests/run.sh` (hermetic suites only). |
-| `make test-e2e` | Runs `tests/run.sh --e2e` (hermetic plus live opencode smoke tests). |
+| `make test` | Runs the Python quality gates (`lint`, `typecheck`) and `tests/run.sh` (hermetic suites only). |
+| `make test-e2e` | Runs the Python gates and `tests/run.sh --e2e` (hermetic plus live suites). |
+| `make lint` | `uvx ruff check` and `uvx ruff format --check` over `skills/autonomous-pdd/scripts`. |
+| `make format` | Applies `uvx ruff format` to the same scripts. |
+| `make typecheck` | `uvx mypy --python-version 3.11` over the same scripts. |
 | `make help` | Lists targets parsed from the Makefile comments. |
 
 ### `tests/run.sh`
@@ -92,6 +135,10 @@ tests/run.sh --help
 ```
 
 Exit 0 when every selected suite passes; 1 when any fails or no suites exist; 2 on unknown options. A suite is any `test-*.sh` file under `tests/`; basenames starting with `test-e2e` are treated as live tests.
+
+### `.github/workflows/tests.yml`
+
+Runs on every pull request and every push to `main`. Two jobs: `skills-repo` installs `uv` and runs `make test` (with a no-op `opencode` stub on `PATH` for the hermetic suites), and `aletheia` runs `make install` and `make test` in `aletheia/`. Live e2e suites are not run in CI.
 
 ## Agent interfaces
 
@@ -140,6 +187,35 @@ Tool blocks:
 - `[tools.bash]` — `permission = "ask"`, an allowlist of read-only discovery commands, and a denylist that blocks mutation and file-slicing/search commands (`cat`, `grep`, `sed`, `awk`, `rm`, …).
 - `[tools.write_file]` — `permission = "ask"`, allowlist `**/.review.md`, `outside_workdir = "deny"`.
 
+### autonomous-pdd generated configuration contract
+
+`{checkout_root}.run/vibe/config.toml` declares five `[[models]]` entries and one global tool policy:
+
+| Alias | Model | Thinking | Notes |
+| --- | --- | --- | --- |
+| `manager` | `deepseek-v4-1-flash-1017` | `max` | Manager |
+| `architect` | `mistral-large-4-0` | `high` | Architect |
+| `reviewer-advanced` | `zai-glm-5-3` | `max` | 1M context, 800k compaction threshold |
+| `reviewer-basic` | `mistral-large-4-0` | `max` | Early code-review rounds |
+| `coder` | `deepseek-v4-1-flash-1017` | `max` | Coder |
+
+The global `[tools.*]` block allows `read_file`, `write_file`, `edit`, `skill`, `todo`, `agents_spawn`, and `bash` with `outside_workdir = "deny"` on file tools. The bash denylist blocks remote git operations, branch changes, history rewriting, directory escapes (`cd`, `pushd`, `git -C`, `--git-dir`, `--work-tree`), destructive shell commands, and `sed`/`awk`. The agent files reference the aliases through `active_model` and carry no per-agent tool blocks.
+
+### autonomous-pdd container mount contract
+
+`launch_container.py` builds the mount table as `(host_path, container_path, mode)` triples and appends Docker's `:z` option to every bind mount:
+
+| Container path | Mode | Source |
+| --- | --- | --- |
+| `/workspace` | rw | `checkout_root` |
+| `/home/agent/.vibe` | rw | `{checkout_root}.run/vibe` |
+| `/ro/{basename}` | ro | Each `read_only_mount_paths` entry; basename collisions get `_2`, `_3`, … |
+| `/home/agent/.npmrc`, `.gitconfig`, `.cargo`, `.gradle` | ro | Host home entries, when present |
+| `/home/agent/.m2` | rw | Host Maven cache, when present |
+| Host path under `/home/agent/` | ro | Each `tools_mount_paths` entry, when present |
+
+The container runs as the invoking host uid/gid (`--user <uid>:<gid>`), and the API key reaches it through `--env-file {run_dir}/env.txt`, which is never mounted.
+
 ### aletheia MCP contract (subproject `aletheia/`)
 
 Five stdio MCP tools (JSON string results; every baseline-related result carries the live review `url`):
@@ -173,6 +249,8 @@ Vibe prefixes MCP tools with the server name (`aletheia_edit`), so the built-ins
 - **Diffs**: `{project_dir}/changes-{UUID}.diff`.
 - **Codebase summary**: the review script looks for `{project_dir}/../../summary/index.md` and, when present, tells the reviewer to read it first.
 - **Skill directories**: `skills/<name>/SKILL.md` with matching frontmatter `name`; deterministic logic in `scripts/`.
+- **autonomous-pdd run directory**: `{checkout_root}.run/` with `vibe/` (mounted), `env.txt` (mode 600, unmounted), and `params.json` (host-only).
+- **autonomous-pdd commit grammar**: `PDD project setup for {branch}`, `PDD design for {branch}`, `PDD design review round {n}`, `PDD implementation plan for {branch}`, `PDD implementation step {m}`, `PDD code review step {m} round {n}`, `PDD final review round {n}`, `PDD summary update`.
 
 ## Environment variables
 
@@ -183,3 +261,10 @@ Vibe prefixes MCP tools with the server name (`aletheia_edit`), so the built-ins
 | `XDG_CONFIG_HOME` | Fallback location for a globally installed opencode agent |
 | `E2E_MODEL`, `E2E_REASONING_EFFORT` | Live opencode smoke tests |
 | `UV_CACHE_DIR`, `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` | Sandboxed `uvx` runs (documented in the validation and compliance skills) |
+| `MISTRAL_API_KEY` | `gen_container_config.py` (writes `env.txt`), `launch_container.py` (refuses to start without it), the autonomous-pdd e2e suite |
+| `PDD_PROJECT_DIR`, `PDD_CHECKOUT`, `PDD_BRANCH` | Container session paths |
+| `PDD_RO_PATHS` | Comma-separated read-only reference directories; each becomes an `--add-dir` grant |
+| `PDD_MAX_DESIGN_REVIEW_ROUNDS`, `PDD_MAX_IMPL_STEP_REVIEW_ROUNDS`, `PDD_MAX_FINAL_REVIEW_ROUNDS` | Review budgets passed to the Manager |
+| `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | Commit identity fallback set by `launch_container.py` |
+| `VIBE_VERSION` | Docker build arg pinning the Vibe CLI |
+| `E2E_TIMEOUT_SECS`, `E2E_KEEP_CONTAINER` | autonomous-pdd live suite wall-clock bound and container cleanup |
