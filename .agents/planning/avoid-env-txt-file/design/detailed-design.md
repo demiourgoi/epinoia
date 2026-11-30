@@ -47,9 +47,14 @@ option list):
    own process environment. Key rotation = editing `~/.mistral_key`; no run
    directory regeneration is needed.
 2. **R2 — Key-file validation.** The launcher requires `~/.mistral_key` to be
-   a regular file with mode exactly `0600`. Check order: exists → regular file
-   + mode → readable → non-empty after stripping whitespace → single line.
-   The mode is checked before the contents are read.
+   a regular file with mode exactly `0600`. Validation order (identical in
+   the Components, Data Models, Error Handling, and Testing Strategy
+   sections): **exists → regular file (`stat.S_ISREG`) → mode exactly `0600`
+   → readable → non-empty after stripping whitespace → single line → not a
+   `KEY=VALUE` assignment**. The mode is checked before the contents are
+   read, and a line matching `^(export\s+)?MISTRAL_API_KEY\s*=` is rejected as
+   a non-raw key (the operator's old `~/.mistral.env` habit), so the
+   migration paste `MISTRAL_API_KEY=AbCd…` cannot become the key value.
 3. **R3 — env.txt disappears entirely.** `gen_container_config.py` no longer
    reads `MISTRAL_API_KEY` and never writes `env.txt`. The file only ever held
    `MISTRAL_API_KEY=<key>`; every other container variable already travels as
@@ -77,33 +82,47 @@ option list):
    launcher unlinks it during run-directory validation and prints a stderr
    note; the generator also unlinks it when regenerating. Failure to unlink
    only warns — a leftover must never block a resume.
-7. **R7 — No leftover secret on disk.** After the change the only on-disk copy
-   of the key is `~/.mistral_key` itself (mode 600, in the home directory,
-   outside every checkout and run directory). The run directory, the live
-   checkout, the mounted Vibe home, image layers, and git history never
-   contain the key.
+7. **R7 — No leftover secret on disk.** No code path in this change writes
+   the key to disk: the only intentional on-disk copy is `~/.mistral_key`
+   itself (mode 600, in the home directory, outside every checkout and run
+   directory). The absolute "never contains the key" holds for the paths this
+   change controls — the generator's output (the run directory), the docker
+   argv, the live checkout, image layers, and git history. The mounted Vibe
+   home is *not* covered by an absolute claim: Vibe's own DEBUG logging there
+   remains the accepted, documented residual (R8).
 8. **R8 — Residual exposure documented, not hidden.** The documentation must
    keep stating that the key is visible in `docker inspect .Config.Env` and in
    `/proc/self/environ` inside the container to anyone with Docker access or
    the same uid, and must not claim the key is unreadable inside the container.
-9. **R9 — Tests.** The hermetic suite drives the launcher with a fixture `HOME`
-   containing a mode-600 `.mistral_key`; asserts `--env MISTRAL_API_KEY` in the
-   docker argv and asserts the key *value* is absent from the docker log; adds
-   failure cases (missing file, mode 644, empty file, directory, multi-line
-   file) all exit 3; adds a stale-`env.txt` removal case; rewrites the
-   generator groups to assert no `env.txt` is written even with
+9. **R9 — Tests.** Every `HOME` the launcher runs under carries a mode-600
+   key file: in the hermetic suite that is the fixture homes `LAUNCH_HOME`,
+   `LAUNCH_XDG`, and `LAUNCH_SPARSE` (each gets a written `.mistral_key`, mode
+   600); in the e2e suite the launcher runs under `HOME="$E2E_HOME"`, a fresh
+   `mktemp` home, so after checking the operator's real `~/.mistral_key` the
+   suite copies it in with `install -m 600 "$HOME/.mistral_key"
+   "$E2E_HOME/.mistral_key"`. The hermetic suite asserts `--env
+   MISTRAL_API_KEY` in the docker argv and asserts the key *value* is absent
+   from the docker log; failure fixtures use a dedicated keyless home and
+   vary the file (missing, mode 644, empty, a directory, two lines, a bare
+   `MISTRAL_API_KEY=…` line), all exit 3; adds a stale-`env.txt` removal case;
+   rewrites the generator groups to assert no `env.txt` is written even with
    `MISTRAL_API_KEY` set, and that the wrapper-repo guard is gone (exit 0, no
-   key file). The e2e suite checks `~/.mistral_key` as a prerequisite, asserts
-   the run directory has no `env.txt`, and asserts the container's
-   `Config.Env` contains `MISTRAL_API_KEY=` (proving the passthrough).
+   key file). The e2e suite checks `~/.mistral_key` (exists, regular, mode 600,
+   non-empty) as a prerequisite, asserts the run directory has no `env.txt`,
+   and asserts the container's `Config.Env` contains `MISTRAL_API_KEY=`
+   (proving the passthrough).
 10. **R10 — Docs stay truthful.** `skills/autonomous-pdd/SKILL.md`,
     `skills/autonomous-pdd/README.md`,
-    `skills/autonomous-pdd/references/references.md`, `AGENTS.md` convention 15,
-    and the `.agents/summary/` knowledge-base pages that describe the run
-    directory are updated: operator story becomes "create `~/.mistral_key` with
-    an editor (raw key, one line), `chmod 600 ~/.mistral_key`" — the
-    `~/.mistral.env` + `source` flow is removed. No skill document may reference
-    `env.txt` after the change.
+    `skills/autonomous-pdd/references/references.md`, `AGENTS.md` conventions 7
+    and 15, `tests/README.md` (the e2e-prerequisite paragraph),
+    `.agents/summary/workflows.md` and `.agents/summary/dependencies.md`
+    (the live-suite prerequisite lines), and the remaining `.agents/summary/`
+    pages that describe the run directory are updated: operator story becomes
+    "create `~/.mistral_key` with an editor (raw key, one line), `chmod 600
+    ~/.mistral_key`" — the `~/.mistral.env` + `source` flow is removed, and
+    every e2e-prerequisite mention reads "Docker and a mode-600
+    `~/.mistral_key`", never the exported variable. No skill document may
+    reference `env.txt` after the change.
 
 ## Architecture Overview
 
@@ -153,8 +172,8 @@ sequenceDiagram
     L->>L: os.environ["MISTRAL_API_KEY"] = key
     L->>D: argv: docker run --env MISTRAL_API_KEY -e PDD_* ...<br/>(value NOT in argv; visible only in /proc/<pid>/environ of L and D, same uid/root)
     D->>C: Config.Env gains MISTRAL_API_KEY<br/>(docker inspect .Config.Env and /proc/self/environ exposure: accepted, documented)
-    Note over KF: the only on-disk copy of the key in the whole flow
-    Note over C: run dir, checkout, mounted vibe home, image, git history: no key
+    Note over KF: the only intentional on-disk copy of the key
+    Note over C: run dir, checkout, docker argv, image, git history: no key written by this change<br/>(Vibe DEBUG logs in the mounted vibe home remain the accepted residual, R8)
 ```
 
 ## Components and Interfaces
@@ -174,13 +193,15 @@ flowchart LR
 
 ### `launch_container.py` (changed)
 
-- New `load_mistral_api_key() -> str`:
-  - `path = Path.home() / ".mistral_key"`
-  - missing → `die(3, "MISTRAL_API_KEY is not set: {path} is missing; create it with an editor (one raw key line) and run: chmod 600 {path}")`
-  - `os.stat` not a regular file, or `S_IMODE != 0o600` → `die(3, "{path} must have mode 600 (got 0{oct}); run: chmod 600 {path}")` (checked before reading)
-  - `OSError` on read → `die(3, "cannot read {path}: {exc}; the launcher reads the raw key there with mode 600")`
-  - empty after `.strip()` → `die(3, "MISTRAL_API_KEY is not set: {path} is empty; put the raw key in it as a single line")`
-  - contains `\n` or `\r` after stripping → `die(3, "{path} must contain a single line (the raw key), not an export statement or multiple lines")`
+- New `load_mistral_api_key() -> str`, validating in this exact order (the
+  same order appears in Data Models, Error Handling, and Testing Strategy):
+  1. **exists** — `path = Path.home() / ".mistral_key"`; missing → `die(3, "MISTRAL_API_KEY is not set: {path} is missing; create it with an editor (one raw key line) and run: chmod 600 {path}")`
+  2. **regular file** — `stat.S_ISREG(os.stat(path).st_mode)`; otherwise → `die(3, "cannot read {path}: not a regular file; the launcher reads the raw key there with mode 600")`
+  3. **mode** — `stat.S_IMODE(...) != 0o600` → `die(3, "{path} must have mode 600 (got 0{oct}); run: chmod 600 {path}")` (checked before the contents are read)
+  4. **readable** — `OSError` on `read_text()` → `die(3, "cannot read {path}: {exc}; the launcher reads the raw key there with mode 600")`
+  5. **non-empty** — empty after `.strip()` → `die(3, "MISTRAL_API_KEY is not set: {path} is empty; put the raw key in it as a single line")`
+  6. **single line** — contains `\n` or `\r` after stripping → `die(3, "{path} must contain a single line (the raw key), not an export statement or multiple lines")`
+  7. **not a `KEY=VALUE` assignment** — matches `^(export\s+)?MISTRAL_API_KEY\s*=` → `die(3, "{path} must contain the raw key only, not a 'MISTRAL_API_KEY=…' assignment; remove the variable name and '='")`
   - success: `os.environ["MISTRAL_API_KEY"] = key`; return key.
 - Called in `main()` at the same position as the old env check: after the
   image check, before run-directory validation (fail fast).
@@ -198,7 +219,8 @@ flowchart LR
 ### `gen_container_config.py` (changed)
 
 - Deletes `write_env_file()`, `write_private_file()`, `check_env_placement()`,
-  and the `run_git()` helper that existed only for the placement guard.
+  the `run_git()` helper that existed only for the placement guard, and the
+  then-unused `import subprocess` (its only call site was `run_git`).
 - On regeneration, unlinks a stale `run_dir/env.txt` (warn-and-continue on
   `OSError`).
 - Never reads `MISTRAL_API_KEY`; module docstring no longer mentions `env.txt`.
@@ -226,9 +248,10 @@ None of them reference `env.txt` or the key; the image never bakes the key.
 | Field | Rule |
 | --- | --- |
 | path | `Path.home() / ".mistral_key"` |
-| type | regular file (symlinks are followed; the target must qualify) |
-| mode | exactly `0600` (checked before reading) |
-| content | the raw API key, single line; surrounding whitespace stripped; empty or multi-line rejected |
+| validation order | exists → regular file (`stat.S_ISREG`) → mode exactly `0600` (checked before reading) → readable (`OSError` rejected) → non-empty after strip → single line → not a `KEY=VALUE` assignment |
+| type | regular file (symlinks are followed; the target must qualify); a non-regular file is rejected with the `cannot read` message, before the mode check |
+| mode | exactly `0600` |
+| content | the raw API key, single line; surrounding whitespace stripped; empty, multi-line, or a line matching `^(export\s+)?MISTRAL_API_KEY\s*=` is rejected |
 
 ### Run directory `{checkout_root}.run/` (after the change)
 
@@ -257,13 +280,19 @@ docker client's inherited environment.
 Full key-file failure matrix (all exit 3, all stderr prefixed
 `launch_container.py:` via `die()`, all checked before any docker `run`):
 
-| Condition | Exit | Message |
-| --- | --- | --- |
-| `~/.mistral_key` missing | 3 | `MISTRAL_API_KEY is not set: ~/.mistral_key is missing; create it with an editor (one raw key line) and run: chmod 600 ~/.mistral_key` |
-| not a regular file, or unreadable (`OSError`) | 3 | `cannot read ~/.mistral_key: <oserror>; the launcher reads the raw key there with mode 600` |
-| mode ≠ `0600` | 3 | `~/.mistral_key must have mode 600 (got 0NNN); run: chmod 600 ~/.mistral_key` |
-| empty after strip | 3 | `MISTRAL_API_KEY is not set: ~/.mistral_key is empty; put the raw key in it as a single line` |
-| embedded newline/CR after strip | 3 | `~/.mistral_key must contain a single line (the raw key), not an export statement or multiple lines` |
+Validation order (identical to Components, Data Models, and Testing
+Strategy): **exists → regular file → mode → readable → non-empty → single
+line → not a `KEY=VALUE` assignment**.
+
+| # | Condition | Exit | Message |
+| --- | --- | --- | --- |
+| K1 | `~/.mistral_key` missing | 3 | `MISTRAL_API_KEY is not set: ~/.mistral_key is missing; create it with an editor (one raw key line) and run: chmod 600 ~/.mistral_key` |
+| K2 | not a regular file (directory, fifo, …) | 3 | `cannot read ~/.mistral_key: not a regular file; the launcher reads the raw key there with mode 600` |
+| K3 | mode ≠ `0600` (checked before reading) | 3 | `~/.mistral_key must have mode 600 (got 0NNN); run: chmod 600 ~/.mistral_key` |
+| K4 | unreadable (`OSError` on read) | 3 | `cannot read ~/.mistral_key: <oserror>; the launcher reads the raw key there with mode 600` |
+| K5 | empty after strip | 3 | `MISTRAL_API_KEY is not set: ~/.mistral_key is empty; put the raw key in it as a single line` |
+| K6 | embedded newline/CR after strip | 3 | `~/.mistral_key must contain a single line (the raw key), not an export statement or multiple lines` |
+| K7 | line matches `^(export\s+)?MISTRAL_API_KEY\s*=` | 3 | `~/.mistral_key must contain the raw key only, not a 'MISTRAL_API_KEY=…' assignment; remove the variable name and '='` |
 
 Preserved contracts:
 
@@ -296,38 +325,53 @@ Residual risks (accepted, documented in README/SKILL):
 ## Testing Strategy
 
 Hermetic suite `tests/skills/autonomous-pdd/test-autonomous-pdd.sh` (run by
-`make test`, stubbed `docker` binary logging argv, fixture `HOME`):
+`make test`, stubbed `docker` binary logging argv, fixture `HOME`s):
 
+- **Every launcher HOME gets a mode-600 key file.** The launcher resolves
+  `Path.home()`, so the suite writes `.mistral_key` (mode 600, `fixture-key`)
+  into each fixture home a launcher run uses: `$LAUNCH_HOME` (the main launch
+  fixture and the `LAUNCH_NOID`/`LAUNCH_NAMEONLY` variants, which share it),
+  `$LAUNCH_XDG` (the XDG-scoped identity launch), and `$LAUNCH_SPARSE` (the
+  sparse-home launch). The `LAUNCH_NO_DOCKER`/`LAUNCH_NO_GIT` runs exit at the
+  binary check before the key load and need no key file.
 - **Generator**: with `MISTRAL_API_KEY` set in the environment, the run
   directory contains no `env.txt` (and none under `vibe/`); the key value
   appears nowhere under the run dir; regenerating removes a pre-planted stale
   `env.txt`; in a wrapper git work tree the generator now exits 0, writes
   `params.json`, and writes no key file (with and without `*.run/` ignored).
-- **Launcher happy path**: fixture `HOME/.mistral_key` (mode 600, `fixture-key`);
-  docker log contains `--env MISTRAL_API_KEY`, does **not** contain
-  `--env-file`, and does **not** contain the string `fixture-key` (value never
-  in argv); all existing `-e PDD_*`, `-e GIT_*`, mount, name, and report
-  assertions unchanged.
-- **Launcher key failures** (each: exit 3, `assert_file_not_grep '^run '` on
-  the docker log): missing file → `MISTRAL_API_KEY is not set`; mode 644 →
-  `mode 600`; empty file → `MISTRAL_API_KEY is not set`; `.mistral_key` as a
-  directory → `cannot read`; multi-line file → `single line`.
+- **Launcher happy path**: docker log contains `--env MISTRAL_API_KEY`, does
+  **not** contain `--env-file`, and does **not** contain the string
+  `fixture-key` (value never in argv); all existing `-e PDD_*`, `-e GIT_*`,
+  mount, name, and report assertions unchanged.
+- **Launcher key failures**, each driven in a dedicated keyless/variant home
+  and each asserting exit 3 plus `assert_file_not_grep '^run '` on the docker
+  log, in the validation order exists → regular file → mode → readable →
+  non-empty → single line → not a `KEY=VALUE` assignment: missing file (K1) →
+  `MISTRAL_API_KEY is not set`; directory (K2) → `cannot read` +
+  `not a regular file`; mode 644 (K3) → `mode 600`; empty file (K5) →
+  `MISTRAL_API_KEY is not set`; two-line file (K6) → `single line`; a bare
+  `MISTRAL_API_KEY=fixture-key` line (K7) → `raw key only`.
 - **Stale env.txt**: plant `run/env.txt`, launch → exit 0, file removed,
   stderr notes it, docker argv as above.
-- **Doc guards**: `SKILL.md` and `README.md` mention `~/.mistral_key` and
-  `chmod 600`, still mention <https://chat.mistral.ai/code/extensions>, no
-  longer mention `env.txt`; the old `git work tree` / `off disk` assertions
-  are replaced; the "never exists inside the container" / "stays out of
-  `docker inspect`" not-grep honesty guards stay.
+- **Doc guards**: `SKILL.md`, `README.md`, and `references/references.md`
+  mention `~/.mistral_key` and `chmod 600`, still mention
+  <https://chat.mistral.ai/code/extensions>, and
+  `assert_file_not_grep 'env\.txt'` passes on all three; the old
+  `git work tree` / `off disk` assertions are replaced; the "never exists
+  inside the container" / "stays out of `docker inspect`" not-grep honesty
+  guards stay.
 - Golden fixtures (`tests/skills/autonomous-pdd/fixtures/golden-run/`) are
   untouched: they cover only the mounted `vibe/` subtree.
 
 Live suite `tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh` (`--e2e`,
 real Docker + model tokens):
 
-- Prerequisite: `~/.mistral_key` exists, regular file, mode 600, non-empty
-  (replaces the `MISTRAL_API_KEY` env check); cleanup no longer deletes
-  `run/env.txt`.
+- Prerequisite: the operator's real `~/.mistral_key` exists, is a regular
+  file, mode 600, non-empty (replaces the `MISTRAL_API_KEY` env check);
+  cleanup no longer deletes `run/env.txt`. Because the launcher runs under
+  `HOME="$E2E_HOME"` (a fresh `mktemp` home holding only the gitconfig), the
+  suite then copies the verified key in: `install -m 600 "$HOME/.mistral_key"
+  "$E2E_HOME/.mistral_key"`.
 - After step 3a: `assert_missing "$E2E_RUN/env.txt"`.
 - After launch: the `docker inspect .Config.Env` dump contains
   `^MISTRAL_API_KEY=` (proves the `--env` passthrough reached the container)

@@ -64,5 +64,33 @@ blocked; (4) the knowledge-base pages under `.agents/summary/` and
 `AGENTS.md` convention 15 are part of the change's impact list so they stay
 truthful.
 
-Next phase (Manager-owned): design review rounds, then the implementation
-plan.
+### Design review round 1 (completed, verdict: fix)
+
+Review `design/detailed-design-review-v1.md` raised 7 findings (2 must fix,
+3 should fix, 2 nice to have); all 7 were verified against the real code and
+**accepted** — the rebuttal is
+`design/detailed-design-review-v1-rebuttal.md`, and the pre-revision design
+is archived byte-identically as `design/detailed-design-r1.md`. Accepted
+fixes folded into `design/detailed-design.md` (and into `idea-honing.md` /
+the research notes where they changed a recorded decision):
+
+1. every launcher `HOME` gets a mode-600 key file (hermetic `LAUNCH_HOME`,
+   `LAUNCH_XDG`, `LAUNCH_SPARSE`; e2e `E2E_HOME` via
+   `install -m 600 "$HOME/.mistral_key" "$E2E_HOME/.mistral_key"`);
+2. one validation order everywhere (Components, Data Models, Error Handling,
+   Testing Strategy): exists → regular file → mode 0600 → readable →
+   non-empty → single line → not a `KEY=VALUE` assignment, with "not a
+   regular file" as its own `cannot read` step (K2) and a new K7 rejecting a
+   bare `MISTRAL_API_KEY=…` paste;
+3. R7 rescoped: no code path writes the key to disk, but the absolute "never"
+   no longer covers the mounted Vibe home (Vibe DEBUG logs stay the accepted
+   residual, R8);
+4. the stale e2e-prerequisite wording is fixed in four more documents
+   (`AGENTS.md` convention 7, `tests/README.md:49-51`,
+   `.agents/summary/workflows.md:117`, `.agents/summary/dependencies.md:78`);
+5. the generator's deletion list also names the then-unused
+   `import subprocess` (ruff F401);
+6. the `env.txt` not-grep is pinned on `references/references.md` too.
+
+Next phase (Manager-owned): further design review rounds if any, then the
+implementation plan.

@@ -74,8 +74,12 @@ All verified to exist at these locations (current checkout):
 - `skills/autonomous-pdd/references/references.md`: "Mistral API key" (:20-22,
   "Export it as MISTRAL_API_KEY in the host shell").
 - `AGENTS.md`: convention 15 (:109) — must stay truthful after the change;
-  convention 7 (:101) mentions `MISTRAL_API_KEY` only as the e2e prerequisite
-  and remains true.
+  convention 7 (:101) names the e2e prerequisite as `MISTRAL_API_KEY` and must
+  be reworded to "Docker and a mode-600 `~/.mistral_key`" (design review
+  round 1, finding 4).
+- `tests/README.md` (:49-51), `.agents/summary/workflows.md` (:117), and
+  `.agents/summary/dependencies.md` (:78) — the same stale e2e-prerequisite
+  wording; all three are part of the impact list (round-1 finding 4).
 - Knowledge base: `.agents/summary/interfaces.md:42-43,217,252,264`;
   `.agents/summary/data_models.md:122-138`; `.agents/summary/architecture.md:88,109,121`;
   `.agents/summary/components.md:40`; `.agents/summary/review_notes.md:36`.

@@ -65,18 +65,27 @@ research/secret-handling.md)**
 
 **Decision (all exit code 3, stderr prefixed `launch_container.py:`):**
 
-| Condition | Exit | stderr message (contract) |
-| --- | --- | --- |
-| `~/.mistral_key` does not exist | 3 | `MISTRAL_API_KEY is not set: ~/.mistral_key is missing; create it with an editor (raw key, one line) and chmod 600 ~/.mistral_key` |
-| not a regular file, or unreadable (OSError, e.g. permission denied, is-a-directory) | 3 | `cannot read ~/.mistral_key: <os error>; the launcher needs the raw key there with mode 600` |
-| mode is not exactly `0600` | 3 | `~/.mistral_key must have mode 600 (got 0NNN); run: chmod 600 ~/.mistral_key` |
-| empty after stripping whitespace | 3 | `MISTRAL_API_KEY is not set: ~/.mistral_key is empty; put the raw key in it (one line)` |
-| contains an embedded newline/CR after stripping | 3 | `~/.mistral_key must contain a single line (the raw key), not an export statement or multiple lines` |
+| # | Condition | Exit | stderr message (contract) |
+| --- | --- | --- | --- |
+| K1 | `~/.mistral_key` does not exist | 3 | `MISTRAL_API_KEY is not set: ~/.mistral_key is missing; create it with an editor (raw key, one line) and chmod 600 ~/.mistral_key` |
+| K2 | not a regular file (directory, fifo, …) | 3 | `cannot read ~/.mistral_key: not a regular file; the launcher reads the raw key there with mode 600` |
+| K3 | mode is not exactly `0600` (checked before reading) | 3 | `~/.mistral_key must have mode 600 (got 0NNN); run: chmod 600 ~/.mistral_key` |
+| K4 | unreadable (OSError on read, e.g. permission denied) | 3 | `cannot read ~/.mistral_key: <os error>; the launcher reads the raw key there with mode 600` |
+| K5 | empty after stripping whitespace | 3 | `MISTRAL_API_KEY is not set: ~/.mistral_key is empty; put the raw key in it as a single line` |
+| K6 | contains an embedded newline/CR after stripping | 3 | `~/.mistral_key must contain a single line (the raw key), not an export statement or multiple lines` |
+| K7 | line matches `^(export\s+)?MISTRAL_API_KEY\s*=` | 3 | `~/.mistral_key must contain the raw key only, not a 'MISTRAL_API_KEY=…' assignment; remove the variable name and '='` |
+
+Validation order, identical in the design's Components, Data Models, Error
+Handling, and Testing Strategy sections: **exists → regular file → mode →
+readable → non-empty → single line → not a `KEY=VALUE` assignment**. (Design
+review round 1 findings 2 and 5 fixed an earlier draft that lumped "not a
+regular file" into the mode check and missed the bare `MISTRAL_API_KEY=…`
+migration paste.)
 
 **The launcher must reject any mode other than 600** — the rough idea requires
 it, and a group/world-readable key file is exactly the exposure this change
-removes. Mode is checked with `os.stat` (follows symlinks) on the file itself;
-the file must be a regular file. **(decided)**
+removes. Mode is checked with `os.stat` (follows symlinks) on the file itself,
+before the contents are read; the file must be a regular file. **(decided)**
 
 **Exit-code contract preserved:** the existing classes stay: exit 2 for caller
 errors (bad parameters, missing/drifted run directory, missing read-only
@@ -158,8 +167,9 @@ tree", not same-uid process introspection:
   behaviour, not something this change can fix.
 - Shell history, only if the operator types the key; docs mandate creating
   `~/.mistral_key` with an editor.
-- The Vibe home mount (`{run_dir}/vibe` at `/home/agent/.vibe`) never contains
-  the key under the new design.
+- The Vibe home mount (`{run_dir}/vibe` at `/home/agent/.vibe`) never receives
+  a key *file* under the new design (the DEBUG-log capture above is the
+  accepted residual, not a file this change writes).
 
 Not leaked anymore: the docker command line/argv, the run directory, the
 checkout, git commits, and wrapper repos' `git add -A`. **(researched:
@@ -177,10 +187,12 @@ and /proc exposure honestly; research/secret-handling.md)**
    `--env MISTRAL_API_KEY` replaces `--env-file`; drop the `env.txt` existence
    check; add stale-`env.txt` removal; docstring updated.
 2. `skills/autonomous-pdd/scripts/gen_container_config.py` — delete
-   `write_env_file`, `write_private_file`, `check_env_placement`, `run_git`;
-   remove the stale-`env.txt` cleanup (unlink on regen); docstring no longer
-   mentions `env.txt` or reading `MISTRAL_API_KEY`; the generator never touches
-   the key.
+   `write_env_file`, `write_private_file`, `check_env_placement`, `run_git`,
+   and the then-unused `import subprocess` (its only call site was `run_git`,
+   gen_container_config.py:32,202-204 — otherwise `make lint` fails on ruff
+   F401); remove the stale-`env.txt` cleanup (unlink on regen); docstring no
+   longer mentions `env.txt` or reading `MISTRAL_API_KEY`; the generator never
+   touches the key.
 3. `skills/autonomous-pdd/SKILL.md` — frontmatter `compatibility` (key in
    `~/.mistral_key`, mode 600); step 1 prerequisite text (lines ~58-61);
    step 3 description and constraints (lines ~132, 168, 171); pitfall
@@ -199,20 +211,27 @@ and /proc exposure honestly; research/secret-handling.md)**
    run directory holds only `vibe/` (mounted) and `params.json` (host-only);
    the key is read from `~/.mistral_key` (mode 600) by the launcher and passed
    as `--env MISTRAL_API_KEY`; no generator work-tree refusal anymore.
-   Convention 7 (line 101) only names the e2e suite's `MISTRAL_API_KEY`
-   prerequisite and stays true (the e2e suite still needs the key, now via
-   `~/.mistral_key`).
+   Convention 7 (line 101) must also be reworded: the e2e suite no longer
+   requires the exported `MISTRAL_API_KEY` variable, it requires Docker and a
+   mode-600 `~/.mistral_key`.
 7. `.agents/summary/interfaces.md` (lines 42-43, 217, 252, 264),
    `.agents/summary/data_models.md` (lines 122-138),
    `.agents/summary/architecture.md` (lines 88, 109, 121),
    `.agents/summary/components.md` (line 40),
-   `.agents/summary/review_notes.md` (line 36) — knowledge-base refresh so no
+   `.agents/summary/review_notes.md` (line 36),
+   `.agents/summary/workflows.md` (line 117) and
+   `.agents/summary/dependencies.md` (line 78) — knowledge-base refresh so no
+   page documents `env.txt`, and the live-suite prerequisite lines read "Docker
+   and a mode-600 `~/.mistral_key`" instead of `MISTRAL_API_KEY`.
+8. `tests/README.md` (lines 49-51) — the e2e-prerequisite paragraph gets the
+   same rewording: the autonomous-pdd e2e suite needs Docker and a mode-600
+   `~/.mistral_key`, not the exported variable.
    page documents `env.txt` anymore.
-8. `tests/skills/autonomous-pdd/test-autonomous-pdd.sh` — see the detailed
+9. `tests/skills/autonomous-pdd/test-autonomous-pdd.sh` — see the detailed
    per-group list in research/test-and-docs-impact.md: gen groups at
    ~753-786, ~1029-1086; launch fixture at ~1192-1211 and 1242;
    fail-fast group ~1330-1336; doc assertions ~1797-1814.
-9. `tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh` — header comment
+10. `tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh` — header comment
    (line 7), cleanup `rm -f "$E2E_RUN/env.txt"` (line 27), prerequisite check
    (lines 42-44) becomes a `~/.mistral_key` existence+mode-600 check,
    step-3a assertions (lines 141-142) become `assert_missing "$E2E_RUN/env.txt"`,
@@ -231,14 +250,25 @@ mounted `vibe/` subtree, which never contained `env.txt`).
 
 ## Q9. How do the hermetic tests drive the new key source?
 
-**Decision:** the launch tests already run the launcher with a fake `HOME`
-(`LAUNCH_HOME`, test-autonomous-pdd.sh:1130-1201), so they write
-`$LAUNCH_HOME/.mistral_key` with mode 600 and the fixture key, and drop
-`MISTRAL_API_KEY` from `LAUNCH_ENV`. New failure cases use the same fake HOME:
-no file (exit 3, `MISTRAL_API_KEY is not set`), mode 644 (exit 3, `mode 600`),
-empty file (exit 3, `MISTRAL_API_KEY is not set`), `.mistral_key` as a
-directory (exit 3, `cannot read`). The docker-stub log assertions change from
-`--env-file $LAUNCH_RUN/env.txt` to `--env MISTRAL_API_KEY`, plus a new
+**Decision:** the launcher resolves `Path.home()`, so every fixture `HOME` a
+launcher run uses gets a mode-600 `.mistral_key` with the fixture key written
+into it: `$LAUNCH_HOME` (test-autonomous-pdd.sh:1130-1201, shared by the
+`LAUNCH_NOID`/`LAUNCH_NAMEONLY` variants), `$LAUNCH_XDG` (:1468-1481), and
+`$LAUNCH_SPARSE` (:1526-1537); `MISTRAL_API_KEY` is dropped from `LAUNCH_ENV`.
+The e2e launcher runs under `HOME="$E2E_HOME"` (test-e2e-autonomous-pdd.sh:65,95,
+a fresh `mktemp` home), so after the prerequisite check of the real home the
+suite does `install -m 600 "$HOME/.mistral_key" "$E2E_HOME/.mistral_key"`.
+(Design review round 1 finding 1: without this, the XDG, sparse, and e2e
+launches die exit 3 before their `assert_rc 0` identity/mount/report
+assertions.) Failure cases use a dedicated keyless home and vary the file:
+no file (exit 3, `MISTRAL_API_KEY is not set`), `.mistral_key` as a directory
+(exit 3, `cannot read` + `not a regular file`), mode 644 (exit 3, `mode 600`),
+empty file (exit 3, `MISTRAL_API_KEY is not set`), two lines (exit 3, `single
+line`), and a bare `MISTRAL_API_KEY=fixture-key` line (exit 3, `raw key only`) —
+validation order exists → regular file → mode → readable → non-empty → single
+line → not a `KEY=VALUE` assignment (round-1 findings 2 and 5). The
+docker-stub log assertions change from `--env-file $LAUNCH_RUN/env.txt` to
+`--env MISTRAL_API_KEY`, plus a new
 `assert_file_not_grep 'fixture-key' "$LAUNCH_LOG"` proving the key value is
 never in the docker argv. A stale-`env.txt` case asserts the launcher removes
 it and still launches. **(researched + decided)**

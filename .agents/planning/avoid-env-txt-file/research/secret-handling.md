@@ -81,9 +81,9 @@ sequenceDiagram
     participant D as docker CLI (inherits env)
     participant C as container (Vibe)
     Op->>KF: create with editor, chmod 600 (one raw key line)
-    L->>KF: stat: regular file? mode == 600? read, strip, non-empty, single line
+    L->>KF: in order: exists? regular file? mode == 600? read? non-empty? single line? not a KEY=VALUE assignment?
     alt any check fails
-        L-->>Op: exit 3, launch_container.py: <reason> (missing/empty keep "MISTRAL_API_KEY is not set")
+        L-->>Op: exit 3, launch_container.py: <reason> K1-K7 (missing/empty keep "MISTRAL_API_KEY is not set")
     end
     L->>L: os.environ["MISTRAL_API_KEY"] = key
     L->>D: docker run --env MISTRAL_API_KEY -e PDD_* … (value NOT in argv)
