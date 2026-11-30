@@ -2,6 +2,38 @@
 
 <!-- Standalone document: readable without the other PDD project files. -->
 
+## Post-approval corrections
+
+<!-- Added after approval; the reviewed text below is preserved unchanged
+     (the no-in-place-revision rule). Where it contradicts this section,
+     this section and the shipped artifacts win. -->
+
+- **API-key boundary (R5, Appendix A).** The mode-600 `--env-file` is
+  unmounted, so `MISTRAL_API_KEY` is never a *file* inside the container and
+  never appears in the live-mounted checkout. It is still a container
+  process environment variable (Vibe must read it to call the API): it is
+  visible in `docker inspect .Config.Env` to anyone with Docker access and
+  readable from `/proc/self/environ` by a shell command inside the
+  container. Agent instructions keep it out of commits; they are not a
+  cryptographic boundary. The R5 bullet and the Appendix A `--env-file` row
+  below overstate this; the README's "API key boundary" section and the
+  plan's Step 6 notes carry the corrected wording.
+- **Permission model (R6).** The effective tool policy is the single global
+  `[tools.*]` block in the generated `config.toml`. Vibe 3.1.5 ignores
+  agent-file allow/deny lists, and an agent-level `permission` can only
+  narrow the session's (a narrowing such as `bash = "ask"` is silently
+  denied in programmatic mode). The shipped agent templates therefore carry
+  no per-agent tool blocks: "only the Manager commits" and the reviewer
+  write constraint are instructions, enforced by the global denylist, the
+  container boundary, and the prompts — not by per-agent allowlists. The R6
+  "Generated agent files" and "Union rule" bullets below describe the
+  pre-implementation model; the README's "Agents" section and the plan's
+  Step 8 notes carry the corrected model.
+- **Script language (R1, R4–R6, "Script contracts").** The deterministic
+  scripts are Python 3 (standard library only), not bash; the `.sh` names in
+  the layout and requirement sections are historical. The plan's "Language
+  correction" section carries the name mapping and rationale.
+
 ## Overview
 
 `autonomous-pdd` is a distributable agent skill (installed at

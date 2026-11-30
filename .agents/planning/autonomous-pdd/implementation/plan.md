@@ -1057,7 +1057,8 @@ The fix is prompt-level, not a harness change:
 - `harness/vibe/manager-prompt.md.tpl` — a new "Shell rules" section carries
   the same constraint in the initial task message.
 - The golden files under `tests/skills/autonomous-pdd/fixtures/golden-run/`
-  were updated, and the hermetic suite asserts both constraints.
+  were updated, and the hermetic suite asserts both constraints (646
+  checks).
 
 The rest of the performance report is expected behavior, not a defect. The
 skill is designed for complex changes: a full design, bounded review loops,

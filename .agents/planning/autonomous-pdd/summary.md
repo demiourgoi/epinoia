@@ -5,10 +5,11 @@
 Implementation complete. All eight steps in `implementation/plan.md` are
 committed with their ponytail review rounds, and the supervised live E2E run
 passed (49 checks, 0 failures) against the built image. The full gate is
-green: `make test` (five suites, 643 autonomous-pdd hermetic checks),
+green: `make test` (five suites, 646 autonomous-pdd hermetic checks),
 `uvx reuse lint`, `validate-skill.py` (0 errors, 0 warnings), and a
-`make install` smoke into a temporary target. The final review round and
-`## PR summary` follow.
+`make install` smoke into a temporary target. Final review round 1 is
+complete (findings in `summary-review-v1.md`, response in
+`summary-review-v1-rebuttal.md`); `## PR summary` follows.
 
 ## Artifacts created (planning phase)
 
@@ -46,13 +47,15 @@ programmatic mode with streaming logs. Inside, the Manager orchestrates
 Architect, Reviewer (basic + advanced), and Coder subagents through the
 PDD phases with bounded, verdict-driven review loops; it is the only
 committer, and every phase/round/step is committed with a phase-mapped
-message. Approval detection is deterministic first (`verdict.sh`:
+message. Approval detection is deterministic first (`verdict.py`:
 `Verdict: Ship.`, `Looks good. Ship.`, or a `Must fix` fallback) with a
 safety-biased Manager judgment fallback when the parser exits 1.
-Permissions use explicit allow/deny lists over a session-level union rule;
-`git push`, branch creation, and remote operations are denylisted for all
-agents; the API key reaches the container only through a mode-600
-`--env-file` that is never mounted (Docker reads it on the host). All
+The effective tool policy is the generated global `[tools.*]` block (Vibe
+3.1.5 ignores per-agent allow/deny lists, so per-agent restrictions are
+instructions); `git push`, branch creation, and remote operations are
+denylisted for all agents; the API key reaches the container only through a
+mode-600 `--env-file` that is never mounted (Docker reads it on the host;
+the key is still a container process environment variable). All
 state lives in the live-mounted checkout, so the operator can inspect
 agent work from the host at any time and publishes the branch from
 `{checkout_root}`; resume after a mid-phase crash re-runs only the
@@ -132,10 +135,29 @@ the update procedure.
   review budget is exhausted, matching the per-step loops.
 - The e2e suite uses its own `.local/autonomous-pdd-e2e/` parent so a
   concurrent hermetic run cannot delete a live session's mounts.
+- **Commit-message grammar on this history.** The design-phase and Step 4–8
+  host-side commits use `autonomous-pdd: …` messages (plus one
+  `WIP fixing e2e tests` commit), not the `PDD implementation step {m}`
+  grammar; only Steps 2–3 carry the runtime grammar. The plan's working
+  agreements pre-authorize this for host-side commits that cannot be
+  rewritten (already pushed, or named by supervisor direction), so phase
+  reconstruction from commit messages does not work on this history — the
+  grammar is the in-container Manager's runtime contract, not this
+  development history's.
+- **The project ran on `main` and is already pushed.** The work was
+  committed directly on `main` and pushed to `origin/main`, so the design's
+  "a human pushes the branch and opens the PR" step cannot happen for this
+  project; the closing record is the `## PR summary` section.
+- **Design-review file naming.** The design-review files carry a
+  `-ml4-`/`-glm-` reviewer infix
+  (`detailed-design-review-{ml4,glm}-v{n}.md`) because two reviewers ran in
+  parallel, not R9's `detailed-design-review-v{n}.md`; the round number is
+  still the `v{n}` suffix, and the rebuttals follow the same infix.
 
 ## Next steps
 
-- Final review round 1: review this summary and the whole change; record the
-  findings in `summary-review-v1.md` (plus a rebuttal if fixes are needed).
-- Append `## PR summary` and commit `PDD summary update`. A human pushes the
-  branch and opens the PR.
+- Final review round 1 is complete: findings are in `summary-review-v1.md`
+  and the response is in `summary-review-v1-rebuttal.md`.
+- Append `## PR summary` and commit `PDD summary update` as the closing
+  record. The work is already on `origin/main`; no branch push or PR opening
+  remains.
