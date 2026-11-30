@@ -983,6 +983,10 @@ assert_file_grep 'Exit 2: a caller bug' "$GC_RUN/vibe/manager-prompt.md" \
     "the manager prompt pins the exit-2 contract"
 assert_file_grep 'Judgment fallback' "$GC_RUN/vibe/manager-prompt.md" \
     "the manager prompt documents the judgment fallback"
+assert_file_grep 'Never append' "$GC_RUN/vibe/manager-prompt.md" \
+    "the manager prompt forbids appending shell variable expansions"
+assert_file_grep 'Never use shell variable expansions' "$GC_MANAGER" \
+    "the manager instructions forbid shell variable expansions"
 assert_file_grep 'Reconstruct the current state' "$GC_RUN/vibe/manager-prompt.md" \
     "the manager prompt carries the resume clause"
 assert_file_grep 'git add -f' "$GC_RUN/vibe/manager-prompt.md" \

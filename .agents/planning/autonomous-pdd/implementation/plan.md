@@ -1036,3 +1036,34 @@ image; all hermetic gates green in the same run.
   `[tools.*]`/`safety` and parses the generated policy; the golden files
   were regenerated. The E2E export assertion checks `vibe_version` (the
   export's actual key). Another supervised live run follows.
+
+## Post-implementation correction: headless shell expansions
+
+The performance analysis in
+[`../performance_analysis.md`](../performance_analysis.md) found one
+avoidable headless denial in the live E2E session: the Manager ran the
+verdict script as part of a compound command that appended
+`echo "exit=$?"`. Vibe cannot determine which files a command containing a
+shell variable expansion reads, so it asks for approval; a headless run
+denies the whole command. The Manager lost a turn and retried the script
+alone.
+
+The fix is prompt-level, not a harness change:
+
+- `harness/vibe/agents/pdd-manager.toml.tpl` — the Shell Rules section now
+  forbids shell variable expansions (`$?`, `$VAR`, `$(...)`) and tells the
+  Manager to run the verdict script alone and read its exit status from the
+  tool result.
+- `harness/vibe/manager-prompt.md.tpl` — a new "Shell rules" section carries
+  the same constraint in the initial task message.
+- The golden files under `tests/skills/autonomous-pdd/fixtures/golden-run/`
+  were updated, and the hermetic suite asserts both constraints.
+
+The rest of the performance report is expected behavior, not a defect. The
+skill is designed for complex changes: a full design, bounded review loops,
+and a final review are the point, and the advanced reviewer's
+`thinking = "max"` generations dominate the wall clock. The E2E fixture is a
+one-function program, so it pays the fixed ceremony cost without the benefit
+of a large change. The Manager's own orchestration turns and the occasional
+API 503 retry are likewise accepted costs; the report records them so a
+future optimization has a baseline, not because they need fixing.

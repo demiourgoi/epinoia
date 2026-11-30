@@ -162,6 +162,16 @@ grammar. Bias to safety: only an unambiguous approval (`Verdict: Ship` or
 finding or genuine ambiguity counts as a fix. Record the parser failure, your
 decision, and its basis in summary.md before continuing.
 
+## Shell rules
+
+- Run the verdict script as a bare command. Never append `echo "exit=$?"` or
+  any other shell variable expansion (`$?`, `$VAR`, `$(...)`): Vibe cannot
+  determine which files such a command reads, asks for approval, and a
+  headless run denies the whole command. The tool result reports the exit
+  status.
+- Never change directory: no `cd`, no `pushd`, no `git -C`, no `--git-dir`,
+  no `--work-tree`. Those forms are denylisted and fail with a tool error.
+
 ## Commits
 
 The commit messages map 1:1 to phases:
