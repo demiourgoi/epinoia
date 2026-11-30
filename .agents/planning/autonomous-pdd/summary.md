@@ -95,6 +95,15 @@ the update procedure.
 - Q8 follow-up: the clone keeps full host-side access (live bind mount);
   worktree rejected again for its read-write main-`.git` mount.
 
+## Performance analysis
+
+- [`performance_analysis.md`](performance_analysis.md) — where the live E2E
+  session's wall-clock time goes. The subagents are not hanging and the
+  Manager's `self.wait` is not the bottleneck: the advanced reviewer's
+  `thinking = "max"` generations dominate. The skill targets complex changes,
+  so this fixed cost is expected; the E2E fixture is a smoke test, not a
+  benchmark.
+
 ## Open items (areas needing refinement)
 
 - None blocking. The items both design reviewers marked "Not checked" —
