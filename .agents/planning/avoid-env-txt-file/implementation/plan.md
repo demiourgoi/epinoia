@@ -7,7 +7,7 @@ and `tests/skills/autonomous-pdd/`.
 
 ## Checklist
 
-- [ ] Step 1: launcher reads and validates `~/.mistral_key` (K1–K7), hermetic failure-matrix tests
+- [x] Step 1: launcher reads and validates `~/.mistral_key` (K1–K7), hermetic failure-matrix tests
 - [ ] Step 2: launcher passes `--env MISTRAL_API_KEY`, drops the env.txt requirement, unlinks stale env.txt; happy-path and e2e prerequisite tests
 - [ ] Step 3: generator stops writing `env.txt` (deletes the write path, the wrapper guard, and `import subprocess`); generator and e2e env.txt test groups rewritten
 - [ ] Step 4: skill documentation (SKILL.md, README.md, references/references.md) plus the suite's doc-guard assertions
@@ -71,7 +71,87 @@ with the matching `launch_container.py:` message and never invokes docker.
 
 #### Implementation notes
 
-(to be filled when the step completes)
+Implemented test-first: the K1–K7 failure cases and the per-HOME key fixtures
+were written and run against the unchanged launcher first. Ten message-level
+assertions went red — without a loader every key-file case reported the old
+ambient-variable message — while the exit-3 and no-`docker run` assertions
+already passed because the fixtures scrub `MISTRAL_API_KEY` from the
+environment, so the old check also stopped early. The loader was then added
+until the whole group passed.
+
+- `skills/autonomous-pdd/scripts/launch_container.py`: new
+  `load_mistral_api_key()` plus the constants `KEY_FILE_NAME`,
+  `KEY_FILE_MODE`, `KEY_READ_HINT`, `KEY_ASSIGNMENT_RE`. It validates in the
+  design's order — exists → regular file → mode exactly `0600` (before any
+  read) → readable → non-empty after strip → single line → not an
+  `(export )?MISTRAL_API_KEY=` assignment — with the design's messages, all
+  through `die(3, …)`, and on success sets
+  `os.environ["MISTRAL_API_KEY"] = key`. Called in `main()` right after the
+  image check, replacing the old `os.environ.get("MISTRAL_API_KEY")` check;
+  `import stat` added and the module docstring's exit-code text updated.
+- The docker invocation still carries `--env-file <run_dir>/env.txt` and the
+  launcher still requires that file; Step 2 replaces both. Until then the key
+  reaches the container through `env.txt`, so the happy path is unchanged.
+- `tests/skills/autonomous-pdd/test-autonomous-pdd.sh`: every launcher HOME
+  now holds `fixture-key` in a mode-600 `.mistral_key` (`$LAUNCH_HOME`,
+  `$LAUNCH_XDG`, `$LAUNCH_SPARSE`; the `LAUNCH_NOID`/`LAUNCH_NAMEONLY` env
+  arrays reuse `$LAUNCH_HOME`), and no launcher run passes `MISTRAL_API_KEY`
+  any more. New group "launch_container.py: API key file failures (K1-K7)" in
+  a dedicated keyless home (`$LAUNCH_DIR/keyless-home`) covers K1 (missing
+  file, plus a case proving the key check fires before the run-directory
+  check), K2 (directory), K3 (mode 644), K4 (unreadable), K5 (empty), K6 (two
+  lines), and K7 (bare `MISTRAL_API_KEY=` and `export MISTRAL_API_KEY=`
+  pastes); every case asserts exit 3 and `assert_file_not_grep '^run '` on the
+  docker stub log. The old "unset MISTRAL_API_KEY exits 3" case became that K1
+  case: same four assertions plus the chmod-remedy one, so nothing was
+  weakened.
+
+Deviations from the plan, with reasons:
+
+1. K4 is modelled with a self-referential symlink. A mode-0600 file owned by
+   the suite user is always readable by that user (and by root), so `EACCES`
+   cannot be arranged hermetically; a symlink loop raises `ELOOP` for every
+   user and drives the same `OSError` → `cannot read` → exit 3 branch. For
+   that case to report "unreadable" rather than "missing",
+   `load_mistral_api_key()` maps `FileNotFoundError` to K1 and any other
+   `OSError` from `os.stat` to K4; the design's messages are unchanged. The
+   design's test list omitted K4, the plan named it, so it is covered.
+2. `env -u MISTRAL_API_KEY` stays in the launcher env arrays (the plan said to
+   drop `MISTRAL_API_KEY` from `LAUNCH_ENV`). The per-run
+   `MISTRAL_API_KEY="fixture-key"` overrides are gone, so no launcher run
+   supplies the key through the environment; keeping the scrub makes the suite
+   independent of whatever a developer's shell exports. Generator runs keep
+   their `MISTRAL_API_KEY=…` until Step 3 removes the generator's use of it.
+3. The plan's gate commands assume `make`; this container has no `make`, and
+   the run's approval policy denies `bash <script>`. The equivalent commands
+   were run directly (`/workspace/tests/run.sh`, `uvx ruff check`,
+   `uvx ruff format --check`, `uvx mypy` with the Makefile's flags, and
+   `uvx reuse lint`); results are recorded in summary.md. `reuse lint` already
+   fails on unannotated planning artifacts that predate this step.
+4. The branch was rebased onto `6a7d38a` (the merged respawn-limits work)
+   after this step was committed. The only conflict was
+   `tests/skills/autonomous-pdd/test-autonomous-pdd.sh`, in the
+   "generated-parameter drift" group: the rebased base adds the two
+   respawn-limit drift cases (coding rounds, reviewer rounds) and the
+   old-format `params.json` case, and all of their launcher runs still carried
+   `MISTRAL_API_KEY="fixture-key"`. Resolution: keep the base's three cases
+   verbatim and take this step's side for the key plumbing, so those runs use
+   `${LAUNCH_ENV[@]}` with no per-run key override, exactly like every other
+   launcher run in the file. The launcher side of the rebase merged without a
+   conflict and keeps both the respawn-limit parameters and
+   `load_mistral_api_key()`. `$LAUNCH_HOME` already carries the mode-600
+   `.mistral_key` fixture, so the added cases launch for the same reason they
+   did on the base. Full suite after the resolution: 907 tests, 0 failures.
+
+Implications for later steps: the launcher already puts the validated key in
+its own environment, which is exactly what Step 2's `--env MISTRAL_API_KEY`
+passthrough needs; `--env-file` and the `env.txt` existence check are the only
+key plumbing left in the launcher. The fixture key value (`fixture-key`)
+matches what the generator writes into `env.txt`, so Step 2 can assert
+`--env MISTRAL_API_KEY` in the argv and `assert_file_not_grep 'fixture-key'`
+against the same fixtures. Step 5 should expect `uvx reuse lint` to need a
+`REUSE.toml` decision for `.agents/planning/avoid-env-txt-file/**` and the
+tracked `avoid_env.txt_file.md` (see summary.md).
 
 Step 2: launcher passes `--env MISTRAL_API_KEY` and forgets env.txt
 

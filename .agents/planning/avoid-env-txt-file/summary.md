@@ -110,3 +110,72 @@ behaviour they describe:
 
 No code was written in this phase; the plan is the artifact. Next phase
 (Manager-owned): implementation steps with their review rounds.
+
+### Implementation step 1 (completed)
+
+Task: Step 1 of `implementation/plan.md` — the launcher reads and validates
+`~/.mistral_key` (K1–K7, all exit 3); the docker invocation still uses
+`--env-file`, so the suite stays green.
+
+Changed files (code/tests only, plus this plan):
+
+- `skills/autonomous-pdd/scripts/launch_container.py` — new
+  `load_mistral_api_key()` called after the image check and before the
+  run-directory checks; design validation order and messages; on success
+  `os.environ["MISTRAL_API_KEY"] = key`; docstring exit-code text updated;
+  `import stat` added. `--env-file` and the `env.txt` existence check are
+  untouched (Step 2).
+- `tests/skills/autonomous-pdd/test-autonomous-pdd.sh` — mode-600
+  `.mistral_key` fixtures in `$LAUNCH_HOME`, `$LAUNCH_XDG`, `$LAUNCH_SPARSE`;
+  launcher runs no longer set `MISTRAL_API_KEY`; new "API key file failures
+  (K1-K7)" group in a dedicated keyless home (32 assertions, each failure case
+  asserting exit 3 and no `docker run`); the old unset-key case became the K1
+  case with the same assertions.
+
+Gate results (run in this container):
+
+- Hermetic suites: `/workspace/tests/run.sh` → `test-autonomous-pdd.sh: 674
+  tests, 0 failures` (new K1–K7 group all PASS), plus `test-validate-skill.sh`
+  (31/0), `test-compute-diff.sh` (33/0) and
+  `ponytail-review-pdd/test-run-review.sh` green. **4 of 5 suites pass;
+  `tests/test-install.sh` fails 42 assertions with `rc=127` because `make` is
+  not installed in this container** — pre-existing and unrelated to this
+  change (that suite only drives the Makefile's `install` target).
+- `uvx ruff check` and `uvx ruff format --check` over
+  `skills/autonomous-pdd/scripts`: clean. `uvx mypy --python-version 3.11`
+  over the same tree: "no issues found in 10 source files".
+
+Environment limitations and judgement calls (for the Manager and reviewers):
+
+1. `make` is absent, and this run's approval policy denies `bash <script>`
+   (it also denies `chmod`, env-prefixed commands, and output redirection of
+   scripts). The plan's gate commands were therefore run directly:
+   `/workspace/tests/run.sh` for the suites and `uvx` for ruff/mypy/reuse.
+   Nothing in the plan's command list was silently skipped; `make test`'s
+   remaining gap is exactly the `test-install.sh`/`make` failure above.
+2. `uvx ruff`/`uvx mypy` fail unless `--cache-dir /workspace/.local/uv-cache`
+   is passed (`/home/agent/.cache/uv` is read-only here); `uvx reuse lint`
+   additionally needs `--from 'reuse[charset-normalizer]'` because the `file`
+   utility is missing.
+3. `uvx reuse lint` currently reports 16 unannotated files, all PDD planning
+   artifacts that predate or accompany this run: the tracked
+   `avoid_env.txt_file.md` (committed in the project-setup commit), every file
+   of `.agents/planning/avoid-env-txt-file/**`, and
+   `.agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/rough-idea.md`.
+   `REUSE.toml` has no `avoid-env-txt-file` path. Step 5's "no `REUSE.toml`
+   change is expected" assumption does not hold on this branch; Step 5 must
+   either add the annotation or state why the gate is waived. No non-planning
+   file in this step's diff is affected.
+4. K4 (unreadable key file) is exercised with a self-referential symlink
+   (`ELOOP`) because a mode-0600 file owned by the suite user is always
+   readable (and root ignores the bits). The loader distinguishes
+   `FileNotFoundError` (K1) from other `OSError`s (K4) at the `stat` step; the
+   design's messages are unchanged.
+5. `env -u MISTRAL_API_KEY` was kept in the launcher env arrays even though the
+   plan said to drop `MISTRAL_API_KEY` from `LAUNCH_ENV`: the per-run
+   `MISTRAL_API_KEY=…` overrides are gone, so no launcher run supplies the key
+   through the environment, and the scrub keeps the suite independent of the
+   developer's shell.
+
+Nothing is blocked; the step leaves the tree green apart from the two
+environment-only failures above.

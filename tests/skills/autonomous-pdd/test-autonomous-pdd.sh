@@ -1623,6 +1623,11 @@ printf 'registry=https://example.com\n' > "$LAUNCH_HOME/.npmrc"
 printf '[init]\n\tdefaultBranch = main\n' > "$LAUNCH_HOME/.gitconfig"
 printf 'tool config\n' > "$LAUNCH_HOME/.toolrc"
 printf 'extra tool\n' > "$LAUNCH_DIR/extra-tool"
+# The launcher reads the raw key from Path.home()/.mistral_key (mode 600), so
+# every HOME a launcher run uses carries the fixture key. $LAUNCH_NOID_ENV and
+# $LAUNCH_NAMEONLY_ENV share $LAUNCH_HOME.
+printf 'fixture-key\n' > "$LAUNCH_HOME/.mistral_key"
+chmod 600 "$LAUNCH_HOME/.mistral_key"
 git config --file "$LAUNCH_IDENTITY" user.name "Fixture User"
 git config --file "$LAUNCH_IDENTITY" user.email "fixture@example.com"
 
@@ -1655,7 +1660,7 @@ LAUNCH_ARGS=(--checkout-root "$LAUNCH_CHECKOUT" --project-git-branch feature/log
 LAUNCH_UID_GID="$(id -u):$(id -g)"
 
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" \
+run_split "${LAUNCH_ENV[@]}" \
     DOCKER_STUB_IMAGE_MISSING=1 "$LAUNCH" "${LAUNCH_ARGS[@]}"
 assert_rc 3 "a missing image exits 3"
 assert_err_grep 'docker image autonomous-pdd:latest not found' "names the missing image"
@@ -1668,7 +1673,7 @@ assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start the container"
 group "launch_container.py: docker run construction"
 
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}" \
     --tools-mount-paths "$LAUNCH_HOME/.toolrc,$LAUNCH_DIR/extra-tool,$LAUNCH_DIR/missing-tool"
 assert_rc 0 "the launcher exits 0"
@@ -1738,7 +1743,7 @@ assert_file_grep '-e GIT_COMMITTER_EMAIL=fixture@example.com' "$LAUNCH_LOG" \
 group "launch_container.py: container name sanitization and suffixing"
 
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" \
+run_split "${LAUNCH_ENV[@]}" \
     DOCKER_STUB_NAMES=$'feature-login\nfeature-login-1' "$LAUNCH" "${LAUNCH_ARGS[@]}"
 assert_rc 0 "the suffixed launch exits 0"
 assert_grep '^Container: feature-login-2$' "suffixes a taken container name"
@@ -1754,7 +1759,7 @@ run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
     --project-git-branch 'feature+login'
 assert_rc 0 "the plus-branch fixture's run directory generates"
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     --checkout-root "$LAUNCH_PLUS" --project-git-branch 'feature+login' \
     --project-git-repo "$LAUNCH_SRC"
 assert_rc 0 "the plus-branch launch exits 0"
@@ -1772,26 +1777,119 @@ run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
     --project-git-branch a
 assert_rc 0 "the short-branch fixture's run directory generates"
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     --checkout-root "$LAUNCH_SHORT" --project-git-branch a \
     --project-git-repo "$LAUNCH_SRC"
 assert_rc 0 "the short-branch launch exits 0"
 assert_grep '^Container: pdd-a$' "pads a one-character name to Docker's minimum"
 
-group "launch_container.py: fail-fast environment checks"
+group "launch_container.py: API key file failures (K1-K7)"
+
+# The launcher reads the raw key from Path.home()/.mistral_key only, so the
+# failure cases run in a dedicated home that never gets the happy-path key
+# file; each case writes (or removes) the file and asserts exit 3 plus no
+# docker run. The checks follow the design's validation order: exists,
+# regular file, mode, readable, non-empty, single line, not an assignment.
+LAUNCH_KEYLESS="$LAUNCH_DIR/keyless-home"
+KEY_FILE="$LAUNCH_KEYLESS/.mistral_key"
+rm -rf "$LAUNCH_KEYLESS"
+mkdir -p "$LAUNCH_KEYLESS"
+LAUNCH_KEYLESS_ENV=(env -u MISTRAL_API_KEY PATH="$LAUNCH_BIN:$PATH" \
+    HOME="$LAUNCH_KEYLESS" XDG_CONFIG_HOME="$LAUNCH_KEYLESS/.config" \
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$LAUNCH_IDENTITY" \
+    DOCKER_STUB_LOG="$LAUNCH_LOG")
 
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
-assert_rc 3 "an unset MISTRAL_API_KEY exits 3"
-assert_err_grep 'MISTRAL_API_KEY is not set' "explains the missing key"
-assert_out_is "" "prints no report without the key"
-assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start the container without the key"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "K1: a missing .mistral_key exits 3"
+assert_err_grep 'MISTRAL_API_KEY is not set' "K1: explains the missing key file"
+assert_err_grep "editor .*chmod 600 $KEY_FILE" \
+    "K1: names the key file and the chmod remedy"
+assert_out_is "" "K1: prints no report without the key file"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "K1: does not start the container"
+
+LAUNCH_KEYLESS_CHECKOUT="$LAUNCH_DIR/keyless-checkout"
+mkdir -p "$LAUNCH_KEYLESS_CHECKOUT"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" \
+    --checkout-root "$LAUNCH_KEYLESS_CHECKOUT" --project-git-branch feature/login
+assert_rc 3 "K1: the key check runs before the run-directory check"
+assert_err_grep 'MISTRAL_API_KEY is not set' \
+    "K1: reports the key before a missing run directory"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" \
+    "K1: does not start for a keyless checkout without a run directory"
+
+mkdir -p "$KEY_FILE"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "K2: a .mistral_key directory exits 3"
+assert_err_grep 'cannot read' "K2: explains the unreadable key path"
+assert_err_grep 'not a regular file' "K2: names the regular-file requirement"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "K2: does not start the container"
+rmdir "$KEY_FILE"
+
+printf 'fixture-key\n' > "$KEY_FILE"
+chmod 644 "$KEY_FILE"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "K3: a mode 644 .mistral_key exits 3"
+assert_err_grep 'must have mode 600 \(got 0644\)' "K3: reports the wrong mode"
+assert_err_grep "chmod 600 $KEY_FILE" "K3: prints the chmod remedy"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "K3: does not start the container"
+rm -f "$KEY_FILE"
+
+# K4 is the OSError branch. A mode-000 file cannot model it (the suite user
+# owns the file, and root ignores the bits), but a self-referential symlink
+# raises ELOOP for every user, so the case stays hermetic.
+ln -s .mistral_key "$KEY_FILE"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "K4: an unreadable .mistral_key exits 3"
+assert_err_grep 'cannot read' "K4: explains the unreadable key file"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "K4: does not start the container"
+rm -f "$KEY_FILE"
+
+: > "$KEY_FILE"
+chmod 600 "$KEY_FILE"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "K5: an empty .mistral_key exits 3"
+assert_err_grep 'MISTRAL_API_KEY is not set' "K5: keeps the missing-key substring"
+assert_err_grep 'is empty' "K5: says the key file is empty"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "K5: does not start the container"
+
+printf 'fixture-key\nsecond-line\n' > "$KEY_FILE"
+chmod 600 "$KEY_FILE"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "K6: a two-line .mistral_key exits 3"
+assert_err_grep 'single line' "K6: names the single-line requirement"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "K6: does not start the container"
+
+printf 'MISTRAL_API_KEY=fixture-key\n' > "$KEY_FILE"
+chmod 600 "$KEY_FILE"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "K7: a MISTRAL_API_KEY= paste exits 3"
+assert_err_grep 'raw key only' "K7: asks for the raw key"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "K7: does not start the container"
+
+printf 'export MISTRAL_API_KEY=fixture-key\n' > "$KEY_FILE"
+chmod 600 "$KEY_FILE"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "K7: an export MISTRAL_API_KEY= paste exits 3"
+assert_err_grep 'raw key only' "K7: rejects the export form too"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "K7: does not start the container"
+rm -f "$KEY_FILE"
+
+group "launch_container.py: fail-fast environment checks"
 
 LAUNCH_BARE="$LAUNCH_DIR/bare-checkout"
 git clone --no-local "$LAUNCH_SRC" "$LAUNCH_BARE" >/dev/null 2>&1
 git -C "$LAUNCH_BARE" checkout -q feature/login
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     --checkout-root "$LAUNCH_BARE" --project-git-branch feature/login \
     --project-git-repo "$LAUNCH_SRC"
 assert_rc 2 "a missing generated run directory exits 2"
@@ -1806,7 +1904,7 @@ run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
     --read-only-mount-paths "$LAUNCH_DIR/no-such-mount"
 assert_rc 0 "the missing-mount fixture's run directory generates"
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     --checkout-root "$LAUNCH_BARE" --project-git-branch feature/login \
     --project-git-repo "$LAUNCH_SRC" \
     --read-only-mount-paths "$LAUNCH_DIR/no-such-mount"
@@ -1817,7 +1915,7 @@ assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a missing read-o
 
 rm "$LAUNCH_BARE.run/params.json"
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     --checkout-root "$LAUNCH_BARE" --project-git-branch feature/login \
     --project-git-repo "$LAUNCH_SRC" \
     --read-only-mount-paths "$LAUNCH_DIR/no-such-mount"
@@ -1829,35 +1927,35 @@ assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start without the parameter
 group "launch_container.py: generated-parameter drift"
 
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}" --max-design-review-rounds 5
 assert_rc 2 "a drifted design budget exits 2"
 assert_err_grep 'max_design_review_rounds' "names the drifted design budget"
 assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a drifted budget"
 
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}" --project-git-branch other
 assert_rc 2 "a drifted branch exits 2"
 assert_err_grep 'project_git_branch' "names the drifted branch"
 assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a drifted branch"
 
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}" --read-only-mount-paths "$LAUNCH_DIR/other-dep"
 assert_rc 2 "drifted read-only paths exit 2"
 assert_err_grep 'read_only_mount_paths' "names the drifted read-only paths"
 assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with drifted read-only paths"
 
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}" --max-coding-rounds-per-coder 5
 assert_rc 2 "a drifted coding-round limit exits 2"
 assert_err_grep 'max_coding_rounds_per_coder' "names the drifted coding-round limit"
 assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a drifted coding-round limit"
 
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}" --max-review-rounds-per-reviewer 1
 assert_rc 2 "a drifted reviewer-round limit exits 2"
 assert_err_grep 'max_review_rounds_per_reviewer' "names the drifted reviewer-round limit"
@@ -1879,7 +1977,7 @@ cat > "$LAUNCH_RUN/params.json" <<OLD
 }
 OLD
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}"
 assert_rc 2 "an old-format params.json exits 2"
 assert_err_grep 'max_coding_rounds_per_coder' "names the first missing respawn limit"
@@ -1889,7 +1987,7 @@ assert_file_not_grep '^run ' "$LAUNCH_LOG" \
 cp "$LAUNCH_DIR/params.json.bak" "$LAUNCH_RUN/params.json"
 
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" DOCKER_STUB_RUN_FAIL=1 \
+run_split "${LAUNCH_ENV[@]}" DOCKER_STUB_RUN_FAIL=1 \
     "$LAUNCH" "${LAUNCH_ARGS[@]}"
 assert_rc 3 "a failed docker run exits 3"
 assert_err_grep 'docker run failed' "explains the failed docker run"
@@ -1917,7 +2015,7 @@ LAUNCH_NOID_ENV=(env -u MISTRAL_API_KEY PATH="$LAUNCH_BIN:$PATH" HOME="$LAUNCH_H
     XDG_CONFIG_HOME="$LAUNCH_HOME/.config" GIT_CONFIG_NOSYSTEM=1 \
     GIT_CONFIG_GLOBAL=/dev/null DOCKER_STUB_LOG="$LAUNCH_LOG")
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_NOID_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_NOID_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}" \
     --git-user-name "Param User" --git-user-email param@example.com
 assert_rc 0 "parameter identity launches the container"
@@ -1931,7 +2029,7 @@ assert_file_grep '-e GIT_COMMITTER_EMAIL=param@example.com' "$LAUNCH_LOG" \
     "passes GIT_COMMITTER_EMAIL from the parameter"
 
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_NOID_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_NOID_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}"
 assert_rc 3 "no identity anywhere exits 3"
 assert_err_grep 'no git identity' "explains the missing identity"
@@ -1943,7 +2041,7 @@ LAUNCH_NAMEONLY_ENV=(env -u MISTRAL_API_KEY PATH="$LAUNCH_BIN:$PATH" HOME="$LAUN
     XDG_CONFIG_HOME="$LAUNCH_HOME/.config" GIT_CONFIG_NOSYSTEM=1 \
     GIT_CONFIG_GLOBAL="$LAUNCH_NAMEONLY" DOCKER_STUB_LOG="$LAUNCH_LOG")
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_NAMEONLY_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_NAMEONLY_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}" --git-user-email param@example.com
 assert_rc 0 "a per-field identity mix launches the container"
 assert_file_grep '-e GIT_AUTHOR_NAME=Global Name' "$LAUNCH_LOG" \
@@ -1962,8 +2060,12 @@ git config --file "$LAUNCH_XDG/.config/git/config" user.email xdg@example.com
 LAUNCH_XDG_ENV=(env -u MISTRAL_API_KEY -u GIT_CONFIG_GLOBAL PATH="$LAUNCH_BIN:$PATH" \
     HOME="$LAUNCH_XDG" XDG_CONFIG_HOME="$LAUNCH_XDG/.config" \
     GIT_CONFIG_NOSYSTEM=1 DOCKER_STUB_LOG="$LAUNCH_LOG")
+# The launcher resolves Path.home()/.mistral_key, so the XDG home needs its own
+# mode-600 key file.
+printf 'fixture-key\n' > "$LAUNCH_XDG/.mistral_key"
+chmod 600 "$LAUNCH_XDG/.mistral_key"
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_XDG_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_XDG_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}"
 assert_rc 0 "an XDG-scoped identity launches the container"
 assert_file_grep '-e GIT_AUTHOR_NAME=XDG User' "$LAUNCH_LOG" \
@@ -1982,7 +2084,7 @@ run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
     --project-git-branch feature/login
 assert_rc 0 "the remote-clone fixture's run directory generates"
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     --checkout-root "$LAUNCH_REMOTE" --project-git-branch feature/login \
     --project-git-repo "file://$LAUNCH_SRC"
 assert_rc 0 "the remote-clone launch exits 0"
@@ -2002,7 +2104,7 @@ run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
     --project-git-branch feature/nosrc
 assert_rc 0 "the no-origin fixture's run directory generates"
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_ENV[@]}" "$LAUNCH" \
     --checkout-root "$LAUNCH_NOSRC_CHECKOUT" --project-git-branch feature/nosrc \
     --project-git-repo "$LAUNCH_NOSRC"
 assert_rc 0 "the no-origin launch exits 0"
@@ -2019,8 +2121,12 @@ printf 'registry=https://example.com\n' > "$LAUNCH_SPARSE/.npmrc"
 LAUNCH_SPARSE_ENV=(env -u MISTRAL_API_KEY PATH="$LAUNCH_BIN:$PATH" HOME="$LAUNCH_SPARSE" \
     XDG_CONFIG_HOME="$LAUNCH_SPARSE/.config" GIT_CONFIG_NOSYSTEM=1 \
     GIT_CONFIG_GLOBAL="$LAUNCH_IDENTITY" DOCKER_STUB_LOG="$LAUNCH_LOG")
+# The sparse home carries only what the launcher requires: the .npmrc mount
+# fixture and the mode-600 key file.
+printf 'fixture-key\n' > "$LAUNCH_SPARSE/.mistral_key"
+chmod 600 "$LAUNCH_SPARSE/.mistral_key"
 : > "$LAUNCH_LOG"
-run_split "${LAUNCH_SPARSE_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+run_split "${LAUNCH_SPARSE_ENV[@]}" "$LAUNCH" \
     "${LAUNCH_ARGS[@]}"
 assert_rc 0 "the sparse-home launch exits 0"
 assert_file_grep "-v $LAUNCH_SPARSE/.npmrc:/home/agent/.npmrc:ro,z" \

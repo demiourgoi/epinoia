@@ -13,8 +13,9 @@ commands.
 stdout carries the report; docker output, hints and errors go to stderr.
 
 Exit codes: 0 success; 2 bad parameters, a missing generated run directory, or
-a missing read-only mount; 3 missing docker/image/identity, an unset
-MISTRAL_API_KEY, or a failed docker invocation.
+a missing read-only mount; 3 missing docker/image/identity, a missing,
+unreadable or wrongly permissioned ~/.mistral_key, or a failed docker
+invocation.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -46,6 +48,15 @@ PROG = "launch_container.py"
 CONTAINER_HOME = "/home/agent"
 DEFAULT_TOOL_CONFIGS = (".npmrc", ".gitconfig", ".cargo", ".gradle")
 MAVEN_CACHE = ".m2"
+
+# The API key's only on-disk home: a raw key in one line, readable by the
+# operator only. The launcher exports it and docker passes the name through.
+KEY_FILE_NAME = ".mistral_key"
+KEY_FILE_MODE = 0o600
+KEY_READ_HINT = "the launcher reads the raw key there with mode 600"
+# A pasted `MISTRAL_API_KEY=…` (or the old `export MISTRAL_API_KEY=…`) is not
+# a raw key: accepting it would put the variable name into the secret.
+KEY_ASSIGNMENT_RE = re.compile(r"^(?:export\s+)?MISTRAL_API_KEY\s*=")
 
 # Docker container names must match [a-zA-Z0-9][a-zA-Z0-9_.-]+.
 INVALID_NAME_CHARS = re.compile(r"[^A-Za-z0-9_.-]")
@@ -147,6 +158,57 @@ def image_exists() -> bool:
     if result.returncode != 0 and result.stderr.strip():
         print(result.stderr.rstrip(), file=sys.stderr)
     return result.returncode == 0
+
+
+def load_mistral_api_key() -> str:
+    """Read the raw key from ~/.mistral_key and export it to the container.
+
+    The validation order is fixed: exists, regular file, mode exactly 0600
+    (checked before the contents are read), readable, non-empty, a single
+    line, and not a `MISTRAL_API_KEY=…` assignment. Every failure exits 3
+    before docker runs, so the container never starts without API access.
+    """
+    path = Path.home() / KEY_FILE_NAME
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        die(
+            3,
+            f"MISTRAL_API_KEY is not set: {path} is missing; create it with an "
+            f"editor (one raw key line) and run: chmod 600 {path}",
+        )
+    except OSError as exc:
+        die(3, f"cannot read {path}: {exc}; {KEY_READ_HINT}")
+    if not stat.S_ISREG(info.st_mode):
+        die(3, f"cannot read {path}: not a regular file; {KEY_READ_HINT}")
+    mode = stat.S_IMODE(info.st_mode)
+    if mode != KEY_FILE_MODE:
+        die(3, f"{path} must have mode 600 (got 0{mode:o}); run: chmod 600 {path}")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        die(3, f"cannot read {path}: {exc}; {KEY_READ_HINT}")
+    key = text.strip()
+    if not key:
+        die(
+            3,
+            f"MISTRAL_API_KEY is not set: {path} is empty; put the raw key in it "
+            "as a single line",
+        )
+    if "\n" in key or "\r" in key:
+        die(
+            3,
+            f"{path} must contain a single line (the raw key), not an export "
+            "statement or multiple lines",
+        )
+    if KEY_ASSIGNMENT_RE.match(key):
+        die(
+            3,
+            f"{path} must contain the raw key only, not a 'MISTRAL_API_KEY=…' "
+            "assignment; remove the variable name and '='",
+        )
+    os.environ["MISTRAL_API_KEY"] = key
+    return key
 
 
 def container_names() -> set[str]:
@@ -401,12 +463,7 @@ def main(argv: list[str]) -> int:
             f"python3 {shlex.quote(str(setup_py))}",
         )
 
-    if not os.environ.get("MISTRAL_API_KEY"):
-        die(
-            3,
-            "MISTRAL_API_KEY is not set; the container would start without "
-            "API access (the key is passed through the run directory's env.txt)",
-        )
+    load_mistral_api_key()
 
     run_dir = run_dir_for(checkout_root)
     vibe_dir = run_dir / "vibe"
