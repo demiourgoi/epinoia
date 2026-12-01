@@ -7,13 +7,13 @@ Usage:
 
 Writes the run directory sibling of the checkout, `{checkout_root}.run/`:
 only its `vibe/` subtree (config.toml, agents/*.toml, manager-prompt.md) is
-mounted into the container; `env.txt` (mode 600) sits beside it, unmounted,
-so the API key is never a file inside the container. It is still a process
-environment variable there, because Vibe needs it to call the API; the
-unmounted file only removes the copyable file and the mounted-tree leak.
-The file is written only when MISTRAL_API_KEY is set in the environment. A
-host-only `params.json`
-records the parameter set so the launcher can refuse a drifted invocation.
+mounted into the container, and a host-only `params.json` records the
+parameter set so the launcher can refuse a drifted invocation. The generator
+never reads `MISTRAL_API_KEY` and writes no key file: the launcher reads
+`~/.mistral_key` and passes the variable by name (`--env MISTRAL_API_KEY`), so
+the run directory holds no secret at all. An `env.txt` left behind by an older
+version is removed on regeneration, with a warning instead of a failure when it
+cannot be.
 
 stdout carries the R6 env-var table for `docker run` (including the
 `--add-dir` grants derived from read_only_mount_paths); progress, warnings,
@@ -29,7 +29,6 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -194,85 +193,32 @@ def write_text(path: Path, text: str) -> None:
         die(3, f"failed to write {path}: {exc}")
 
 
-def write_private_file(path: Path, content: str) -> None:
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(content)
-        os.chmod(path, 0o600)
-    except OSError as exc:
-        die(3, f"failed to write {path}: {exc}")
+def remove_stale_env_file(run_dir: Path) -> None:
+    """Delete an `env.txt` left behind by an older version (R3, R6).
 
-
-def run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    try:
-        return subprocess.run(
-            ["git", *args],
-            cwd=str(cwd),
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=False,
-        )
-    except OSError as exc:
-        die(3, f"cannot run git to check the env.txt placement: {exc}")
-
-
-def check_env_placement(env_path: Path) -> None:
-    """Refuse to leave a live key where an unrelated repository can commit it.
-
-    The default checkout layout puts the run directory outside every work
-    tree, but a custom checkout_root may sit inside a wrapper repository. In
-    that case env.txt is untracked unless the wrapper ignores it, and a plain
-    `git add -A` would stage the live API key.
+    The run directory no longer holds the API key: the launcher reads
+    `~/.mistral_key` and passes the variable by name. A leftover file would be
+    the only on-disk copy of the key beside the checkout, so regeneration
+    unlinks it; a failed unlink only warns, because regeneration must never be
+    blocked by a stale artefact.
     """
-    run_dir = env_path.parent
-    inside = run_git(["rev-parse", "--is-inside-work-tree"], run_dir)
-    if inside.returncode != 0 or inside.stdout.strip() != "true":
-        return
-    ignored = run_git(["check-ignore", "-q", "--", env_path.name], run_dir)
-    if ignored.returncode == 0:
-        return
-
-    top = run_git(["rev-parse", "--show-toplevel"], run_dir).stdout.strip()
-    top_display = top or str(run_dir)
+    env_path = run_dir / "env.txt"
     try:
-        env_path.unlink(missing_ok=True)
+        env_path.unlink()
+    except FileNotFoundError:
+        return
     except OSError as exc:
         print(
-            f"{PROG}: warning: cannot remove the unsafe {env_path}: {exc}",
-            file=sys.stderr,
-        )
-    die(
-        2,
-        f"{env_path} would be inside the git work tree {top_display} and is not "
-        "ignored there; add '*.run/' or 'env.txt' to that repository's "
-        ".gitignore, or move the checkout outside any git work tree, because "
-        "env.txt holds the live MISTRAL_API_KEY (an existing env.txt was "
-        "removed)",
-    )
-
-
-def write_env_file(run_dir: Path) -> None:
-    env_path = run_dir / "env.txt"
-    key = os.environ.get("MISTRAL_API_KEY", "")
-    if not key:
-        # A stale key from an earlier run must not survive; launch_container.py
-        # re-checks the variable and fails before docker run anyway.
-        try:
-            env_path.unlink(missing_ok=True)
-        except OSError as exc:
-            die(3, f"failed to remove stale {env_path}: {exc}")
-        print(
-            f"{PROG}: warning: MISTRAL_API_KEY is not set; {env_path} was not "
-            "written (launch_container.py will refuse to start the container)",
+            f"{PROG}: warning: cannot remove the stale {env_path} ({exc}); "
+            "the API key now comes from ~/.mistral_key only",
             file=sys.stderr,
         )
         return
-    if "\n" in key or "\r" in key:
-        die(2, "MISTRAL_API_KEY must not contain a newline")
-    check_env_placement(env_path)
-    write_private_file(env_path, f"MISTRAL_API_KEY={key}\n")
+    print(
+        f"{PROG}: removed stale {env_path}; the API key now comes from "
+        "~/.mistral_key only",
+        file=sys.stderr,
+    )
 
 
 def env_var_table(
@@ -385,6 +331,10 @@ def main(argv: list[str]) -> int:
         except OSError as exc:
             die(3, f"cannot create the run directory {directory}: {exc}")
 
+    # R3/R6: a key file from an older version goes before anything is written,
+    # so no copy of the key can survive a regeneration that fails later.
+    remove_stale_env_file(run_dir)
+
     write_text(
         vibe_dir / "config.toml",
         render_template(template_root / "config.toml.tpl", values),
@@ -420,8 +370,6 @@ def main(argv: list[str]) -> int:
     write_text(
         run_dir / "params.json", json.dumps(params, indent=2, sort_keys=True) + "\n"
     )
-
-    write_env_file(run_dir)
 
     print(env_var_table(project_dir, branch, args, mounts))
     return 0

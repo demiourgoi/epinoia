@@ -12,9 +12,11 @@ version = 1
 path = [
     ".gitignore",
     "AGENTS.md",
+    "avoid_env.txt_file.md",
     ".agents/planning/2026-11-26-mistral-vibe-cli/**",
     ".agents/planning/autonomous-pdd/**",
     ".agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/**",
+    ".agents/planning/avoid-env-txt-file/**",
     ".agents/summary/architecture.md",
     ".agents/summary/codebase_info.md",
     ".agents/summary/components.md",

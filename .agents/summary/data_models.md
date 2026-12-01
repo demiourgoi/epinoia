@@ -131,11 +131,10 @@ The Manager commits every phase, round, and step; the grammar is the runtime con
 │   │   └── pdd-coder.toml
 │   ├── logs/                # Vibe session logs (DEBUG level)
 │   └── export.json          # Vibe run export (token usage, stop reason)
-├── env.txt                  # mode 600, unmounted; MISTRAL_API_KEY=...
 └── params.json              # host-only parameter record for the drift guard
 ```
 
-`params.json` records `project_git_branch`, the three review budgets, the two instance respawn limits (`max_coding_rounds_per_coder`, `max_review_rounds_per_reviewer`), and `read_only_mount_paths`. `launch_container.py` compares the invocation against it and refuses a mismatch or a missing field, naming it. `env.txt` is written only when `MISTRAL_API_KEY` is set; a stale file is removed when the key is unset.
+`params.json` records `project_git_branch`, the three review budgets, the two instance respawn limits (`max_coding_rounds_per_coder`, `max_review_rounds_per_reviewer`), and `read_only_mount_paths`. `launch_container.py` compares the invocation against it and refuses a mismatch or a missing field, naming it. The run directory holds no key file: the raw key lives in `~/.mistral_key` (mode 600) and reaches the container as the name-only `--env MISTRAL_API_KEY`. Both scripts unlink an `env.txt` left behind by an older version; when the unlink fails they warn on stderr and continue, so a run is never blocked by a stale artefact.
 
 ## Generated Vibe configuration
 

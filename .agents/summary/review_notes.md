@@ -13,6 +13,7 @@ Points verified:
 - The review subject table in `skills/ponytail-review-pdd/SKILL.md` matches the review-file naming implemented by `run-review.sh`.
 - The model default is not duplicated: the opencode agent frontmatter is the single source of truth, and `test-run-review.sh` proves the script follows it.
 - The `autonomous-pdd` README, `SKILL.md`, script docstrings, and tests agree on the parameter names, exit codes, run-directory layout, verdict grammar, and commit grammar.
+- The `autonomous-pdd` key flow reads the same in `SKILL.md`, `README.md`, `references/references.md`, `tests/README.md`, and the script docstrings: a raw key in `~/.mistral_key` (mode 600) that only `launch_container.py` reads, passed to the container as `--env MISTRAL_API_KEY`; `env.txt` survives only as a stale artifact that both scripts delete.
 - The generated `config.toml` model aliases match the agent templates' `active_model` values, and the golden-run fixtures pin the generated files.
 - The licensing table in this knowledge base matches `THIRD-PARTY-NOTICES.md`, `REUSE.toml`, and the `LICENSE` sidecars.
 
@@ -34,7 +35,7 @@ Areas with limited coverage:
 - **The autonomous-pdd live fixture does not exercise dependency installs.** The e2e fixture is a standard-library Python project, so it never runs `npm`, `cargo`, `gradle`, or `sdk`. The launcher runs the session as the host uid/gid while the image's `HOME=/home/agent` is owned by the baked `agent` user, and `.cargo`/`.gradle` are mounted read-only (`.m2` is read-write). A repository with dependencies may therefore hit a writable-home or read-only-cache failure that the green e2e run does not reveal.
 - **The autonomous-pdd judgment fallback is live-only.** Its deterministic grammar is covered hermetically; the Manager's prompt-level fallback behavior is exercised only by the live e2e run.
 - **The `reviewer-basic` model preset is rejected by its provider.** `skills/autonomous-pdd/harness/vibe/config.toml.tpl` pairs the basic reviewer with `mistral-large-4-0` at `thinking = "max"`, and a live run answered a spawn of that agent with HTTP 400, `reasoning_effort max is not supported for this model, supported values: high, low, medium`. The same model at `thinking = "high"` (the Architect) works. No hermetic test can catch a provider-side rejection, so the first real run with the basic reviewer is the first time it is exercised; lowering that preset to `high` is the likely fix. The `reviewer-advanced` preset (`zai-glm-5-3`) is unaffected.
-- **DEBUG logs may capture request details.** The Vibe log stays in the host-only run directory, the same trust domain as `env.txt`; whether request headers with the API key reach the log was not audited.
+- **DEBUG logs may capture request details.** The Vibe log is written to `{checkout_root}.run/vibe/logs/`, inside the mounted subtree, while the key lives in `~/.mistral_key` and in the launcher's and container's environments; whether request headers with the API key reach the log was not audited, so the key file is not provably the only on-disk copy during a run.
 - **No shell linting.** The `ponytail-review-pdd` scripts are tested behaviorally but not checked with `shellcheck` or `shfmt`; the autonomous-pdd scripts are covered by ruff and mypy.
 - **macOS portability is untested.** `test-run-review.sh` uses GNU `sed -i`; the UUID fallback and relative-path fallback are exercised only on Linux. The autonomous-pdd scripts are Python and should be portable, but Docker/SELinux behavior is Linux-tested only.
 - **Test fixtures accumulate.** Suites intentionally leave their workspaces under `.local/` for inspection; repeated runs grow that directory until it is cleaned.
@@ -57,6 +58,7 @@ Areas with limited coverage:
 - A later refresh documented the instance-respawn mechanism (respawn limits, fresh-instance handover, `## Respawn log`) in `architecture.md`, `data_models.md`, and `index.md`, which previously covered it only in `workflows.md`, `components.md`, and `interfaces.md`.
 - A later amendment clarified that the `Respawn limits` line rendered into every agent file is lifecycle context, not enforcement: only the Manager spawns and retires subagents. The design records this as Appendix E.
 - A full regeneration with the `codebase-summary` skill is still worthwhile after large structural changes, but the current files were checked against the code and tests.
+- The current refresh follows the removal of the `env.txt` key file: the `autonomous-pdd` key now comes from `~/.mistral_key` and travels by name, so the run-directory, launcher, environment-variable, and test-coverage statements in `architecture.md`, `components.md`, `data_models.md`, `dependencies.md`, `interfaces.md`, `workflows.md`, and `AGENTS.md` were re-checked against the scripts.
 
 ## Note on generated content
 

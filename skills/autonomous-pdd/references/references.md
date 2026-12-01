@@ -18,9 +18,11 @@
 ## Mistral API key
 
 - API key page: <https://chat.mistral.ai/code/extensions> — open it, click
-  **Advanced**, and copy the Mistral key. Export it as `MISTRAL_API_KEY` in
-  the host shell before generating the run configuration or launching the
-  container.
+  **Advanced**, and copy the Mistral key.
+- Store the raw key in `~/.mistral_key` as one line, created with an editor so
+  it never reaches the shell history, then run `chmod 600 ~/.mistral_key`.
+  Nothing is sourced or exported: `launch_container.py` reads the file itself
+  and passes the variable by name (`--env MISTRAL_API_KEY`).
 
 ## Base image
 

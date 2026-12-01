@@ -2,7 +2,7 @@
 name: autonomous-pdd
 description: Run the Prompt-Driven Development (PDD) process fully unattended on a repository branch. Clones the target repository into a disposable local checkout, scaffolds the PDD project, generates a pinned Mistral Vibe container configuration, and launches a Docker container whose Manager agent drives Architect, Reviewer, and Coder subagents through the design, implementation, and review loops with bounded rounds. Use when asked to run PDD autonomously, run the PDD process unattended, implement a rough idea end-to-end without human interaction, or produce a PDD PR summary.
 license: MIT
-compatibility: Requires python3 3.11+, git, Docker, and ripgrep on the host, network access for the image build and the model API, and a Mistral API key in MISTRAL_API_KEY.
+compatibility: Requires python3 3.11+, git, Docker, and ripgrep on the host, network access for the image build and the model API, and a raw Mistral API key in ~/.mistral_key (mode 600).
 metadata:
   author: demiourgoi
   version: "0.1.0"
@@ -57,11 +57,14 @@ and relays their results; it does not reimplement them in prose.
 ### 1. Verify prerequisites and create the project checkout
 
 Verify that `python3`, `git`, `docker`, and `rg` are installed and that
-`MISTRAL_API_KEY` is set. The key is obtained from
+`~/.mistral_key` holds the key. The key is obtained from
 https://chat.mistral.ai/code/extensions: open that page, click **Advanced**,
-copy the Mistral key, and export it as `MISTRAL_API_KEY` in the host shell.
-Never write the key into a file inside the repository or into a command line
-that will be committed.
+copy the Mistral key, and put it in `~/.mistral_key` as a single raw line,
+created with an editor so it never reaches the shell history, then run
+`chmod 600 ~/.mistral_key`. Nothing is sourced and nothing is exported: the
+launcher reads that file itself. Never write the key into a file inside the
+repository, into a shell rc file, or into a command line that will be
+committed.
 
 Create or verify the checkout:
 
@@ -81,7 +84,7 @@ dirty source or checkout, a wrong branch, an invalid branch name, or a failed
 git operation, and 3 when no git identity can be resolved.
 
 **Constraints:**
-- You MUST verify all four host tools and the API key before running the script, because a missing Docker binary or key would otherwise fail mid-launch
+- You MUST verify all four host tools and the `~/.mistral_key` file before running the script, because a missing Docker binary or key file would otherwise fail mid-launch
 - You MUST run `create_project.py`; You MUST NOT clone, branch, or copy untracked files by hand, because the script enforces source cleanliness, identity, submodules, and the untracked-copy rules
 - You MUST capture the absolute checkout path from stdout and use it as `checkout_root` in every later step
 - If the script exits non-zero, You MUST stop and relay its stderr, because it already names the fix (commit or stash, fix the branch, remove the directory, or pass the identity parameters)
@@ -132,8 +135,8 @@ git -C <checkout_root> commit -m "<printed commit message>"
 ### 3. Generate the run configuration and launch the container
 
 Generate the per-run configuration first. It writes
-`{checkout_root}.run/vibe/` (config, agents, Manager prompt) and the
-unmounted mode-600 `env.txt`, and prints the environment table:
+`{checkout_root}.run/vibe/` (config, agents, Manager prompt) and the host-only
+`params.json`, and prints the environment table:
 
 ```bash
 python3 {skill_dir}/scripts/gen_container_config.py \
@@ -167,16 +170,19 @@ python3 {skill_dir}/scripts/launch_container.py \
   [--git-user-email <git_user_email>]
 ```
 
-The launcher verifies the image, the generated run directory, the API key,
-the mounts, and the git identity; it sanitizes the container name from the
-branch and starts the container detached. Its stdout is the operator report.
+The launcher verifies the image, the generated run directory, the
+`~/.mistral_key` file (raw key, mode 600), the mounts, and the git identity;
+it sanitizes the container name from the branch and starts the container
+detached, passing the key by name as `--env MISTRAL_API_KEY` so the value never
+enters the docker argv and no script writes it into a file in the run
+directory. Its stdout is the operator report.
 
 **Constraints:**
 - You MUST pass the same branch, budgets, respawn limits, and read-only mount paths to both scripts, because the launcher refuses a run directory generated with different parameters
-- You MUST run the generator before the launcher, because the launcher reads `{checkout_root}.run/params.json`, `env.txt`, and `vibe/`
+- You MUST run the generator before the launcher, because the launcher reads `{checkout_root}.run/params.json` and `vibe/`
 - If the launcher exits 3 because the image is missing, You MUST present the exact absolute-path `setup.py` command it prints; You MAY run that command after operator approval, then re-run the launcher
 - You MUST NOT run `docker build`, `docker run`, or `docker exec` to replace these scripts, and You MUST NOT add `--add-dir` grants yourself, because the scripts own the mount and environment contract
-- You MUST NOT edit the generated run directory or `env.txt`, because the launcher's drift guard expects exactly what the generator wrote
+- You MUST NOT edit the generated run directory, because the launcher's drift guard expects exactly what the generator wrote
 - If any script exits non-zero, You MUST stop and relay its stderr; You MUST NOT silently change a parameter to get past a guard, because the guards encode safety and drift checks the run depends on
 
 ### 4. Present the launch report and hand off
@@ -240,20 +246,28 @@ durable state is the checkout and its git history. Re-run **only**
 `launch_container.py` with the same parameters; the fresh container
 reconstructs the phase from `git log` and `summary.md` and continues. Do not
 re-run `create_project.py` or `scaffold_pdd.py`. If the launcher reports a
-missing or drifted run directory (`params.json`, `env.txt`), re-run
+missing or drifted run directory (`params.json`, `vibe/`), re-run
 `gen_container_config.py` first with the same parameters.
 
 ### The API key boundary
 
-`MISTRAL_API_KEY` is passed with Docker's `--env-file`, and the key file is
-never mounted. The key is therefore never a file inside the container and
-never appears in the live-mounted checkout. It is still a container process
-environment variable, because Vibe must call the API; it is visible in
-`docker inspect .Config.Env` to anyone with Docker access (who could equally
-`docker exec env`), and a shell command inside the container can read
-`/proc/self/environ`. Agent instructions keep it out of commits; they are
-not a cryptographic boundary. Do not describe the key as unreadable inside
-the container.
+The launcher reads the raw key from `~/.mistral_key` (mode 600, outside every
+checkout and run directory) into its own process and passes the variable by
+name: the `docker run` argv carries `--env MISTRAL_API_KEY` with no value, and
+the docker client resolves the value from the launcher's environment. No script
+in this skill writes the key into the docker argv or into a file in the run
+directory, and the launcher mounts no key file, so the key is never a file
+inside the container. It is still a container process environment variable,
+because Vibe must call the API; it is visible in `docker inspect .Config.Env`
+to anyone with Docker access (who could equally `docker exec env`), a shell
+command inside the container can read `/proc/self/environ`, and Vibe's
+DEBUG logs in the mounted run home may capture the request headers. Agent
+instructions keep it out of commits; they are not a cryptographic boundary. Do
+not describe the key as unreadable inside the container. `~/.mistral_key` is
+the only intentional on-disk copy of the key, so rotating it is an edit of that
+file and no regeneration is needed; the run directory is not secret-free,
+though, so before you share or archive a run, delete it (or at least its
+`vibe/` session logs).
 
 ### The host checkout is live
 
@@ -281,7 +295,8 @@ Parameters:
 Commands (abridged; pass every supplied parameter as shown in the Steps):
 
 ```bash
-export MISTRAL_API_KEY=...            # from chat.mistral.ai/code/extensions → Advanced
+# once: put the raw key from chat.mistral.ai/code/extensions (**Advanced**)
+# in ~/.mistral_key as one line, then: chmod 600 ~/.mistral_key
 python3 {skill_dir}/scripts/create_project.py \
   --project-git-repo /home/me/work/widget \
   --project-git-branch feature/login
@@ -353,9 +368,15 @@ check `docker info` and the network, fix the reported error, and re-run
 
 ### `MISTRAL_API_KEY is not set`
 
-Open https://chat.mistral.ai/code/extensions, click **Advanced**, copy the
-Mistral key, and export it as `MISTRAL_API_KEY` in the host shell. Re-run the
-generator (it writes the mode-600 `env.txt`) and then the launcher.
+The launcher runs before the container starts and the message means
+`~/.mistral_key` was missing or unusable — the rest of the message says which:
+missing file, a directory, the wrong mode, an empty file, several lines, or a
+pasted `MISTRAL_API_KEY=…` assignment. Open
+https://chat.mistral.ai/code/extensions, click **Advanced**, copy the Mistral
+key into `~/.mistral_key` as a single raw line (create the file with an
+editor), and run `chmod 600 ~/.mistral_key`. Re-run **only**
+`launch_container.py`: the key is read at launch, so neither the generator nor
+the earlier steps need to run again.
 
 ### `checkout_root is dirty` / wrong branch
 
@@ -380,10 +401,3 @@ material.
 Re-run `gen_container_config.py` with the same branch, budgets, respawn
 limits, and read-only paths you pass to the launcher. The drift guard exists
 so an unattended run cannot use two parameter sets.
-
-### `env.txt` is not ignored in a wrapping repository
-
-The generator exits 2 when `{checkout_root}.run/env.txt` would sit inside a
-git work tree that does not ignore it, and removes any existing `env.txt`.
-Add `*.run/` or `env.txt` to that repository's `.gitignore`, or move the
-checkout outside any git work tree; the file holds the live API key.

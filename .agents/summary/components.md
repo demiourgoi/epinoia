@@ -37,7 +37,7 @@ The only component with a container runtime. It reproduces the `pdd` process wit
 | SOP | Host-side steps, parameters, pitfalls, examples, troubleshooting | `SKILL.md`, `README.md` |
 | Checkout | Clone (`git clone --no-local`), branch selection, untracked copy, git identity | `scripts/create_project.py`, `scripts/git_identity.py` |
 | Scaffold | Create `.agents/planning/{branch}/` and `summary.md`; print the setup commit message | `scripts/scaffold_pdd.py` |
-| Run configuration | Write `{checkout_root}.run/` (`vibe/` config, agents, prompt; unmounted `env.txt`; `params.json`) | `scripts/gen_container_config.py`, `scripts/run_config.py` |
+| Run configuration | Write `{checkout_root}.run/` (`vibe/` config, agents, prompt; host-only `params.json`; no key file) | `scripts/gen_container_config.py`, `scripts/run_config.py` |
 | Launch | Verify image/key/run directory, build mounts, start the container, print the operator report | `scripts/launch_container.py` |
 | Image | `debian:bookworm-slim`, unprivileged `agent` user, uv/sdkman/nvm/opencode, baked skills, pinned Vibe | `assets/Dockerfile`, `scripts/build_image.py` |
 | Entrypoint | Start the Manager session in streaming mode with `--add-dir` grants | `scripts/run_manager.py` |
@@ -137,7 +137,7 @@ The `edit` tool is the agent-facing surface of the feature from PR #1: it **repl
 - `bin/agent-sop-to-skill.sh` runs `uvx strands-agents-sops skills` and copies the generated files into `skills/<name>/`, leaving the old `*.sop.md` files for manual review.
 - `tests/lib.sh` provides `run`, `run_in`, `assert_*`, and `finish`; it stores command output in `$OUT_FILE` and the exit code in `$RC`.
 - `tests/skills/ponytail-review-pdd/lib.sh` builds a deterministic fixture repository with two commits, staged/unstaged/untracked changes, a PDD project, a codebase summary index, and the installed opencode agent.
-- `tests/skills/autonomous-pdd/lib.sh` adds split-stream helpers (`run_split`, `run_in_split`), exact-output assertions, mode checks, and Dockerfile layer-order checks; `test-autonomous-pdd.sh` covers the verdict grammar, checkout, scaffold, run configuration, launcher, image build, entrypoint, and installer with a stubbed `docker` binary and real git fixtures; `test-e2e-autonomous-pdd.sh` builds the image and runs a real Manager session.
+- `tests/skills/autonomous-pdd/lib.sh` adds split-stream helpers (`run_split`, `run_in_split`), exact-output assertions, mode checks, and Dockerfile layer-order checks; `test-autonomous-pdd.sh` covers the verdict grammar, checkout, scaffold, run configuration (including stale `env.txt` removal), the launcher's `~/.mistral_key` validation matrix, image build, entrypoint, installer, and the key-flow claims in the skill documents, with a stubbed `docker` binary and real git fixtures; `test-e2e-autonomous-pdd.sh` builds the image, checks that neither script leaves a key file beside the run, and runs a real Manager session.
 - `tests/skills/autonomous-pdd/fixtures/golden-run/` holds the expected generated `config.toml`, `manager-prompt.md`, and five agent files for a fixed parameter set.
 - `tests/run.sh` discovers every `test-*.sh` file, skips `test-e2e*` unless asked, and reports per-suite and aggregate results.
 - `.github/workflows/tests.yml` runs `make test` (Python gates plus hermetic suites) and the aletheia pytest suite on pull requests and pushes to `main`; live e2e suites stay a developer-side opt-in.

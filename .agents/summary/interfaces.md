@@ -6,7 +6,7 @@
 
 ### `skills/autonomous-pdd/scripts/*.py`
 
-All host-side scripts are Python 3.11+ standard library only. They share a stdout/stderr discipline: stdout carries the result (a path, a commit message, an env table, or the operator report), while progress, hints, and errors go to stderr. Exit codes are consistent: `0` success, `2` bad parameters or a failed guard, `3` a missing tool, an incomplete installation, or a failed external command.
+All host-side scripts are Python 3.11+ standard library only. They share a stdout/stderr discipline: stdout carries the result (a path, a commit message, an env table, or the operator report), while progress, hints, and errors go to stderr. Exit codes are consistent: `0` success, `2` bad parameters or a failed guard, `3` a missing tool, an incomplete installation, an unusable `~/.mistral_key`, or a failed external command.
 
 ```text
 setup.py [-g] [-harness HARNESS] [TARGET_DIR]
@@ -42,8 +42,8 @@ verdict.py <review-file>
 | `build_image.py` | Builds with `skills/` as the Docker context and `assets/Dockerfile` as the recipe; tags `autonomous-pdd:v{VERSION}` and `autonomous-pdd:latest`; prints the tags on stdout. The Vibe pin lives in the Dockerfile `ARG`, not in this script. |
 | `create_project.py` | Clones (`git clone --no-local`) or verifies the checkout, checks out or creates the branch, initializes submodules, copies untracked files, and resolves the git identity. Prints the absolute checkout path. Exit 2 for a dirty source/checkout, wrong branch, invalid branch, or failed git operation; exit 3 for a missing tool or unresolved identity. |
 | `scaffold_pdd.py` | Creates `{checkout_root}/.agents/planning/{branch}/` with `research/`, `design/`, `implementation/`, `rough-idea.md`, `idea-honing.md`, and `summary.md` (starting with `## Project parameters`, which records every parameter, including the three review budgets and the two instance respawn limits). Prints the initial commit message. Validates everything before any side effect. |
-| `gen_container_config.py` | Writes `{checkout_root}.run/`: `vibe/config.toml`, `vibe/agents/*.toml`, `vibe/manager-prompt.md`, host-only `params.json`, and mode-600 `env.txt` when `MISTRAL_API_KEY` is set. Prints the env-var table for `docker run`. Refuses an `env.txt` that would sit unignored inside a git work tree. |
-| `launch_container.py` | Verifies Docker, the image, the API key, the generated run directory, the mounts, and the git identity; refuses parameters that differ from `params.json`; sanitizes the container name from the branch; starts the container detached as the host uid/gid with `:z` mounts; prints the operator report. |
+| `gen_container_config.py` | Writes `{checkout_root}.run/`: `vibe/config.toml`, `vibe/agents/*.toml`, `vibe/manager-prompt.md`, and host-only `params.json`. Never reads `MISTRAL_API_KEY` and writes no key file; an `env.txt` left by an older version is unlinked on regeneration. Prints the env-var table for `docker run`. |
+| `launch_container.py` | Verifies Docker, the image, `~/.mistral_key`, the generated run directory, the mounts, and the git identity; deletes a stale `env.txt` left by an older version; refuses parameters that differ from `params.json`; sanitizes the container name from the branch; starts the container detached as the host uid/gid with `:z` mounts and `--env MISTRAL_API_KEY`; prints the operator report. |
 | `run_manager.py` | Container entrypoint. Reads `PDD_CHECKOUT` (default `/workspace`) and `PDD_RO_PATHS`, changes to the checkout, and execs `vibe --agent pdd-manager --trust --output streaming --add-dir /opt/skills … --output-dir /home/agent/.vibe --prompt-file /home/agent/.vibe/manager-prompt.md --max-turns 400`. Exit 3 before exec; Vibe's exit codes propagate. |
 | `verdict.py` | Prints exactly `ship` or `fix` on stdout and exits 0; exits 1 when the review has no parseable signal; exits 2 on a usage error. |
 
@@ -217,7 +217,7 @@ The global `[tools.*]` block allows `read_file`, `write_file`, `edit`, `skill`, 
 | `/home/agent/.m2` | rw | Host Maven cache, when present |
 | Host path under `/home/agent/` | ro | Each `tools_mount_paths` entry, when present |
 
-The container runs as the invoking host uid/gid (`--user <uid>:<gid>`), and the API key reaches it through `--env-file {run_dir}/env.txt`, which is never mounted.
+The container runs as the invoking host uid/gid (`--user <uid>:<gid>`), and the API key reaches it through `--env MISTRAL_API_KEY`, a name the docker client resolves from `launch_container.py`'s environment (loaded from `~/.mistral_key`, mode 600). The `docker run` argv therefore carries no key value, no key file is mounted or written, and `docker inspect` `.Config.Env` still shows the value. The launcher accepts only a regular file with mode exactly 600 holding one raw key line (a leading UTF-8 BOM is ignored) and exits 3 before docker runs when the file is missing, unreadable, empty, multi-line, or holds a `MISTRAL_API_KEY=…` assignment.
 
 ### aletheia MCP contract (subproject `aletheia/`)
 
@@ -252,7 +252,7 @@ Vibe prefixes MCP tools with the server name (`aletheia_edit`), so the built-ins
 - **Diffs**: `{project_dir}/changes-{UUID}.diff`.
 - **Codebase summary**: the review script looks for `{project_dir}/../../summary/index.md` and, when present, tells the reviewer to read it first.
 - **Skill directories**: `skills/<name>/SKILL.md` with matching frontmatter `name`; deterministic logic in `scripts/`.
-- **autonomous-pdd run directory**: `{checkout_root}.run/` with `vibe/` (mounted), `env.txt` (mode 600, unmounted), and `params.json` (host-only).
+- **autonomous-pdd run directory**: `{checkout_root}.run/` with `vibe/` (mounted) and `params.json` (host-only). It holds no key file: the raw key lives in `~/.mistral_key` (mode 600) and reaches the container as the name-only `--env MISTRAL_API_KEY`.
 - **autonomous-pdd commit grammar**: `PDD project setup for {branch}`, `PDD design for {branch}`, `PDD design review round {n}`, `PDD implementation plan for {branch}`, `PDD implementation step {m}`, `PDD code review step {m} round {n}`, `PDD final review round {n}`, `PDD summary update`.
 
 ## Environment variables
@@ -264,7 +264,7 @@ Vibe prefixes MCP tools with the server name (`aletheia_edit`), so the built-ins
 | `XDG_CONFIG_HOME` | Fallback location for a globally installed opencode agent |
 | `E2E_MODEL`, `E2E_REASONING_EFFORT` | Live opencode smoke tests |
 | `UV_CACHE_DIR`, `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` | Sandboxed `uvx` runs (documented in the validation and compliance skills) |
-| `MISTRAL_API_KEY` | `gen_container_config.py` (writes `env.txt`), `launch_container.py` (refuses to start without it), the autonomous-pdd e2e suite |
+| `MISTRAL_API_KEY` | `launch_container.py` (loads it from `~/.mistral_key`, then passes only the name; `gen_container_config.py` never reads it). The autonomous-pdd e2e suite unsets any ambient value and reads that key file instead |
 | `PDD_PROJECT_DIR`, `PDD_CHECKOUT`, `PDD_BRANCH` | Container session paths |
 | `PDD_RO_PATHS` | Comma-separated read-only reference directories; each becomes an `--add-dir` grant |
 | `PDD_MAX_DESIGN_REVIEW_ROUNDS`, `PDD_MAX_IMPL_STEP_REVIEW_ROUNDS`, `PDD_MAX_FINAL_REVIEW_ROUNDS` | Review budgets passed to the Manager |
