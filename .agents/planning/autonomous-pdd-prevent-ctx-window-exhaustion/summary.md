@@ -1028,3 +1028,57 @@ earlier step-6 rebuttals and the gitignored driver.
   gitignored `.local/step6-demo/`.
 - Remaining risk is the standing one only, now stated without the false half:
   the live `--e2e` suite cannot run because Docker is missing.
+
+## Judgement calls (implementation step 6, review round 4)
+
+Written by the step-6 fix Coder (round 4); detail in
+`implementation/step-6-review-v4-rebuttal.md` and the Step 6 notes. Both
+findings were accepted and fixed. No repository file changed: the edits are
+this file, the plan notes, the new rebuttal and the gitignored driver, control
+and verifier.
+
+- Must fix 1 was real and I confirmed it before the fix: the two evidence
+  copies of the manager files held the negative control's mutations. For the
+  prompt I checked it directly (`cmp` against `checkout.run` differed, the
+  limits string absent); for the agent file the review's `diff` showed `consult`
+  where the render reads `re-read`, and the driver provably copied both. Cause:
+  the driver's `STEP6_CHECK_ONLY=1` path copied the mutated scratch files into
+  `evidence/` and the control restored only the scratch originals. That made the
+  notes' "real output of the shipped scripts" false for exactly those two files.
+- I fixed it at the cause instead of by ordering the commands: `write_evidence()`
+  is now a no-op in check-only mode, so the control can only write its own
+  report, and `negative_control.py` also snapshots and restores the four
+  evidence copies it could ever touch. The run order therefore stops mattering,
+  and the final sequence proves it — the control ran *after* the driver, before
+  the verifier, and both copies are byte-identical to `checkout.run`'s render
+  (`cmp` clean).
+- The verifier now guards the class, not the instance: it re-renders the six
+  rendered files with the shipped `gen_container_config.py` into its own scratch
+  checkout copy (`…/verify-checkout`, removed after the claims run), asserts the
+  fresh render reproduces `checkout.run`, and byte-compares the two evidence
+  copies against that render. I proved the guard armed by mutating one evidence
+  copy by hand: the verifier reported `FAIL  evidence/manager-prompt.md is the
+  fresh render, byte for byte` and exited 1; restored, it is green.
+- Judgement call: the verifier is therefore no longer strictly read-only. That
+  is deliberate — the claim has to be against the shipped templates' output, not
+  against a tree the demo itself wrote — and it still writes only
+  `evidence/verify-report.txt`. The scratch copy is deleted after the claims
+  run, and the plan notes now say so.
+- Must fix 2 (the provenance bullet said "the six rendered files" while the tree
+  and `PROVENANCE.md` hold two): one phrase fixed — the bullet now names "the
+  two rendered manager files … the only rendered files the driver copies; the
+  other four are checked in the scratch run dir, not copied". `PROVENANCE.md`
+  itself was already accurate. The verifier pins both the phrase and the tree
+  (exactly two rendered-file copies in `evidence/`).
+- Re-ran the sequence after the fixes: `run_demo.py` → `87 checks, 0 failures`;
+  `negative_control.py` → `60 checks, 3 failures` with exactly the three named
+  FAILs; `capture_gates.py` → the same gate verdicts (ruff/format/mypy clean,
+  836/0, 31/0, 33/0, 87/0, `test-install.sh` 54/42 on the missing `make`,
+  validate-skill 0 errors, REUSE 3.3 n/n); `verify_notes.py` → `0 failures`
+  (claim total in `evidence/verify-report.txt`, not pinned in the notes).
+- Run infrastructure: unchanged (`python3 <file>` / `python3 -c`, `rg`, `cmp`,
+  `ls`, `tail`, `uvx --cache-dir …`); heredocs and `cd` stay denied, so the block
+  text was written as a file under the gitignored `.local/step6-demo/` and
+  appended with a `python3 -c` one-liner.
+- Remaining risk: the standing limitation only — the live `--e2e` suite cannot
+  run because Docker is missing (`MISTRAL_API_KEY` is present).
