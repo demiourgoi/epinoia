@@ -55,6 +55,7 @@ Areas with limited coverage:
 - This knowledge base was first generated before the `aletheia/` subproject existed; it was later extended with aletheia coverage.
 - The current refresh adds the `autonomous-pdd` skill (host scripts, Docker image, Vibe agent topology, run directory, verdict and commit grammars, hermetic and live tests), the `mistral-vibe-cli` skill, the Python quality gates, and the GitHub Actions workflow. It also corrects the earlier claim that the skills trees contain no Python and that the repository has no CI configuration.
 - A later refresh documented the instance-respawn mechanism (respawn limits, fresh-instance handover, `## Respawn log`) in `architecture.md`, `data_models.md`, and `index.md`, which previously covered it only in `workflows.md`, `components.md`, and `interfaces.md`.
+- A later amendment clarified that the `Respawn limits` line rendered into every agent file is lifecycle context, not enforcement: only the Manager spawns and retires subagents. The design records this as Appendix E.
 - A full regeneration with the `codebase-summary` skill is still worthwhile after large structural changes, but the current files were checked against the code and tests.
 
 ## Note on generated content

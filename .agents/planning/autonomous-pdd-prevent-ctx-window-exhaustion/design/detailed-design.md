@@ -704,3 +704,15 @@ trailing "Can we instead detect" read as "detect context exhaustion" — is
 recorded as the third Evaluate answer and as R12, and is revisitable
 without a rewrite (the seam is the Manager's between-rounds decision point,
 which already runs `verdict.py`).
+
+### E. Amendment: the `Respawn limits` line is lifecycle context, not enforcement
+
+C3 renders a `Respawn limits` line into every rendered file, including the
+Architect, Coder, and Reviewer files. That line is lifecycle context, not
+an enforcement duty: only the Manager spawns and retires subagents (C5),
+and the subagents have no `agents_spawn` capability. The line is useful to
+every subagent because it states the cadence at which the instance may be
+retired and how the run's loops are bounded, so each instance keeps its
+artifacts self-contained and its handover behavior consistent. The
+imperative wording ("respawn the Coder after …") is addressed to the
+Manager; in the subagent files it is informational.

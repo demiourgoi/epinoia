@@ -42,10 +42,10 @@ Basic context:
   these files and `git log`, never from conversation.
 - Skills: load the pdd skill from /opt/skills with the skill tool when you
   need the PDD artifact conventions.
-- Respawn limits: respawn the Coder after
+- Respawn limits (enforced by the Manager): the Coder is retired after
   {{max_coding_rounds_per_coder}} coding round(s) and each Reviewer config
-  after {{max_review_rounds_per_reviewer}} review round(s); start the final
-  review with a fresh Coder and Reviewer.
+  after {{max_review_rounds_per_reviewer}} review round(s); the final review
+  starts with a fresh Coder and Reviewer.
 - Mounts:
 {{mounts}}
 

@@ -1126,8 +1126,6 @@ for RENDERED_NAME in manager-prompt.md \
     RENDERED="$GC_RUN/vibe/$RENDERED_NAME"
     assert_file_grep '2 coding round\(s\) and each Reviewer config' "$RENDERED" \
         "$RENDERED_NAME renders the Coder respawn limit"
-    assert_file_grep 'after 3 review round\(s\); start the final' "$RENDERED" \
-        "$RENDERED_NAME renders the Reviewer respawn limit"
     assert_file_grep 'Handover reading list, in this order, from' "$RENDERED" \
         "$RENDERED_NAME carries the handover reading list"
     assert_eq 9 "$(grep -cE '^  [1-9]\. ' "$RENDERED")" \
@@ -1151,20 +1149,39 @@ for RENDERED_NAME in manager-prompt.md \
     # A second home for any of these anchors is the design's single-home rule
     # broken, and one grep per anchor cannot see a duplicate: a Step 3 coder
     # appending the respawn sentence to the "- Review budgets:" bullet would
-    # leave every assertion above green. The last count pins the sentence
-    # itself, which also catches a duplicate trimmed of its label. Its pattern
-    # is case-insensitive: the bullet it would be appended to ends with a
-    # period, so the natural prose form of that mistake opens a new sentence
-    # ("Respawn the Coder after …"), and any case-sensitive count misses some
-    # spelling of it (a heading's capitals, a lower-cased "coder").
+    # leave every assertion above green. The Manager files' count pins the
+    # sentence itself, which also catches a duplicate trimmed of its label.
+    # Its pattern is case-insensitive: the bullet it would be appended to ends
+    # with a period, so the natural prose form of that mistake opens a new
+    # sentence ("Respawn the Coder after …"), and any case-sensitive count
+    # misses some spelling of it (a heading's capitals, a lower-cased
+    # "coder"). The subagent files assert the opposite: the imperative must
+    # not appear at all, because only the Manager spawns and retires.
     assert_eq 1 "$(grep -cE '^- Handover reading list, in this order, from' "$RENDERED")" \
         "$RENDERED_NAME homes the handover reading list once"
     assert_eq 1 "$(grep -cE 'You may be a fresh instance respawned mid-run; reconstruct your state from' "$RENDERED")" \
         "$RENDERED_NAME homes the fresh-instance sentence once"
-    assert_eq 1 "$(grep -cE '^- Respawn limits: respawn the Coder after' "$RENDERED")" \
-        "$RENDERED_NAME homes the Respawn limits bullet once"
-    assert_eq 1 "$(grep -ciE 'respawn the coder after' "$RENDERED")" \
-        "$RENDERED_NAME homes the respawn sentence once"
+    # Only the Manager spawns and retires subagents, so only its files carry
+    # the imperative; the subagent files state the same limits as lifecycle
+    # context and must not read as if they could respawn (design Appendix E).
+    case "$RENDERED_NAME" in
+        manager-prompt.md|agents/pdd-manager.toml)
+            assert_file_grep 'after 3 review round\(s\); start the final' "$RENDERED" \
+                "$RENDERED_NAME renders the Reviewer respawn limit"
+            assert_eq 1 "$(grep -cE '^- Respawn limits: respawn the Coder after' "$RENDERED")" \
+                "$RENDERED_NAME homes the Respawn limits bullet once"
+            assert_eq 1 "$(grep -ciE 'respawn the coder after' "$RENDERED")" \
+                "$RENDERED_NAME homes the respawn sentence once"
+            ;;
+        *)
+            assert_file_grep 'after 3 review round\(s\); the final review' "$RENDERED" \
+                "$RENDERED_NAME renders the Reviewer respawn limit"
+            assert_eq 1 "$(grep -cE '^- Respawn limits \(enforced by the Manager\): the Coder is retired after' "$RENDERED")" \
+                "$RENDERED_NAME homes the informational Respawn limits bullet once"
+            assert_eq 0 "$(grep -ciE 'respawn the coder after' "$RENDERED")" \
+                "$RENDERED_NAME does not carry the Manager's imperative"
+            ;;
+    esac
 done
 
 # The budgets bullet is the most-read line of both manager files, so it must not
@@ -1189,8 +1206,16 @@ for RENDERED_NAME in manager-prompt.md \
     RENDERED="$GC_LIMITS_RUN/vibe/$RENDERED_NAME"
     assert_file_grep '4 coding round\(s\) and each Reviewer config' "$RENDERED" \
         "$RENDERED_NAME renders the explicit coding-round limit"
-    assert_file_grep 'after 1 review round\(s\); start the final' "$RENDERED" \
-        "$RENDERED_NAME renders the explicit reviewer-round limit"
+    case "$RENDERED_NAME" in
+        manager-prompt.md|agents/pdd-manager.toml)
+            assert_file_grep 'after 1 review round\(s\); start the final' "$RENDERED" \
+                "$RENDERED_NAME renders the explicit reviewer-round limit"
+            ;;
+        *)
+            assert_file_grep 'after 1 review round\(s\); the final review' "$RENDERED" \
+                "$RENDERED_NAME renders the explicit reviewer-round limit"
+            ;;
+    esac
 done
 
 for REVIEWER in pdd-reviewer-basic pdd-reviewer-advanced; do

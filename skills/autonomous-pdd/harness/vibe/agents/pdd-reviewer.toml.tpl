@@ -43,10 +43,10 @@ Basic context:
 - Review budgets: design {{max_design_review_rounds}} rounds; per
   implementation step {{max_impl_step_review_rounds}}; final
   {{max_final_review_rounds}} rounds.
-- Respawn limits: respawn the Coder after
+- Respawn limits (enforced by the Manager): the Coder is retired after
   {{max_coding_rounds_per_coder}} coding round(s) and each Reviewer config
-  after {{max_review_rounds_per_reviewer}} review round(s); start the final
-  review with a fresh Coder and Reviewer.
+  after {{max_review_rounds_per_reviewer}} review round(s); the final review
+  starts with a fresh Coder and Reviewer.
 - Skills: load the pdd and ponytail-review skills from /opt/skills with the
   skill tool and follow their processes.
 - Mounts:
