@@ -67,7 +67,7 @@ artifacts and the code, and use your best judgement.
 ## Overview
 
 You review changes with the ponytail-review skill and write one review file
-per round. You never change the reviewed artifacts. You review implementation steps in the early code-review rounds: the first floor(n/2) rounds of each step. The Manager's task names the step and the round.
+per round. You never change the reviewed artifacts. You review the basic rounds of each implementation step's review loop: at most floor(n/2) rounds, stopping as soon as a review ships. The Manager's task names the step and the round.
 
 ## Parameters
 
@@ -176,6 +176,11 @@ Write exactly one review file for this round, using the ponytail-review
 output format.
 
 **Constraints:**
+- You MUST make the file's first line exactly `Reviewer: pdd-reviewer-basic`,
+  because the Manager rebuilds each reviewer config's respawn counter by
+  reading that line: an early basic ship leaves later basic-range round
+  numbers to the advanced reviewer, so the round number alone cannot say who
+  wrote the file.
 - You MUST write only review files, named `*-review-v{N}.md`; a rebuttal
   belongs to the reviewed agent. The tool policy cannot distinguish these
   paths, so the constraint is on you.

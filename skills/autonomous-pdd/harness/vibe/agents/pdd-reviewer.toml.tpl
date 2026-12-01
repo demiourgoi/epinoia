@@ -170,6 +170,11 @@ Write exactly one review file for this round, using the ponytail-review
 output format.
 
 **Constraints:**
+- You MUST make the file's first line exactly `Reviewer: {{reviewer_name}}`,
+  because the Manager rebuilds each reviewer config's respawn counter by
+  reading that line: an early basic ship leaves later basic-range round
+  numbers to the advanced reviewer, so the round number alone cannot say who
+  wrote the file.
 - You MUST write only review files, named `*-review-v{N}.md`; a rebuttal
   belongs to the reviewed agent. The tool policy cannot distinguish these
   paths, so the constraint is on you.

@@ -426,6 +426,16 @@ values).
     case-folding; this session denies ad-hoc `grep` outside the suite).
   - Round 1's three optional findings remain open; this review also
     excluded them.
+- Final review round 1 correction (the rule itself is Step 3's; detail in
+  `summary-review-v1-rebuttal.md` finding 1): every rendered reviewer file now
+  requires its review file's first line to be `Reviewer: <its own config>`
+  (C5 rule 2 attributes each round by that line), and the basic variant's
+  scope sentence no longer calls rounds 1..floor(n/2) its own — "at most
+  floor(n/2) rounds, stopping as soon as a review ships" — because an early
+  ship hands a basic-range round to the advanced reviewer. Files:
+  `pdd-reviewer.toml.tpl` and the two `reviewer_scope` strings in
+  `gen_container_config.py`. Both reviewer fixtures were regenerated; the
+  suite pins the author line per variant and the two scope sentences.
 - Implications for later steps: Step 3 must leave the D4 list and the
   Respawn limits bullet alone and add the protocol elsewhere in the two
   manager files (their mermaid diagrams stay byte-identical); Step 4 adds
@@ -639,6 +649,52 @@ added precedence clause, and the plan delegation in the agent file).
     fails exactly that one diagram assertion, the mermaid comparison and the
     prompt golden comparison, with the other three diagram patterns and every
     agent-file assertion still passing.
+- Final review round 1 fix (must fix 1: rule 2 attributed every step review
+  with `n <= floor(N/2)` to the basic reviewer, which contradicts Phase 4's
+  continuation numbering whenever the basic loop ships early — three of this
+  run's six steps — so the counters, the retirement decisions and the
+  `## Respawn log` round counts were wrong in the common case; detail in
+  `summary-review-v1-rebuttal.md`):
+  - Rule 2's reviewer bullet in both manager files now attributes each review
+    file to the reviewer config whose name is on the file's own first line
+    (`Reviewer: pdd-reviewer-basic` or `Reviewer: pdd-reviewer-advanced`),
+    states why arithmetic cannot do it (the advanced loop continues the basic
+    loop's numbering, so an early basic ship leaves a basic-range round number
+    to the advanced reviewer), and demotes the number split to a documented
+    fallback for markerless pre-rule files that the Manager records as a
+    judgement call. Wording is shared between the two files, like rules 1 and
+    3-7 already were; the rendering stays inside the existing bullet, so no
+    other rule moved.
+  - The marker is produced by the reviewer template's Step 5 requirement
+    (`pdd-reviewer.toml.tpl`, rendered per variant; Step 2's section records
+    that edit and the matching scope wording). Because the design's counter
+    definition was the source of the wrong rule, `design/detailed-design.md`
+    was corrected in place: C5 rule 2, C3's reviewer-template bullet, the
+    Testing Strategy paragraph that lists what pins the rules, and the Error
+    Handling resume row. That is the one design edit this change makes; the
+    design-review trail files are untouched.
+  - Assertions: the manager group gained seven per file (attribution by the
+    author line, both identities, "never derive the author from n", and three
+    absence checks for the old formula's clauses — `with n at most`, `step
+    reviews with`, `applying that split`) and each reviewer variant gained two
+    (its own identity as the first line, and the reason); four verdict cases
+    pin that a `Reviewer:` first line changes no verdict, so this finding took
+    the suite from 836 to 860 assertions with 0 failures, and this round's two
+    optional fixes took it to 872 (twelve item-9 and sentence-tail assertions;
+    see `summary-review-v1-rebuttal.md`).
+  - Mutation evidence: restoring the old bullet in `manager-prompt.md.tpl`
+    fails 8 assertions (those seven plus the `manager-prompt.md` golden
+    comparison); the same in `pdd-manager.toml.tpl` fails 8; hard-coding the
+    reviewer identity to the advanced config fails the basic variant's author
+    assertion plus its golden comparison; reverting the basic scope wording
+    fails the scope assertion plus its golden comparison. No mutation failed
+    the other file's assertions, and every file was restored byte-identically.
+  - Attribution proven on this branch's own step 2 (its basic loop shipped at
+    v1 and the advanced reviewer wrote v2-v4, per the round notes above): the
+    old rule reads basic 2 / advanced 2, the new rule reads basic 1 /
+    advanced 3. At the default limit 3 the old rule therefore never retires an
+    advanced instance that served its limit, and at limit 2 it retires the
+    basic config after one real round and logs the inflated count.
 - Open finding from design review round 4 (nice-to-have 1: the C3 sentence
   covering the agent file's homes names neither the 1a/1b split nor the
   fresh final pair) is resolved by placement as this section orders: the
@@ -647,7 +703,11 @@ added precedence clause, and the plan delegation in the agent file).
   entry records the closure (review round 1, nice-to-have 3).
 - Implications for later steps: Step 4 adds rule 7 (the log line format,
   where the line is appended, which commit it rides) without touching rules
-  1-2, and regenerates both manager fixtures again. Any later mermaid label
+  1-2, and regenerates both manager fixtures again. Rule 2's attribution now
+  rests on the reviewer template: any later review-file-format change must
+  keep `Reviewer: <config>` as the file's first line and regenerate both
+  reviewer fixtures, or the counters stop being reconstructable. Any later
+  mermaid label
   must keep the case-insensitive `respawn the coder after` count at 1 (no
   label may spell that phrase) and must avoid `^  [1-9]\. ` two-space
   numbered lines, which the nine-item count reads as handover items. Step 5's
@@ -1397,3 +1457,14 @@ shipped scripts, captured under the gitignored
     run, because the claim has to be against the shipped templates' output and
     not against a tree the demo itself wrote. It still writes only
     `evidence/verify-report.txt`.
+- Final review round 1: the whole sequence was re-run, because the fix
+  changed two of the templates whose rendered output this step copies into
+  `evidence/`. No claim in these notes was stale — the driver checks rule
+  *names* and rendered limits, never the reviewer-attribution text — but a
+  stale evidence tree would have failed the verifier's own byte comparison.
+  Results: `run_demo.py` `87 checks, 0 failures`; `negative_control.py`
+  `60 checks, 3 failures` (the same three); `capture_gates.py` the same
+  verdicts with `test-autonomous-pdd.sh` now at 872/0; `verify_notes.py`
+  `0 failures` over 121 claims. The evidence tree and `gates.txt` therefore
+  describe the fixed templates, and the demo stays a repeatable four-command
+  sequence.

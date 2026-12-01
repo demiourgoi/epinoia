@@ -181,12 +181,21 @@ state: reconstruct them from disk before the first spawn.
   their fix rounds are `pdd-architect` delegations. `verdict.py` is not part
   of C's reconstruction.
 - Reviewer counter R, one per reviewer config: +1 for each review file that
-  config authored. `pdd-reviewer-basic` authored
-  `implementation/step-{m}-review-v{n}.md` with n at most
-  floor(3/2); `pdd-reviewer-advanced` authored
-  `design/detailed-design-review-v{n}.md`, the step reviews with larger n,
-  and `summary-review-v{n}.md`. Reconstruct R by listing the review files and
-  applying that split.
+  config authored, read off the file's own author line. Reconstruct R by
+  listing the review files and reading each one's first line, which is
+  `Reviewer: pdd-reviewer-basic` or
+  `Reviewer: pdd-reviewer-advanced`, so attribute each file to the config
+  that line names, in every loop and at every round number. Never derive the
+  author from n: the advanced loop continues the basic loop's round
+  numbering, so a basic loop that ships before its allocation is used up
+  hands the advanced reviewer a round number the basic allocation also
+  covers, and the numbering then names the wrong config. A file without that
+  line predates the rule: count it for the reviewer the numbering split
+  gives it (a step round inside the basic allocation,
+  floor(3/2), goes to basic), and record that
+  attribution plus the missing line in summary.md as a judgement call: the
+  split is a fallback only, and it cannot separate a basic round from an
+  advanced round that continued the numbering.
 - Architect: no numeric counter. The two instances are decided by the
   `PDD design for feature/gen` commit plus the `pdd-architect` line of the
   `## Respawn log`; Step 2 states the routing.

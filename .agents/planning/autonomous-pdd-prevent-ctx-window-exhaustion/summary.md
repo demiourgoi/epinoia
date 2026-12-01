@@ -303,6 +303,19 @@ round's fix list by the reviewer):
   decision: the annotation block that covers `.agents/planning/` now also
   lists `.agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/**`,
   and `uvx reuse lint` reports 284/284 files compliant with REUSE 3.3.
+- Step-2 review round 1's two optional findings (the nine-item count not
+  scoped to the handover list, the fresh-instance sentence pinned only up to
+  "mid-run") are **closed in final review round 1**, which fixed them
+  although its own fix list excluded them: one item-9 assertion per rendered
+  file, and the sentence patterns plus a new tail assertion per rendered
+  file. Mutation-checked — rewording item 9 fails 2 assertions, dropping the
+  sentence's tail fails 2, dropping its first clause fails 6.
+- Residual risk of the final review round-1 fix: a review file written before
+  the author-line rule (this run's own files) has no artifact that says who
+  wrote it, so the design's fallback attributes it by the numbering split and
+  requires the Manager to record that as a judgement call. No run started
+  under the fixed prompt can produce such a file; a resumed pre-change run
+  can, and its attribution is best-effort by construction.
 
 ## Judgement calls (part 2: implementation plan phase)
 
@@ -1082,3 +1095,81 @@ and verifier.
   appended with a `python3 -c` one-liner.
 - Remaining risk: the standing limitation only — the live `--e2e` suite cannot
   run because Docker is missing (`MISTRAL_API_KEY` is present).
+
+## Judgement calls (final review round 1)
+
+Written by the final-review fix Coder; detail in
+`summary-review-v1-rebuttal.md` and the Step 2/Step 3 Implementation notes.
+The one must-fix finding and both optional findings were accepted and fixed;
+nothing was rejected.
+
+- **Direction.** The review allowed either pinning the loop numbering to the
+  reviewer split, or pinning the attribution to the artifact. I took the
+  artifact: every review file's first line is now
+  `Reviewer: pdd-reviewer-basic` or `Reviewer: pdd-reviewer-advanced`, and
+  rule 2 reads the counter off that line. Pinning the numbering would have
+  left holes in a step's round numbers after an early basic ship, and rule
+  6's own handover (`<stem>-v{n-1}-rebuttal.md` before round n) and the
+  `PDD code review step {m} round {n}` grammar both assume a continuous
+  sequence, so that route needed a second correction to rule 6 in the same
+  round. The author line leaves the numbering as it is and makes the author
+  a fact on disk.
+- **The design was edited, deliberately and narrowly.**
+  `design/detailed-design.md` is the source of the wrong rule, so its C5
+  rule 2 (reviewer counter), C3's reviewer-template bullet, the Testing
+  Strategy paragraph that says what pins the rules, and the Error Handling
+  resume row were corrected in place. The archived revisions `-r1..-r3.md`
+  and the four design review rounds are untouched: they record what was
+  reviewed at the time, and rewriting them would forge that trail.
+- **The number split survives only as a labeled fallback.** This run's own
+  review files predate the author line, and no artifact says who wrote them,
+  so the rule attributes such a file by the split and requires the Manager to
+  record the attribution and the missing line as a judgement call. Dropping
+  the split entirely would leave a resumed pre-change run with no rule at
+  all; keeping it as the rule would repeat the bug. This is the one residual
+  risk: legacy attribution is best-effort by construction, and no run started
+  under the fixed prompt can produce a markerless file.
+- **A related consistency edit beyond the strict finding.**
+  `gen_container_config.py`'s two `reviewer_scope` strings said "the first
+  floor(n/2) rounds of each step" (basic) and "late code-review rounds"
+  (advanced), which re-states the same wrong attribution inside the basic
+  reviewer's own instructions; they now say "at most floor(n/2) rounds,
+  stopping as soon as a review ships" and "the rounds after its basic loop
+  ships or runs out". Two assertions pin them.
+- **The verdict parser was checked before it was pinned.** `verdict.py` was
+  not changed; hand-run on the real `step-2-review-v1.md`/`-v2.md` and on
+  copies with the author line prepended, it returns `ship`/`fix` in both
+  cases, and the new `approval: reviewer author line does not change the
+  verdict` group pins that in the suite.
+- **Both optional findings were fixed**, since both were one assertion each
+  plus a mutation run: item 9 of the handover list is now pinned per rendered
+  file, and the fresh-instance sentence is pinned through its second line
+  ("never from conversation"). Suite 836 → 872 assertions, 0 failures.
+- **No documentation change.** `SKILL.md`, `README.md` and
+  `.agents/summary/*.md` describe the loops and the per-config counters but
+  never said how a review round is attributed to a config, so
+  `rg 'n at most|larger n|applying that split'` over the tree matches only
+  the test's own assertions and comments. Nothing there was stale, so no doc
+  file changed.
+- **Gates.** `tests/run.sh` (the `make test` recipe; `make` is still not
+  installed) gives validate-skill 31/0, autonomous-pdd **872/0**,
+  compute-diff 33/0, run-review 87/0, with `test-install.sh` 42/54 on the
+  missing `make`; `ruff check`, `ruff format --check` and
+  `mypy --python-version 3.11` over `skills/autonomous-pdd/scripts` are clean;
+  `validate-skill.py skills/autonomous-pdd` is 0/0; `reuse lint` (via
+  `--from 'reuse[charset-normalizer]'`, the sandbox has no system `file`) is
+  REUSE 3.3, `<n> / <n>` files, exit 0. The four regenerated golden fixtures
+  match a fresh render byte for byte (only the four files whose templates
+  changed differ), and the two manager mermaid diagrams stay byte-identical.
+- **Step-6 wiring evidence re-run, not re-worded.** The demo and the notes
+  verifier pin rule *names* and the rendered limits, not the attribution
+  text, so nothing in Step 6's notes was stale; but the driver copies two
+  rendered manager files into its evidence tree, so the whole sequence was
+  re-run against the fixed templates: `run_demo.py` 87 checks / 0 failures,
+  `negative_control.py` 60 checks / 3 expected failures,
+  `capture_gates.py` the same gate verdicts (autonomous-pdd now 872/0),
+  `verify_notes.py` 121 claims / 0 failures.
+- **Not run.** The live `--e2e` suite (no Docker in this container), so no
+  live result is claimed; the author line changes no e2e assertion, and the
+  reviewer template requires the line in every round, so a live step review
+  will carry it.

@@ -272,9 +272,13 @@ context has no "Read … first" line):
   (`<stem>-v{k}-rebuttal.md`), where `<stem>` is
   `design/detailed-design-review`, `implementation/step-{m}-review`, or
   `summary-review`; Step 4 (account for rebuttals) extended from "the same
-  round" to "every previous round's rebuttal". This is exactly the
-  respawn handover: a respawned reviewer with empty context gets the whole
-  review trail from disk.
+  round" to "every previous round's rebuttal"; Step 5 requires the review
+  file's first line to be `Reviewer: {reviewer_name}` (`pdd-reviewer-basic`
+  or `pdd-reviewer-advanced`, rendered per variant), because C5 rule 2
+  attributes each round to a reviewer config by that line. This is exactly
+  the respawn handover: a respawned reviewer with empty context gets the
+  whole review trail from disk, and a respawned Manager rebuilds the
+  reviewer counters from it.
 - `config.toml.tpl`: unchanged (model presets, `max_subagents = 4`,
   `max_concurrent_subagents = 1`, global tool policy all stay; the
   `reviewer-advanced` 1M/800k preset stays per repo rule 10).
@@ -339,12 +343,24 @@ respawn observable in `summary.md`:
      toward C: their fix rounds are Architect delegations, not coder ones.
      `verdict.py` is not part of C's reconstruction.
    - Reviewer counter R per reviewer config (run total): +1 per review file
-     that config authored. Basic authored
-     `implementation/step-{m}-review-v{n}.md` for
-     `n <= floor(max_impl_step_review_rounds/2)`; advanced authored
-     `design/detailed-design-review-v{n}.md`, step reviews with larger n,
-     and `summary-review-v{n}.md`. Reconstruct by listing the review files
-     and applying the split rule.
+     that config authored, read off the file's own author line. Every review
+     file's first line is `Reviewer: pdd-reviewer-basic` or
+     `Reviewer: pdd-reviewer-advanced` (C3, the reviewer template's step 5),
+     so a review is attributed to the config that line names, in every loop
+     and at every round number, and never by arithmetic on `n`: the advanced
+     loop continues the basic loop's round numbering, so a basic loop that
+     ships before its allocation is used up hands the advanced reviewer a
+     round number the basic allocation also covers — with
+     `max_impl_step_review_rounds = 5`, a step whose basic review ships at
+     round 1 has its round-2 review written by the advanced reviewer, while
+     `floor(5/2) = 2` would name the basic config. Reconstruct R by listing
+     the review files and reading each one's first line. A review file
+     without that first line predates this rule: count it for the reviewer
+     the numbering split gives it (`n <= floor(max_impl_step_review_rounds/2)`
+     → basic) and record that attribution plus the missing line in
+     `summary.md` as a judgement call, because the split is a fallback only
+     — it cannot separate a basic round from an advanced round that
+     continued the numbering.
    - Architect: no numeric counter — the split keys on the
      `PDD design for {branch}` commit plus the rule-7 log marker: if the
      commit exists, both architect instances are done; if it does not and
@@ -498,7 +514,7 @@ Every spawn message repeats this list; every agent template carries it:
 | --- | --- | --- |
 | Review budget exhausted without a ship (design, per-step, or final loop) | Existing behavior, unchanged by respawn: stop the loop, record the open findings in `summary.md`, commit `PDD summary update`, proceed to the next phase. Never block on an unapproved artifact. The review file of the last round is still committed with the round's grammar commit. For the step and final loops no fix+rebuttal delegation runs for the exhausted final round (the existing workflow mermaid routes an exhausted budget away from the coder fix nodes); the design loop may still write `design/detailed-design-review-v{n}-rebuttal.md` on its exhausted final round (an Architect delegation). | Open findings + the round's review file + `PDD summary update` commit; the coder counter C is unaffected in all three loops because C counts delegation artifacts by stem (C5 rule 2): step/final exhaustion writes no coder rebuttal, and design rebuttals never count toward C. |
 | A fresh instance finds a named artifact missing | Architect: create it if the pdd skill defines it, else stop and record the failure in `summary.md`. Reviewer: do not write a review of nothing — record the missing artifact in `summary.md` and return it as the result (blocker). Coder: stop and record in `summary.md` instead of inventing inputs. Manager: if `summary.md` itself is missing the scaffold is broken — stop cleanly with the session report. | The failure and its impact in `summary.md` (committed by the Manager), so the next fresh instance sees it in step 1 of the handover list. |
-| Interrupted round on resume | Phase 0 of the Manager prompt (unchanged): a dirty tree belongs to the interrupted round/step — inspect, finish, commit with that phase's grammar; never discard. Counters are reconstructed per C5 rule 2 (coder: step commits + rebuttal files; reviewer: authored review files), and the since-last-respawn value subtracts the retired rounds recorded in the `## Respawn log` (C5 rules 2 and 7), so the respawn decision after resume is the same as before the interruption. The architect split keys on the `PDD design for {branch}` commit plus the `pdd-architect` log line (committed **or** dirty): no line means an interrupted-mid-1a state routes to instance 1. Resume is launcher-only. | The finished round's files + its grammar commit; any ambiguity as a judgement call in `summary.md`. |
+| Interrupted round on resume | Phase 0 of the Manager prompt (unchanged): a dirty tree belongs to the interrupted round/step — inspect, finish, commit with that phase's grammar; never discard. Counters are reconstructed per C5 rule 2 (coder: step commits + rebuttal files; reviewer: the author line of each review file), and the since-last-respawn value subtracts the retired rounds recorded in the `## Respawn log` (C5 rules 2 and 7), so the respawn decision after resume is the same as before the interruption. The architect split keys on the `PDD design for {branch}` commit plus the `pdd-architect` log line (committed **or** dirty): no line means an interrupted-mid-1a state routes to instance 1. Resume is launcher-only. | The finished round's files + its grammar commit; any ambiguity as a judgement call in `summary.md`. |
 | A subagent returns nothing usable | Existing guardrail, unchanged: retry once with a clearer, self-contained task; if it fails again, record the failure and its impact in `summary.md` and proceed if the phase allows, otherwise stop cleanly with the session report. A failed/empty delegation writes no artifact, so it does **not** increment the respawn counter (C5 rule 2 counts delegation artifacts), and a retry cannot trigger a spurious respawn. | Failure, retry outcome, and impact in `summary.md`. |
 | Existing run directory (pre-change) + drift guard | `params.json` gains two keys, so a run directory generated before the change lacks them: the launcher exits 2 naming the missing field and refuses to start. Remedy is the documented resume path: re-run `gen_container_config.py` with the same parameters (regenerates the run dir, including rendered templates with the new placeholders), then `launch_container.py`. Old CLI invocations without the new flags work unchanged (defaults 2/3). The commit grammar is unchanged, so git-based phase reconstruction is unaffected. | Exit-2 stderr naming the drifted/missing field; no container is started (`docker run` never appears in the stub log); after regeneration the run resumes from git + `summary.md`. |
 
@@ -580,10 +596,15 @@ rendered Manager prompt/agents contain the respawn protocol with the
 rendered limits, the two-architect split keyed on the design commit, the
 fresh final-review pair, the `## Respawn log` trace rule, the phase-6
 re-read rule, the fixed handover read order, and the reviewer's
-read-all-previous-rounds rule. The behavioral enforcement (counters
-derived per C5 rule 2 — coder: step commits + rebuttal files, reviewer:
-authored review files — minus logged retired rounds, retirement points,
-the on-disk trace) is exercised live by the e2e suite.
+read-all-previous-rounds rule. The reviewer attribution that the counters
+rest on is pinned from both sides: each rendered reviewer variant must
+require the review file's first line to name that variant, and both manager
+files must attribute a review to its author line and must no longer carry
+the number-split attribution (`with n at most`, `step reviews with larger
+n`), so restoring the index formula fails the suite. The behavioral
+enforcement (counters derived per C5 rule 2 — coder: step commits + rebuttal
+files, reviewer: authored review files — minus logged retired rounds,
+retirement points, the on-disk trace) is exercised live by the e2e suite.
 
 ### e2e suite changes (`test-e2e-autonomous-pdd.sh`)
 

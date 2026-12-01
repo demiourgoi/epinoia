@@ -72,9 +72,9 @@ REVIEWER_VARIANTS = (
             "implementation step's review loop."
         ),
         "reviewer_scope": (
-            "You review implementation steps in the early code-review "
-            "rounds: the first floor(n/2) rounds of each step. The Manager's "
-            "task names the step and the round."
+            "You review the basic rounds of each implementation step's "
+            "review loop: at most floor(n/2) rounds, stopping as soon as a "
+            "review ships. The Manager's task names the step and the round."
         ),
         "reviewer_model": "reviewer-basic",
     },
@@ -86,9 +86,10 @@ REVIEWER_VARIANTS = (
             "code-review rounds, and the final review."
         ),
         "reviewer_scope": (
-            "You review the detailed design, the late code-review rounds of "
-            "each implementation step, and the final review. The Manager's "
-            "task names the review and the round."
+            "You review the detailed design, the advanced rounds of each "
+            "implementation step (the rounds after its basic loop ships or "
+            "runs out), and the final review. The Manager's task names the "
+            "review and the round."
         ),
         "reviewer_model": "reviewer-advanced",
     },

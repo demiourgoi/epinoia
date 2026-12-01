@@ -42,6 +42,32 @@ run "$VERDICT" "$FIXTURES/ship-crlf.md"
 assert_rc 0 "CRLF review exits 0"
 assert_out_is ship "prints ship for a CRLF file"
 
+group "approval: reviewer author line does not change the verdict"
+
+# The reviewer template requires `Reviewer: pdd-reviewer-…` as the review
+# file's first line (C5 rule 2 counts each round for the config that line
+# names), so the verdict parser has to be blind to it in both directions: it
+# must not hide a ship, and it must not read a fix round as a ship.
+cat > "$FIXTURES/ship-authored.md" <<'EOF'
+Reviewer: pdd-reviewer-basic
+What this change does: Adds a helper.
+
+Verdict: Ship.
+EOF
+run "$VERDICT" "$FIXTURES/ship-authored.md"
+assert_rc 0 "an author line before a ship verdict exits 0"
+assert_out_is ship "prints ship with the reviewer author line"
+
+cat > "$FIXTURES/fix-authored.md" <<'EOF'
+Reviewer: pdd-reviewer-advanced
+What this change does: Adds a helper.
+
+Verdict: fix 1 and 3 first.
+EOF
+run "$VERDICT" "$FIXTURES/fix-authored.md"
+assert_rc 0 "an author line before a fix verdict exits 0"
+assert_out_is fix "prints fix with the reviewer author line"
+
 group "approval: no-findings ending"
 
 cat > "$FIXTURES/looks-good.md" <<'EOF'
@@ -1071,8 +1097,22 @@ for RENDERED_NAME in manager-prompt.md \
         "$RENDERED_NAME carries the handover reading list"
     assert_eq 9 "$(grep -cE '^  [1-9]\. ' "$RENDERED")" \
         "$RENDERED_NAME lists all nine handover items"
-    assert_file_grep 'You may be a fresh instance respawned mid-run' "$RENDERED" \
-        "$RENDERED_NAME carries the fresh-instance sentence"
+    # That count sees every two-space numbered line in the whole file, so a
+    # later numbered list elsewhere could keep it at 9 while an item is gone,
+    # and it cannot tell which items the nine are. Pinning the last item
+    # bounds the list at its end: a truncated list or a replaced item fails
+    # here even when the count still reads 9.
+    assert_file_grep '^  9\. The codebase summaries' "$RENDERED" \
+        "$RENDERED_NAME ends the handover list at the codebase summaries"
+    assert_file_grep 'You may be a fresh instance respawned mid-run; reconstruct your state from' \
+        "$RENDERED" "$RENDERED_NAME carries the fresh-instance sentence"
+    # The sentence's second clause is the one that forbids rebuilding from
+    # conversation, and it sits on the template's next line: a pattern that
+    # stops at "mid-run" (or at "reconstruct your state from") lets a later
+    # pass drop the tail and still pass, and the golden fixtures cannot catch
+    # it because they are regenerated from the same template.
+    assert_file_grep 'these files and .git log., never from conversation' \
+        "$RENDERED" "$RENDERED_NAME forbids reconstructing from conversation"
     # A second home for any of these anchors is the design's single-home rule
     # broken, and one grep per anchor cannot see a duplicate: a Step 3 coder
     # appending the respawn sentence to the "- Review budgets:" bullet would
@@ -1084,7 +1124,7 @@ for RENDERED_NAME in manager-prompt.md \
     # spelling of it (a heading's capitals, a lower-cased "coder").
     assert_eq 1 "$(grep -cE '^- Handover reading list, in this order, from' "$RENDERED")" \
         "$RENDERED_NAME homes the handover reading list once"
-    assert_eq 1 "$(grep -cE 'You may be a fresh instance respawned mid-run' "$RENDERED")" \
+    assert_eq 1 "$(grep -cE 'You may be a fresh instance respawned mid-run; reconstruct your state from' "$RENDERED")" \
         "$RENDERED_NAME homes the fresh-instance sentence once"
     assert_eq 1 "$(grep -cE '^- Respawn limits: respawn the Coder after' "$RENDERED")" \
         "$RENDERED_NAME homes the Respawn limits bullet once"
@@ -1111,7 +1151,25 @@ for REVIEWER in pdd-reviewer-basic pdd-reviewer-advanced; do
         "$RENDERED" "$REVIEWER reads every previous review round"
     assert_file_grep "Read every previous round's rebuttal before deciding" \
         "$RENDERED" "$REVIEWER reads every previous rebuttal"
+    # C5 rule 2 reads the reviewer config off each review file's first line,
+    # so each variant must demand its own identity there: one hard-coded
+    # name, or a placeholder that stopped rendering, fails the other variant
+    # and makes both configs count the same rounds.
+    assert_file_grep "make the file.s first line exactly .Reviewer: $REVIEWER." \
+        "$RENDERED" "$REVIEWER requires its own author line, first line"
+    assert_file_grep 'an early basic ship leaves later basic-range round' \
+        "$RENDERED" "$REVIEWER states why the round number cannot name the author"
 done
+# The scope sentence names the rounds each variant serves; "the first
+# floor(n/2) rounds" would re-state the retired index attribution, because a
+# basic loop that ships early hands a basic-range round to the advanced
+# reviewer.
+assert_file_grep 'at most floor\(n/2\) rounds, stopping as soon as a' \
+    "$GC_RUN/vibe/agents/pdd-reviewer-basic.toml" \
+    "the basic reviewer stops its rounds as soon as a review ships"
+assert_file_grep 'the rounds after its basic loop ships or' \
+    "$GC_RUN/vibe/agents/pdd-reviewer-advanced.toml" \
+    "the advanced reviewer serves the rounds the basic loop leaves"
 
 # The design commit key appears in the Overview note and in Step 1's routing
 # rule, so the assertion pins the Overview's own continuation instead of a
@@ -1158,6 +1216,30 @@ for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
         "$MANAGER_NAME counts the ordinal from the respawn-log lines"
     assert_file_grep 'run total minus the rounds recorded' "$MANAGER_FILE" \
         "$MANAGER_NAME subtracts the retired rounds from the run total"
+    # Reviewer attribution (C5 rule 2): the counter is read off each review
+    # file's own `Reviewer:` first line, never off the round number, because
+    # the advanced loop continues the basic loop's numbering — a basic loop
+    # that ships early leaves later basic-range numbers to the advanced
+    # reviewer, so the old "n at most floor(N/2) means basic" rule counted the
+    # wrong config and retired reviewers at the wrong time. The positive
+    # assertions pin the author line as the rule; the negative ones are what
+    # fails if that index formula is restored.
+    assert_file_grep 'read off the file.s own author line' "$MANAGER_FILE" \
+        "$MANAGER_NAME attributes a review by its author line"
+    assert_file_grep 'Reviewer: pdd-reviewer-basic. or' "$MANAGER_FILE" \
+        "$MANAGER_NAME names the basic reviewer author line"
+    assert_file_grep 'Reviewer: pdd-reviewer-advanced., so attribute each file' \
+        "$MANAGER_FILE" \
+        "$MANAGER_NAME names the advanced reviewer author line"
+    assert_file_grep 'author from n: the advanced loop continues' \
+        "$MANAGER_FILE" \
+        "$MANAGER_NAME refuses to derive the author from the round number"
+    assert_file_not_grep 'with n at most' "$MANAGER_FILE" \
+        "$MANAGER_NAME no longer attributes by the old n-at-most formula"
+    assert_file_not_grep 'step reviews with' "$MANAGER_FILE" \
+        "$MANAGER_NAME no longer gives the advanced reviewer the larger n"
+    assert_file_not_grep 'applying that split' "$MANAGER_FILE" \
+        "$MANAGER_NAME no longer reconstructs R by applying the split"
     # Both numbers of the state most likely to drift: a swapped or hard-coded
     # limit inside the rule that retires instances would survive the budgets
     # assertions on the Respawn limits bullet. Pattern and fixture pairing are
