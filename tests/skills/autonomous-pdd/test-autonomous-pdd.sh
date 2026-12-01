@@ -1174,6 +1174,15 @@ for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
         "$MANAGER_NAME names delegation 1b as architect instance 2"
     assert_file_grep 'once, after 1b returns' "$MANAGER_FILE" \
         "$MANAGER_NAME commits the design once, after delegation 1b"
+    # The general resume rule ("finish the interrupted round and commit it with
+    # that phase's message") must carve the design phase out where it lives:
+    # the design phase's message is the very commit Phase 1/Step 2 forbids
+    # before 1b and routes on as "both instances done", so an unconditional
+    # rule would let a mid-1a resume skip the detailed design.
+    assert_file_grep 'is the exception: delegations 1a and 1b share the single' \
+        "$MANAGER_FILE" "$MANAGER_NAME excepts the design phase from the resume commit"
+    assert_file_grep 'a dirty tree from an interrupted 1a stays uncommitted' \
+        "$MANAGER_FILE" "$MANAGER_NAME leaves an interrupted 1a uncommitted"
     # Rule 4 forces the fresh pair below the limits; a Manager that only
     # respawned at the limits would never start the final review fresh.
     assert_file_grep 'fresh .pdd-coder. and' "$MANAGER_FILE" \
@@ -1186,9 +1195,14 @@ for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
         "$MANAGER_FILE" "$MANAGER_NAME re-reads the plan from disk before the PR summary"
     # The workflow diagram is annotated with the four respawn points design C3
     # names; the byte-identical comparison elsewhere proves both files carry
-    # the same diagram, and this loop proves the diagram has them at all.
-    for POINT in '1a returns: instance 1 retires' 'retire, spawn a fresh coder' \
-        'retire the basic instance at' 'Fresh coder and fresh advanced reviewer'; do
+    # the same diagram, and this loop proves the diagram has them at all. The
+    # two limit labels say "before each ...", not "on this edge", because rule
+    # 3 checks before every delegation, including coder fix rounds and every
+    # basic round.
+    for POINT in '1a returns: instance 1 retires' \
+        'before each coder delegation: retire at' \
+        'before each review, retire at' \
+        'Fresh coder and fresh advanced reviewer'; do
         assert_file_grep "$POINT" "$MANAGER_FILE" \
             "$MANAGER_NAME marks a respawn point in the workflow diagram: $POINT"
     done

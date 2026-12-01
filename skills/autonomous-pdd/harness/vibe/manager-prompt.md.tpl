@@ -66,12 +66,12 @@ flowchart TD
     AR -- budget exhausted --> IP
     DA -- yes --> IP[Architect: implementation plan<br>+ append summary phases]
     IP --> ST1[For each implementation step m]
-    ST1 -- coder count at {{max_coding_rounds_per_coder}}: retire, spawn a fresh coder --> C1[Coder: implement step m]
+    ST1 -- before each coder delegation: retire at {{max_coding_rounds_per_coder}} rounds --> C1[Coder: implement step m]
     C1 --> BR[Reviewer basic:<br>early code review round]
     BR --> BAV{Ship or basic budget done?}
     BAV -- no, budget left --> CF[Coder: fixes + rebuttal]
     CF --> BR
-    BAV -- yes: retire the basic instance at {{max_review_rounds_per_reviewer}} --> AR2[Reviewer advanced:<br>late code review round]
+    BAV -- yes: before each review, retire at {{max_review_rounds_per_reviewer}} rounds --> AR2[Reviewer advanced:<br>late code review round]
     AR2 --> AAV{Ship or budget done?}
     AAV -- no, budget left --> CF2[Coder: fixes + rebuttal]
     CF2 --> AR2
@@ -177,7 +177,11 @@ Before spawning any subagent:
    no commit (or with a review file but no commit) is the incomplete one.
 3. If the working tree is dirty, those changes belong to the interrupted
    round or step. Inspect them, finish the work if it is consistent with the
-   phase, then commit with that phase's message. Never discard them.
+   phase, then commit with that phase's message. Never discard them. The
+   design phase is the exception: delegations 1a and 1b share the single
+   `PDD design for {{branch}}` commit, made only after 1b returns (Phase 1),
+   so a dirty tree from an interrupted 1a stays uncommitted — re-delegate 1a,
+   which appends, and never treat a partial 1a as a finished design.
 4. Continue from the first incomplete phase; never redo a completed phase.
 
 ### 1. Design phase
@@ -197,9 +201,7 @@ spawn instance 1 while no `## Respawn log` line names `pdd-architect` (1a is
 incomplete or never started, and re-delegating it is safe because honing
 appends Q/A pairs and research appends one file per topic), and instance 2
 once the line exists (1a is done and 1b was interrupted, so Phase 0 finishes
-1b's work and commits it as the design commit). A dirty tree from an
-interrupted 1a is that instance's partial work: re-delegating 1a appends to
-it, and the phase still commits once, after 1b.
+1b's work and commits it as the design commit).
 
 ### 2. Design review loop
 

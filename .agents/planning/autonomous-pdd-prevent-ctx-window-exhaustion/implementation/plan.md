@@ -488,10 +488,10 @@ extracted mermaid blocks is empty).
 
 **Implementation notes.** Done as planned: rules 1-6, the 1a/1b split and
 the Phase 6 re-read rule live in both manager files, the workflow diagram is
-annotated with the four respawn points in both, and 45 new hermetic
-assertions pin them. Deviations are the ones recorded below (the rule
-distribution between the two files, one added precedence clause, and the plan
-delegation in the agent file).
+annotated with the four respawn points in both, and 49 new hermetic
+assertions pin them (45 in the step, 4 added by review round 1). Deviations
+are the ones recorded below (the rule distribution between the two files, one
+added precedence clause, and the plan delegation in the agent file).
 
 - `manager-prompt.md.tpl`: the Basic context `- Respawn limits:` bullet
   gained a one-line pointer to the new subsection, because the design's
@@ -514,27 +514,31 @@ delegation in the agent file).
   `## PR summary` one). Its Basic context bullet gained the same pointer,
   aimed at "Steps 1-6" because the file has no Phase details.
 - Workflow mermaid: the single architect node became `A1`/`A2` (1a/1b) with
-  the retirement on the edge between them, the coder edge labelled with the
-  rendered `{{max_coding_rounds_per_coder}}`, the basic→advanced edge with
-  `{{max_review_rounds_per_reviewer}}`, and the final-review node renamed
-  "Fresh coder and fresh advanced reviewer". Edge labels stay single-line:
-  only node labels use `<br>` in this diagram, and an edge label is the new
-  construct. The two blocks are byte-identical.
+  the retirement on the edge between them, the coder edge labelled "before
+  each coder delegation: retire at {{max_coding_rounds_per_coder}} rounds",
+  the basic→advanced edge "before each review, retire at
+  {{max_review_rounds_per_reviewer}} rounds", and the final-review node
+  renamed "Fresh coder and fresh advanced reviewer" (the two limit labels are
+  edge-agnostic after review round 1). Edge labels stay single-line: only node
+  labels use `<br>` in this diagram, and an edge label is the new construct.
+  The two blocks are byte-identical.
 - Golden fixtures: re-rendered with the documented "golden files" argument set
   (branch `feature/gen`, budgets 4/3/2, mounts `/deps/alpha,/deps/beta`,
   defaults 2/3 for the two new flags) into a scratch checkout and only the
   `vibe/` subtree copied over `fixtures/golden-run/`; exactly
   `manager-prompt.md` and `agents/pdd-manager.toml` changed, the other five
-  golden files are byte-identical to before the step.
-- New hermetic group `gen_container_config.py: manager respawn protocol`, 45
-  assertions (suite 761 → 806, 0 failures): the protocol heading (1); the six
-  rule names in each file (12); the ordinal formula's source and the
-  subtraction (4); both rendered limits inside the retirement rule (4);
-  delegation 1a and 1b by instance plus "once, after 1b returns" (6); the
-  fresh coder of the final pair (2); both halves of the re-read rule (4); the
-  four mermaid respawn points (8); and the same two limit assertions against
-  the explicit `4`/`1` fixture (4). Every pattern is line-bound because the
-  templates wrap the sentences.
+  golden files are byte-identical to before the step. Regenerated again for
+  review round 1 with the same argument set, same two files.
+- New hermetic group `gen_container_config.py: manager respawn protocol`, 49
+  assertions after review round 1 (suite 761 → 810, 0 failures): the protocol
+  heading (1); the six rule names in each file (12); the ordinal formula's
+  source and the subtraction (4); both rendered limits inside the retirement
+  rule (4); delegation 1a and 1b by instance plus "once, after 1b returns" (6);
+  the design-phase exception to the resume commit and the uncommitted-1a
+  clause (4); the fresh coder of the final pair (2); both halves of the re-read
+  rule (4); the four mermaid respawn points (8); and the same two limit
+  assertions against the explicit `4`/`1` fixture (4). Every pattern is
+  line-bound because the templates wrap the sentences.
 - Deviations:
   1. The prompt keeps rules 1-6 in one subsection while the agent file
      distributes them over Steps 1-6, which is what this section orders; the
@@ -543,12 +547,15 @@ delegation in the agent file).
      routing" / "Step 2 states the routing"), and Phase 5 only points at rule
      4, so the routing keys and the fresh-pair statement keep one home per
      file.
-  2. One sentence the design does not spell out: a dirty tree from an
-     interrupted 1a is that instance's partial work, re-delegating 1a appends
-     to it, and the phase still commits once, after 1b. Without it Phase 0's
-     "finish the interrupted round and commit with that phase's message"
-     collides with Phase 1's "never commit between 1a and 1b" for the mid-1a
-     case design review round 2 finding 5 was about.
+  2. One clause the design does not spell out: a dirty tree from an
+     interrupted 1a stays uncommitted and 1a is re-delegated onto it, because
+     delegations 1a and 1b share the single design commit, made only after 1b
+     returns. Without it Phase 0's "finish the interrupted round and commit
+     with that phase's message" collides with Phase 1's "never commit between
+     1a and 1b" for the mid-1a case design review round 2 finding 5 was about.
+     After review round 1 the clause sits in the general resume rule itself
+     (Phase 0 step 3 / the agent file's Step 1 constraint) and is no longer
+     restated in Phase 1 / Step 2, which keep only the routing.
   3. Step 4's constraint states the plan belongs to architect instance 2. C5
      rule 1 already lists the plan among instance 2's work, but the agent
      file's Step 4 said only "Delegate to `pdd-architect`", which could be
@@ -558,9 +565,10 @@ delegation in the agent file).
      as counting a log Step 4 will define. Noted for Step 4: add rule 7, do
      not reword rules 1-2.
 - Tests: `make` is not installed in this sandbox, so the `make test` recipes
-  ran directly. `tests/run.sh`: `test-autonomous-pdd.sh` 806 tests / 0
-  failures (including the byte-for-byte golden comparison and the
-  byte-identical manager-mermaid assertion), `test-validate-skill.sh` 31/0,
+  ran directly. `tests/run.sh`: `test-autonomous-pdd.sh` 810 tests / 0
+  failures after review round 1 (806 at the step's first commit), including
+  the byte-for-byte golden comparison and the
+  byte-identical manager-mermaid assertion; `test-validate-skill.sh` 31/0,
   `test-compute-diff.sh` 33/0, `test-run-review.sh` 87/0;
   `tests/test-install.sh` still fails 42 of 54 (rc=127, `make: command not
   found`), the sandbox gap Step 1 recorded. `uvx --cache-dir
@@ -595,11 +603,48 @@ delegation in the agent file).
      comparison and the mermaid comparison pass, and only the two explicit
      `4`/`1` assertions fail — the reason that loop exists (the same lesson as
      Step 2's deviation 4).
+- Review round 1 fix (basic Reviewer, must fix 1 accepted; nice-to-haves 2 and
+  3 accepted too; detail in `implementation/step-3-review-v1-rebuttal.md`):
+  - must fix 1 (a mid-1a resume could be committed as the design commit): the
+    exception now lives in the general resume rule itself — prompt Phase 0
+    step 3 and the agent file's Step 1 constraint both say the design phase is
+    the exception, that delegations 1a and 1b share the single
+    `PDD design for {{branch}}` commit made only after 1b returns, that a
+    dirty tree from an interrupted 1a stays uncommitted, and that 1a is
+    re-delegated onto it and never treated as a finished design. The
+    restatements in Phase 1 and in the agent file's Step 2 are deleted, so the
+    routing (and, there, the existing "You MUST NOT commit between 1a and 1b")
+    no longer sits beside a MUST that contradicted it. "once, after 1b
+    returns" is untouched, as the review asked.
+  - nice-to-have 2 (the diagram tied the retirement check to single edges):
+    the two limit labels are now "before each coder delegation: retire at
+    {{max_coding_rounds_per_coder}} rounds" and "before each review, retire at
+    {{max_review_rounds_per_reviewer}} rounds", edge-agnostic and identical in
+    both files; the four `marks a respawn point` patterns were updated in the
+    same commit. No third annotation: "before each review" already covers the
+    advanced rounds and the final loop, and a second home would be the
+    failure mode the review warned about.
+  - nice-to-have 3 (`## Open findings` still listed the design-review-4 item
+    as pending): `summary.md` now records the resolution instead of "To be
+    resolved during implementation step 3".
+  - Tests: the group gained two design-phase-exception assertions per manager
+    file (49 assertions in the group, suite 806 → 810) and both manager
+    fixtures were regenerated; the two mermaid blocks are still byte-identical.
+  - Mutation evidence: removing the exception from both files fails exactly
+    the four new assertions plus the two manager golden comparisons; the
+    crossed mutation (prompt loses "is the exception", agent file loses "stays
+    uncommitted") fails exactly one new assertion per file, which proves the
+    two new assertions per file are independent and neither file's text can
+    satisfy the other's; reverting the prompt's coder label to the old wording
+    fails exactly that one diagram assertion, the mermaid comparison and the
+    prompt golden comparison, with the other three diagram patterns and every
+    agent-file assertion still passing.
 - Open finding from design review round 4 (nice-to-have 1: the C3 sentence
   covering the agent file's homes names neither the 1a/1b split nor the
   fresh final pair) is resolved by placement as this section orders: the
   split in Step 2, the pair in Step 6, both pinned by the new assertions. C3's
-  list was illustrative, not exhaustive.
+  list was illustrative, not exhaustive; `summary.md`'s `## Open findings`
+  entry records the closure (review round 1, nice-to-have 3).
 - Implications for later steps: Step 4 adds rule 7 (the log line format,
   where the line is appended, which commit it rides) without touching rules
   1-2, and regenerates both manager fixtures again. Any later mermaid label

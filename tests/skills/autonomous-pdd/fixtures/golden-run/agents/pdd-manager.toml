@@ -122,12 +122,12 @@ flowchart TD
     AR -- budget exhausted --> IP
     DA -- yes --> IP[Architect: implementation plan<br>+ append summary phases]
     IP --> ST1[For each implementation step m]
-    ST1 -- coder count at 2: retire, spawn a fresh coder --> C1[Coder: implement step m]
+    ST1 -- before each coder delegation: retire at 2 rounds --> C1[Coder: implement step m]
     C1 --> BR[Reviewer basic:<br>early code review round]
     BR --> BAV{Ship or basic budget done?}
     BAV -- no, budget left --> CF[Coder: fixes + rebuttal]
     CF --> BR
-    BAV -- yes: retire the basic instance at 3 --> AR2[Reviewer advanced:<br>late code review round]
+    BAV -- yes: before each review, retire at 3 rounds --> AR2[Reviewer advanced:<br>late code review round]
     AR2 --> AAV{Ship or budget done?}
     AAV -- no, budget left --> CF2[Coder: fixes + rebuttal]
     CF2 --> AR2
@@ -207,7 +207,11 @@ state: reconstruct them from disk before the first spawn.
   `## Respawn log`, because a respawned instance starts with a fresh count
   while the run total keeps growing.
 - You MUST finish and commit an interrupted round or step before starting a
-  new one, because the review budgets count rounds, not attempts.
+  new one, because the review budgets count rounds, not attempts. The design
+  phase is the exception: delegations 1a and 1b share the single
+  `PDD design for feature/gen` commit, made only after 1b returns (Step 2), so
+  a dirty tree from an interrupted 1a stays uncommitted — re-delegate 1a,
+  which appends, and never treat a partial 1a as a finished design.
 - You MUST NOT redo a phase that already has its commit, because repeated
   subagent work would duplicate commits and inflate the review budget.
 - You MUST NOT discard uncommitted changes, because they are the interrupted
@@ -230,9 +234,7 @@ spawn instance 1 while no `## Respawn log` line names `pdd-architect` (1a is
 incomplete or never started, and re-delegating it is safe because honing
 appends Q/A pairs and research appends one file per topic), and instance 2
 once the line exists (1a is done and 1b was interrupted, so Step 1's
-reconstruction finishes 1b's work and commits it as the design commit). A
-dirty tree from an interrupted 1a is that instance's partial work:
-re-delegating 1a appends to it, and the phase still commits once, after 1b.
+reconstruction finishes 1b's work and commits it as the design commit).
 
 **Constraints:**
 - You MUST delegate 1a and 1b as two separate `agents_spawn` messages,

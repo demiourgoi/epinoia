@@ -290,8 +290,11 @@ round's fix list by the reviewer):
   naming the manager agent file's homes for the respawn protocol covers
   neither the 1a/1b architect split (Step 2) nor the final-review fresh
   pair (Step 6); content-based greps and golden fixtures pin either
-  placement, so it is a placement nicety only. To be resolved during
-  implementation step 3.
+  placement, so it is a placement nicety only. **Closed in implementation
+  step 3** (review round 1, nice-to-have 3): the split sits in the agent
+  file's Step 2 and the fresh final pair in Step 6 as the plan orders them,
+  both pinned by the `manager respawn protocol` assertions; C3's list is
+  illustrative, not exhaustive, so no design text changes.
 - Standing caveat from all four reviews ("Not checked"): live Vibe
   `agents_spawn` fresh-context semantics are treated as the harness
   contract and are exercised only by the `--e2e` suite.
@@ -588,4 +591,51 @@ section is appended.
   compute-diff 33/0, run-review 87/0, `test-install.sh` 42/54 on the missing
   `make`) and `uvx --cache-dir /workspace/.local/uv-cache` ruff check, ruff
   format --check, mypy 3.11 (clean, no Python changed).
+
+## Judgement calls (implementation step 3, review round 1)
+
+Written by the step-3 fix Coder; detail in
+`implementation/step-3-review-v1-rebuttal.md` and the plan's Step 3
+Implementation notes. All three findings accepted and fixed; nothing rejected.
+
+- Must fix 1 (a mid-1a resume could be committed as the design commit) is
+  fixed where the review put it: the exception now sits in the general resume
+  rule — prompt Phase 0 step 3 and the agent file's Step 1 constraint — so the
+  rule that is executed first can no longer contradict the design-phase rule.
+  The restatements in Phase 1 and in the agent file's Step 2 were deleted
+  rather than reworded: each file now states the exception once (general rule)
+  and the routing once (design-phase text), which is why the earlier "deviation
+  2" sentence is gone from those two places. "once, after 1b returns" is
+  untouched, so the existing assertion and the fixtures stay meaningful.
+- The design's Error Handling row 5 still says a dirty tree is committed "with
+  that phase's grammar", without the design-phase carve-out; the two manager
+  files now carry it. I did not edit `design/detailed-design.md`: it is not in
+  Step 3's Files touched, C5 rule 2's architect bullet already describes the
+  post-1a path ("phase 0 finishes and commits 1b's work as the design commit"),
+  and the review's fix was explicitly in the manager files. Recorded here so a
+  later round asks for a design edit deliberately or not at all.
+- Nice-to-have 2 (the diagram tied the retirement check to single edges) is
+  fixed: the labels read "before each coder delegation: retire at
+  {{max_coding_rounds_per_coder}} rounds" and "before each review, retire at
+  {{max_review_rounds_per_reviewer}} rounds", so they match rule 3's "before
+  each delegation" instead of one edge each. No third annotation: "before each
+  review" already covers the advanced rounds and the final loop, and a second
+  home for one rule is the failure mode the finding itself warns about. The
+  four `marks a respawn point` patterns moved with the labels.
+- Nice-to-have 3 (`## Open findings` still showed the design-review-4 item as
+  pending) is fixed in place: the entry now records the closure and the reason
+  no design text changes.
+- Counts and evidence: the group grows 45 → 49 assertions and the suite 806 →
+  810, 0 failures; both manager fixtures were regenerated and their mermaid
+  blocks remain byte-identical. Mutation evidence: removing the exception from
+  both files fails exactly the four new assertions plus the two manager golden
+  comparisons; the crossed mutation (prompt loses "is the exception", agent
+  file loses "stays uncommitted") fails exactly one new assertion per file,
+  proving the two new assertions per file are independent and cross-file safe;
+  reverting the prompt's coder label fails exactly that one diagram assertion,
+  the mermaid comparison and the prompt golden comparison.
+- Run infrastructure unchanged from the step-3 notes (`bash …` and heredocs
+  denied, `env VAR=…` prefixing and `cp -R` allowed, scratch under
+  `.local/`); the Python gates are clean and `tests/test-install.sh` is still
+  42/54 on the missing `make`.
 
