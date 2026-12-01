@@ -1511,3 +1511,51 @@ shipped scripts, captured under the gitignored
   `0 failures` over 121 claims. The evidence tree and `gates.txt` therefore
   describe the fixed templates, and the demo stays a repeatable four-command
   sequence.
+
+## Manual amendments after the autonomous session
+
+The autonomous run ended with the `PDD summary update` commit. The following
+amendments were made afterwards on the host by a human-driven agent session
+(no Manager session, no review rounds; the Manager commit grammar is
+untouched — these commits sit outside it, which is fine because the grammar
+governs container-side phases and resume only):
+
+- **`da4bdb4 fix mermaid`** — the design's run-architecture and handover
+  diagrams and two knowledge-base diagrams did not render with
+  `pandoc --filter mermaid-filter` (mermaid 10.9.8): unquoted flowchart edge
+  labels containing `(`, `--`, or `:`; semicolons, which mermaid reads as
+  statement separators, in sequence-diagram messages and flowchart node
+  text; and `{...}` inside node shapes. Labels were quoted, semicolons became
+  commas or `then`, and brace-bearing node text was quoted. Wording and
+  meaning are unchanged; only rendering was fixed, verified by rendering
+  every touched file through the same pandoc + mermaid-filter pipeline.
+- **`d278f60 Fill gaps on codebase summary`** — the knowledge base described
+  the respawn mechanism only in `workflows.md`, `components.md`, and
+  `interfaces.md`; `architecture.md` and `index.md` gained the missing
+  coverage and `data_models.md` the `## Respawn log` section of `summary.md`,
+  with a Refresh log entry in `review_notes.md`.
+- **`84f6dbf Clarify respawn responsibilities`** — implemented design
+  Appendix E (added in the same commit): the `Respawn limits` bullet in the
+  three subagent templates now reads "Respawn limits (enforced by the
+  Manager): the Coder is retired after … ; the final review starts with a
+  fresh Coder and Reviewer." — informational lifecycle context — while
+  both manager files keep the imperative and the protocol pointer. Only the
+  Manager spawns and retires subagents, so the subagent files must not read
+  as if they could respawn. The four subagent golden fixtures were
+  regenerated with the golden argument set (the manager files and
+  `config.toml` stayed byte-identical), and the hermetic suite's six-file
+  loops now split the pattern: the manager files home the imperative bullet
+  and sentence exactly once, and the subagent files home the informational
+  bullet exactly once and must carry no spelling of the imperative
+  (case-insensitive count 0). The knowledge base gained the matching
+  sentence in `architecture.md`, `components.md`, `workflows.md`, and a
+  Refresh log entry.
+
+Validation after the last amendment: `make test` green (all five hermetic
+suites; `test-autonomous-pdd.sh` 879 tests, 0 failures — the split keeps
+the assertion count), plus the pandoc + mermaid-filter render of every
+touched diagram-bearing file. The live `--e2e` suite was still not run
+(needs Docker and `MISTRAL_API_KEY`); these amendments change rendered
+prompt wording, fixtures, and tests only — no Python — so the e2e caveat in
+the PR summary is unchanged, and exercising it on a Docker host before
+merging remains the recommended final check.
