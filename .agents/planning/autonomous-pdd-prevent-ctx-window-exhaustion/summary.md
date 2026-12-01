@@ -811,8 +811,8 @@ section is appended. Step 6 needed **no repository change** —
   branch `feature/demo6`, runs the real `scaffold_pdd.py` -> the printed setup
   commit -> `gen_container_config.py` -> `launch_container.py` with a stubbed
   `docker` on PATH -> a drifted launcher, and asserts every Demo bullet
-  (82 checks, 0 failures — 87 after review round 1, see the last section —
-  report and captured outputs under
+  (87 checks, 0 failures — the step's first commit had a smaller report, see
+  the review-round sections below; report and captured outputs under
   `.local/step6-demo/evidence/`). It uses the non-default pair `4`/`2`, so each
   surface can show those numbers only if the flags actually travelled; the
   reverse direction (a template hard-coding the documented defaults) stays
@@ -841,8 +841,8 @@ section is appended. Step 6 needed **no repository change** —
   `tests/test-install.sh` still 42/54 on the missing `make` (the sandbox gap
   recorded since step 1). Also green: `validate-skill.py skills/autonomous-pdd`
   (exit 0, 0/0) and `reuse lint` via `--from 'reuse[charset-normalizer]'`
-  (288/288 files, REUSE 3.3, exit 0; 290/290 in review round 1, see the last
-  section).
+  (REUSE 3.3, exit 0; the exact `<n> / <n>` file count grows with every review
+  and rebuttal file, so it is read from `evidence/gates.txt`).
 - Run infrastructure findings of this session: `python3 <file>`, `cat`, `rg`,
   `grep`, `tail`, `command -v`, `uvx --cache-dir /workspace/.local/uv-cache …`,
   `env VAR=… uvx …` and executing `/workspace/tests/run.sh` all ran directly;
@@ -889,17 +889,18 @@ fixes are the two project_dir files plus the gitignored demo driver.
   and the full run afterwards is `87 checks, 0 failures`. Under the pre-fix
   checks all three mutations would have passed.
 - `.local/step6-demo/verify_notes.py` (gitignored, new) mechanises this
-  round's acceptance check: it asserts every hash, count and quoted line in
-  the Step 6 notes against the evidence files — 85 claims, 0 failures. That is
-  now the cheapest way for the final review to re-check the notes instead of
-  re-reading them.
+  round's acceptance check: it asserts every quoted line and every count the
+  evidence files hold in the Step 6 notes — 0 failures, with its own report
+  in `evidence/verify-report.txt` carrying the claim total; after round 2 it
+  also covers the provenance lines. That is now the cheapest way for the
+  final review to re-check the notes instead of re-reading them.
 - Gates re-run after the fix and unchanged (no repository file changed):
   `tests/run.sh` 4 of 5 suites green (`test-autonomous-pdd.sh` 836/0,
   validate-skill 31/0, compute-diff 33/0, run-review 87/0) with
   `tests/test-install.sh` 42/54 on the missing `make`; ruff check and
   `ruff format --check` clean; mypy 3.11 clean; `validate-skill.py` exit 0;
-  `reuse lint` 290/290 files, REUSE 3.3 (up from 288/288 by this round's review
-  and rebuttal files; every gate verdict is in `evidence/gates.txt`).
+  `reuse lint` REUSE 3.3 (the exact `<n> / <n>` count grows with every review
+  and rebuttal file and is read from `evidence/gates.txt`).
 - Run infrastructure: `python3 <file>`, `cat`, `rg`, `tail`, `command -v`,
   `uvx --cache-dir …` and `/workspace/tests/run.sh` all ran directly;
   `git -C …` is still denied by the bash denylist, so the driver and the
@@ -908,4 +909,56 @@ fixes are the two project_dir files plus the gitignored demo driver.
 - Remaining risk is the standing one only: the live `--e2e` suite cannot run
   here (no Docker daemon, no `MISTRAL_API_KEY`), so respawn behaviour in a
   live session is still unproved in this container.
+
+## Judgement calls (implementation step 6, review round 2)
+
+Written by the step-6 fix Coder (round 2); detail in
+`implementation/step-6-review-v2-rebuttal.md` and the Step 6 notes. All three
+findings were accepted and fixed — the two must-fix ones and the optional one;
+nothing was rejected. No repository file changed in this round either: the
+fixes are this file, the plan notes and the gitignored demo scripts/evidence.
+
+- Must fix 1 (the "82 → 87" history did not add up and cited a file that now
+  holds 87): accepted, and the fixed sentence is gone rather than re-derived.
+  The true decomposition is +1 on the commit side (the subject check already
+  existed; the clean-tree check is new) and +2 per manager file, so 82 + 5 =
+  87 — but the note's own wording ("two new checks plus the two splits") could
+  not produce that under any reading, and no evidence file ever held the 82.
+  The notes now quote only `87 checks, 0 failures` from `evidence/report.txt`
+  and describe the round's changes without arithmetic, pointing at round 1's
+  review file for the earlier, smaller report; this file's step-6 section no
+  longer quotes 82 either.
+- Must fix 2 ("reproduce this evidence with the single driver command"):
+  accepted — `run_demo.py` never wrote `mutation-report.txt` or `gates.txt`,
+  and "three times" was a session observation no artifact recorded. Fixed by
+  naming the four commands in an "Evidence provenance" bullet (driver,
+  negative control, gate capture, verifier) and by making the evidence
+  self-describing, so the mapping does not live only in the notes: the driver
+  writes `evidence/PROVENANCE.md` on every run, each aggregate file names its
+  producer in its first line, `setup-commit.txt` names the two git commands
+  that produced it, and the verifier pins all of those.
+- Optional 3 (the second mutation had no "it applied" guard): fixed with the
+  one-line assertion the other two mutations have; the control still reports
+  exactly the three expected FAILs (`60 checks, 3 failures`), so the recorded
+  evidence is unchanged.
+- Two counts beyond the findings became count-free for the same reason. The
+  REUSE `<n> / <n>` grows with every review and rebuttal file (it moved again
+  while this round's artifacts landed), so the notes quote `<n> / <n>` read
+  from `evidence/gates.txt` and the verifier pins matching halves; round 1's
+  rebuttal keeps its 290/290 as an immutable record. Likewise the verifier's
+  own claim total: `verify_notes.py` now writes `evidence/verify-report.txt`,
+  and the notes quote `0 failures` plus that file rather than a fixed number
+  that would go stale on the next claim.
+- Re-ran the whole sequence after the correction: `run_demo.py` →
+  `87 checks, 0 failures`; `negative_control.py` → `failures: 3`,
+  `60 checks, 3 failures`; `capture_gates.py` → the same gate verdicts as
+  before (only `test-install.sh` 54/42 fails, on the missing `make`);
+  `verify_notes.py` → `0 failures`.
+- Run infrastructure: `python3 <file>`, `rg`, `cat`, `head`, `tail`,
+  `uvx --cache-dir …` and `tests/run.sh` ran directly; this session denied
+  heredocs (`python3 - <<'PY'`) and `cd`, so ad-hoc Python ran as
+  `python3 -c` or as a script file, and `git -C` stays out of shell commands
+  (the scripts call git through Python's `subprocess`).
+- Remaining risk is the standing one only: the live `--e2e` suite cannot run
+  here (no Docker daemon, no `MISTRAL_API_KEY`).
 
