@@ -120,7 +120,8 @@ have left the report at 0 failures, which is the finding's point.
   and `MISTRAL_API_KEY` availability) is now covered except for the live
   environment: the gate numbers above were re-run in this round, and the
   clean-tree state is now an asserted, recorded check. No live container run
-  is possible here (no Docker daemon, no API key), so `--e2e` still did not
+  is possible here (no Docker daemon; corrected in step 6 review round 3 — the
+  session does carry the harness API key), so `--e2e` still did not
   run and no live result is claimed.
 - The `--e2e` limitation itself stands as recorded; it is the design reviews'
   standing caveat, not a defect of this step.

@@ -89,8 +89,10 @@ Re-run after this file was written (the tree includes it):
   `test-validate-skill.sh` 31 / 0, `test-compute-diff.sh` 33 / 0,
   `test-run-review.sh` 87 / 0; `tests/test-install.sh` 42 of 54 on the
   recorded missing `make` (rc=127) — 1 of 5 suites failed, unchanged from
-  every step since step 1. Live `--e2e` suites were not run (no Docker, no
-  `MISTRAL_API_KEY`).
+  every step since step 1. Live `--e2e` suites were not run (no Docker daemon,
+  no Docker socket; the environment does carry `MISTRAL_API_KEY`, so Docker
+  alone is the blocker — corrected in step 6 review round 3, the claim as
+  originally written said no `MISTRAL_API_KEY`).
 - `uvx --cache-dir /workspace/.local/uv-cache --from
   'reuse[charset-normalizer]' reuse lint` → exit 0, 287/287 files with
   copyright and licence information, REUSE 3.3 compliant. The plain `uvx

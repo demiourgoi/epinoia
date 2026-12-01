@@ -686,8 +686,10 @@ section is appended.
   argument set; only those two golden files changed, a fresh render is
   byte-identical for all seven entries, and the two mermaid blocks stay
   byte-identical (1612 bytes).
-- The live suite could not run in this container (no Docker daemon, no
-  `MISTRAL_API_KEY`), so `tests/run.sh --e2e` / `--e2e-only` was not
+- The live suite could not run in this container (no Docker daemon and no
+  Docker socket; corrected in step 6 review round 3 — Docker alone was
+  missing, and the session environment does carry the harness API key), so
+  `tests/run.sh --e2e` / `--e2e-only` was not
   attempted and no live result is claimed. Substitutes, all recorded in the
   plan notes: `bash -n` on both changed shell files (via an executable
   wrapper), every new hermetic pattern shown to match the fresh render once
@@ -795,7 +797,8 @@ accepted and fixed; nothing was rejected.
   plain `uvx reuse lint` still cannot start here (no system `file`), the
   recorded sandbox gap. `--e2e` was not run and no live result is claimed.
 - No remaining risk beyond the standing one: the live respawn behaviour is
-  still only exercised by the `--e2e` suite (no Docker or API key here), so
+  still only exercised by the `--e2e` suite (no Docker here; corrected in
+  step 6 review round 3 — the API-key half of this sentence was wrong), so
   the corrected wording is verified against rule 3 and the golden fixtures,
   not against a live session.
 
@@ -851,9 +854,11 @@ section is appended. Step 6 needed **no repository change** —
   command); `rm` and `sed`/`awk` stayed unused.
 - Remaining risk is only the standing one: live respawn behaviour is exercised
   solely by the `--e2e` suite, which this container cannot run (no Docker
-  daemon, no `MISTRAL_API_KEY`), so the container-side parameters are proved as
-  the `docker run` argv and the generator's `params.json`/env table, not from
-  `docker inspect`.
+  daemon and no socket, so Docker alone is the blocker; the session
+  environment does carry the harness's own `MISTRAL_API_KEY`, which the demo
+  driver scrubs from the scripts' env), so the container-side parameters are
+  proved as the `docker run` argv and the generator's `params.json`/env table,
+  not by a live container (`docker inspect`).
 
 ## Judgement calls (implementation step 6, review round 1)
 
@@ -907,8 +912,9 @@ fixes are the two project_dir files plus the gitignored demo driver.
   verifier call git through Python's `subprocess`; `rm`, `sed` and `awk` stayed
   unused.
 - Remaining risk is the standing one only: the live `--e2e` suite cannot run
-  here (no Docker daemon, no `MISTRAL_API_KEY`), so respawn behaviour in a
-  live session is still unproved in this container.
+  here (no Docker daemon; corrected in step 6 review round 3 — the session
+  does carry the harness API key), so respawn behaviour in a live session is
+  still unproved in this container.
 
 ## Judgement calls (implementation step 6, review round 2)
 
@@ -960,5 +966,65 @@ fixes are this file, the plan notes and the gitignored demo scripts/evidence.
   `python3 -c` or as a script file, and `git -C` stays out of shell commands
   (the scripts call git through Python's `subprocess`).
 - Remaining risk is the standing one only: the live `--e2e` suite cannot run
-  here (no Docker daemon, no `MISTRAL_API_KEY`).
+  here (no Docker daemon; corrected in round 3 — the session does carry the
+  harness API key).
 
+## Judgement calls (implementation step 6, review round 3)
+
+Written by the step-6 fix Coder (round 3); detail in
+`implementation/step-6-review-v3-rebuttal.md` and the Step 6 notes. All three
+findings were accepted and fixed — must fix 1 and both optional ones. No
+repository file changed: the edits are this file, the plan notes, the two
+earlier step-6 rebuttals and the gitignored driver.
+
+- Must fix 1 was right and it was the round's only real defect: the step-6
+  sections listed the API key among the missing prerequisites, but the session
+  environment carries the harness's own `MISTRAL_API_KEY` (45 characters,
+  `mstrl_…`), so the e2e suite's `-z` key guard would pass; only Docker is
+  missing (`docker` is not on `PATH`, no `/var/run/docker.sock`). The plan's
+  Limitations bullet now says "Docker alone is the blocker" and what that means
+  for the evidence — the scratch `env.txt` holds only
+  `MISTRAL_API_KEY=fixture-key` because the driver scrubs the real key, and the
+  container-side parameters are proved as the `docker run` argv plus the
+  generator's `params.json`/env table, not by a live container. This file's
+  step-6 section says the same.
+- The sweep the delegation asked for found the same false half in places beyond
+  the four the review named: the step-4 notes, the step-5 notes, this file's
+  step-4, step-5, round-1 and round-2 sections, and the two earlier step-6
+  rebuttals. Every instance in an artifact I own is corrected in place with a
+  `(corrected in step 6 review round 3 …)` marker — the record of what was
+  written survives, the false present-tense claim does not. The Reviewer's files
+  are untouched (they are the Reviewer's, and their sentences quote the notes as
+  they stood); that is the one place the words still appear, and I record it
+  rather than editing them.
+- A last `rg` pass over the whole tree (after the notes were final) caught one
+  more instance in an artifact I own: `implementation/step-5-review-v2-rebuttal.md`
+  listed the API key among the missing e2e prerequisites, alongside Docker.
+  Corrected the same way, with the marker; the scan now returns only the
+  Reviewer's files plus the two rebuttals that mention the old wording on
+  purpose.
+- Optional 2 (the provenance header counted three commands over a four-row
+  table): fixed in the driver constant — the header now reads "one of four
+  commands" — and pinned by the verifier.
+- Optional 3 (the notes quoted the capitalised re-read half as if both manager
+  files carried it): fixed by quoting the case-flexible pattern and saying why —
+  the prompt starts with `Re-read`, the agent file's line starts
+  `You MUST re-read`.
+- The verifier grew the round's checks and now reports `0 failures` over 110
+  claims: no absence pattern in `plan.md` or `summary.md`, "Docker alone is the
+  blocker" in both, this container's facts (no `docker` binary, no socket, key
+  present), the fixture-only `env.txt`, the driver's scrub line, the
+  four-command provenance header and the case-flexible quote.
+- Judgement call: the verifier asserts the live environment because the notes
+  make a claim about this session. A later session without the key should fail
+  that check on purpose rather than let the sentence age silently.
+- Re-ran the sequence after the corrections: `run_demo.py` → `87 checks, 0
+  failures`; `negative_control.py` → `60 checks, 3 failures`; `capture_gates.py`
+  → the same gate verdicts (only `test-install.sh` 54/42, missing `make`);
+  `verify_notes.py` → `0 failures`.
+- Run infrastructure: unchanged from round 2 (`python3 <file>` / `python3 -c`,
+  `rg`, `cat`, `head`, `tail`, `uvx --cache-dir …`, `tests/run.sh`); heredocs
+  stay denied, so the block-append scripts were written as files under the
+  gitignored `.local/step6-demo/`.
+- Remaining risk is the standing one only, now stated without the false half:
+  the live `--e2e` suite cannot run because Docker is missing.

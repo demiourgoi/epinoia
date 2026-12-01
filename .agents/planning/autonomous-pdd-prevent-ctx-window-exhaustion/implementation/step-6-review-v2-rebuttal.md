@@ -115,5 +115,6 @@ failing case.
 - Review and rebuttal files of earlier rounds are left verbatim, including the
   round-1 rebuttal's `290/290`. They are records of what was true when they
   were written; the plan notes carry the corrected, count-free statement.
-- The live `--e2e` suite still cannot run here (no Docker daemon, no
-  `MISTRAL_API_KEY`), so no live run is claimed and the standing caveat stands.
+- The live `--e2e` suite still cannot run here (no Docker daemon; corrected
+  in step 6 review round 3 — the session does carry the harness API key), so no
+  live run is claimed and the standing caveat stands.

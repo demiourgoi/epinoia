@@ -801,7 +801,9 @@ the design-phase cross-reference, and the e2e launch flags).
   `… mypy --python-version 3.11` over `skills/autonomous-pdd/scripts` are
   clean (no Python changed).
 - The live suite could not run here — this container has no Docker daemon and
-  no `MISTRAL_API_KEY` — so `tests/run.sh --e2e` / `--e2e-only` was not
+  no Docker socket (corrected in step 6 review round 3: Docker alone was
+  missing, and the session environment does carry the harness's API key) — so
+  `tests/run.sh --e2e` / `--e2e-only` was not
   attempted and no live run is claimed. What was proved instead: `bash -n`
   passes on both changed shell files (run from an executable wrapper under
   the gitignored `.local/`, because this session's approval callback denies
@@ -993,7 +995,8 @@ extension; deviations are recorded below.
     this round's review and rebuttal files).
   - No script, template or test changed this round, so the golden fixtures
     stay byte-identical and were not regenerated; `--e2e` was not run (no
-    Docker, no `MISTRAL_API_KEY`) and no live result is claimed.
+    Docker; corrected in step 6 review round 3 — the session environment does
+    carry the harness's API key) and no live result is claimed.
 - Implications for later steps: Step 6 is docs-free. If a template or a
   parameter changes again, `SKILL.md`, `README.md` and the five
   knowledge-base files are the surfaces to revisit; the two manuals now
@@ -1113,8 +1116,10 @@ shipped scripts, captured under the gitignored
   `- {agent_config} instance {ordinal} retired after {rounds} round(s)`, the
   `## Respawn log` section, the retirement rule's own limit wording
   ("2 review round(s) for each reviewer" and "4 coding round(s) for
-  `pdd-coder`"), and both halves of the phase-6 re-read rule ("Re-read the
-  latest `design/detailed-design.md` and" / "`implementation/plan.md` from
+  `pdd-coder`"), and both halves of the phase-6 re-read rule
+  ("[Rr]e-read the latest `design/detailed-design.md` and" — capitalized in
+  the prompt, "You MUST re-read …" in the agent file, hence the case-flexible
+  pattern — and "`implementation/plan.md` from
   disk before writing `## PR summary`"). Only the prompt heads the subsection
   (`### Instance respawn protocol (rules 1-7)`); the agent file distributes
   the same rules over Steps 1-6, as Step 3 deviation 1 records. The two
@@ -1159,13 +1164,17 @@ shipped scripts, captured under the gitignored
   respawn point") instead of the four annotated labels. All three now assert
   the artifacts as designed, which is why the driver's report is the evidence
   and no step-owned file changed.
-- Limitations: this sandbox has no Docker daemon and no `MISTRAL_API_KEY`, so
-  the launched container was the stub — the live `--e2e` suite
+- Limitations: this sandbox has no `docker` binary on PATH and no Docker
+  socket, so the launched container was the stub — the live `--e2e` suite
   (`tests/run.sh --e2e-only`) did not run and no live-run result is claimed.
-  The container-side parameters are therefore proved as the `docker run` argv
-  plus the generator's `params.json`/env table, not from `docker inspect`, so
-  live respawn behaviour remains proved only by the e2e suite (the design
-  reviews' standing caveat).
+  Docker alone is the blocker: the session environment does carry the harness's
+  own `MISTRAL_API_KEY`, which the demo driver scrubs from the scripts' env (it
+  passes `MISTRAL_API_KEY=fixture-key` instead), so the scratch `env.txt` holds
+  no real key and the suite's key precondition would pass. The container-side
+  parameters are therefore proved as the `docker run` argv plus the
+  generator's `params.json`/env table, not by a live container
+  (`docker inspect`), so live respawn behaviour remains proved only by the e2e
+  suite (the design reviews' standing caveat).
 - Implications: the plan's six steps are complete and the final review can
   regenerate this evidence with the four commands the provenance bullet names
   (the driver for its own outputs, the negative control for the mutation
@@ -1201,8 +1210,9 @@ shipped scripts, captured under the gitignored
     They are now line-bound to the facts, mirroring the hermetic suite's
     patterns: the retirement rule's own wording ("2 review round(s) for each
     reviewer", "4 coding round(s) for `pdd-coder`") and both halves of the
-    phase-6 re-read rule ("Re-read the latest `design/detailed-design.md`
-    and", "`implementation/plan.md` from disk before writing `## PR
+    phase-6 re-read rule ("[Rr]e-read the latest `design/detailed-design.md`
+    and" — the prompt capitalizes it, the agent file's line reads "You MUST
+    re-read …" — and "`implementation/plan.md` from disk before writing `## PR
     summary`"), in both manager files.
   - Negative control for that fix, using the review's own concrete failing
     cases: `python3 .local/step6-demo/negative_control.py` mutates only the
@@ -1282,3 +1292,47 @@ shipped scripts, captured under the gitignored
     `python3 .local/step6-demo/verify_notes.py` → `0 failures`, recorded in
     `evidence/verify-report.txt`, now covering the provenance lines and the
     pattern-pinned REUSE count.
+
+- Review round 3 fix (advanced Reviewer, must fix 1 and optional 2 and 3 all
+  accepted; detail in `implementation/step-6-review-v3-rebuttal.md`). No
+  repository file changed in this round either — the fixes are these notes,
+  `summary.md`, the three earlier rebuttals and the gitignored driver.
+  - must fix 1 (the Limitations bullet listed the API key among the missing
+    prerequisites): correct, and the false half is gone. The session environment
+    carries the harness's own `MISTRAL_API_KEY` (45 characters, `mstrl_…`), so
+    the e2e suite's `-z` key guard would pass; only Docker is missing —
+    `docker` is not on `PATH` and there is no `/var/run/docker.sock`. The bullet
+    now names Docker alone as the blocker and says what that means for the
+    evidence: the scratch `env.txt` holds `MISTRAL_API_KEY=fixture-key`
+    precisely because the driver scrubs the real key from the scripts' env, and
+    the container-side parameters are proved as the `docker run` argv plus the
+    generator's `params.json`/env table, not by a live container.
+  - The same false half also stood in older places I own — the step-4 notes, the
+    step-5 notes and its round-2 section in `summary.md`, and the step-6
+    round-1/2 sections and rebuttal files, plus
+    `implementation/step-5-review-v2-rebuttal.md`. All of them are corrected in
+    place with a `(corrected in step 6 review round 3 …)` marker, so the record
+    of what was written survives while the false present-tense claim does not.
+    The Reviewer's files keep their text: they are not mine to edit, and their
+    sentences quote the notes as they stood at their round.
+  - optional 2 (the provenance header counted three commands over a four-row
+    table): fixed in the driver's `PROVENANCE` constant, which now reads "one of
+    four commands"; the verifier pins the phrase.
+  - optional 3 (the notes quoted `Re-read the latest …` as if both manager files
+    capitalised it): fixed by quoting the case-flexible pattern the checks use —
+    `[Rr]e-read the latest` `design/detailed-design.md` `and` — and saying why:
+    the prompt starts the line with `Re-read`, the agent file's line starts
+    `You MUST re-read`.
+  - Re-verified after the corrections: `run_demo.py` → `87 checks, 0 failures`
+    (with the regenerated provenance header); `negative_control.py` → `60
+    checks, 3 failures`; `capture_gates.py` → the same gate verdicts (only
+    `test-install.sh` 54/42 fails); `verify_notes.py` → `0 failures`, with the
+    new checks covering this round: no absence pattern in `plan.md` or
+    `summary.md`, "Docker alone is the blocker" in both, the live environment
+    facts (no `docker` binary, no socket, key present), the fixture-only
+    `env.txt`, the driver's scrub line, the four-command provenance header and
+    the case-flexible quote.
+  - Judgement call: the verifier asserts this container's live environment (no
+    Docker, key present) because the notes make a claim about this session. If a
+    later session differs, the verifier fails on purpose so the note is
+    re-checked instead of ageing silently.
