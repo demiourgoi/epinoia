@@ -12,7 +12,7 @@ proofs. All repository paths are relative to the epinoia checkout.
 - [x] Step 3: Manager respawn protocol in the two manager files
 - [x] Step 4: respawn log trace + e2e assertions
 - [x] Step 5: docs (SKILL.md, README.md, knowledge base) + skill validation
-- [ ] Step 6: end-to-end wiring demo with the real scripts
+- [x] Step 6: end-to-end wiring demo with the real scripts
 
 ## Working agreements
 
@@ -1033,3 +1033,111 @@ carrying the rendered respawn limits and D4 list; both manager files
 carrying the protocol and the `## Respawn log` rule with identical mermaid;
 a drifted `launch_container.py` invocation exiting 2 and naming the drifted
 field; and `make test` green.
+
+**Implementation notes.** The wiring demo passed with **no repository change**:
+`git status --porcelain` is empty after the step, so no script, template,
+test, fixture or doc needed a fix. Every artifact below is real output of the
+shipped scripts, captured under the gitignored
+`/workspace/.local/step6-demo/evidence/`.
+
+- Demo driver (repeatable, gitignored): `python3
+  /workspace/.local/step6-demo/run_demo.py` — **82 checks, 0 failures**
+  (`evidence/report.txt`). It builds a scratch source repo plus a clone on
+  branch `feature/demo6` under `/workspace/.local/step6-demo/`, a stub
+  `docker` in `…/bin` shaped like the hermetic suite's (logs its argv to
+  `$DOCKER_STUB_LOG`, answers `image`, `ps`, `run`), and runs the real scripts
+  with the explicit budgets `--max-design-review-rounds 5
+  --max-impl-step-review-rounds 5 --max-final-review-rounds 3` and the new
+  flags `--max-coding-rounds-per-coder 4 --max-review-rounds-per-reviewer 2`.
+  Both values are non-default (2/3), so every surface below can show `4`/`2`
+  only because they came from the arguments — the reverse direction (a
+  template hard-coding the defaults) stays pinned by the suite's explicit
+  `4`/`1` fixture, which passed in the gate run below.
+- Deviations: (1) the scratch tree lives under the gitignored
+  `/workspace/.local/step6-demo/` rather than under `/tmp`, because this run
+  may write only inside `/workspace` and `.local` is already ignored there, so
+  "Files touched: none" still holds (`git status --porcelain` stays empty);
+  (2) the checkout is a plain scratch clone rather than `create_project.py`'s
+  output, the "or reuse a temp clone" option the Implementation guidance
+  allows, which keeps the demo to exactly the inputs the three scripts read.
+- scaffold → printed setup commit: `scaffold_pdd.py` exited 0 and printed
+  `PDD project setup for feature/demo6`; the demo made that commit
+  (`git add -A`, `git commit -qm "<printed message>"`), and
+  `git log -1 --format=%s` is `5ed3ae3 PDD project setup for
+  feature/demo6` on a clean tree. Scratch `summary.md` lines 10-11 read
+  `- max_coding_rounds_per_coder: 4` and
+  `- max_review_rounds_per_reviewer: 2`.
+- generator: `gen_container_config.py` exited 0; `checkout.run/params.json`
+  carries `"max_coding_rounds_per_coder": 4` and
+  `"max_review_rounds_per_reviewer": 2`; the printed env table carries a
+  `PDD_MAX_CODING_ROUNDS_PER_CODER` row with value `4` (meaning "Coding rounds
+  before the Coder instance is respawned") and a
+  `PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER` row with value `2` (meaning "Review
+  rounds before a Reviewer instance is respawned"); all six rendered files
+  exist.
+- launcher (stubbed docker): `launch_container.py` exited 0 and the stub
+  log's `run …` line carries `-e PDD_MAX_CODING_ROUNDS_PER_CODER=4` and
+  `-e PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=2` beside the unchanged budgets,
+  `PDD_*` values and git-identity env; the report names `feature-demo6`.
+- rendered content: each of the six rendered files
+  (`manager-prompt.md`, `agents/pdd-manager|pdd-architect|pdd-coder|pdd-reviewer-basic|pdd-reviewer-advanced.toml`)
+  carries `4 coding round(s) and each Reviewer config` and
+  `after 2 review round(s); start the final` (the two limits in their
+  role-pinned wording) plus the `Handover reading list, in this order, from`
+  header and all nine numbered items.
+- manager files: both carry the seven rule names (`Instance naming and
+  ordinals`, `Counters`, `Retirement`, `Fresh final-review pair`, `Handover`,
+  `Review-trail naming`, `On-disk trace`), the log line format
+  `- {agent_config} instance {ordinal} retired after {rounds} round(s)`, the
+  `## Respawn log` section, both rendered limits inside the protocol and the
+  phase-6 `from disk` re-read rule. Only the prompt heads the subsection
+  (`### Instance respawn protocol (rules 1-7)`); the agent file distributes
+  the same rules over Steps 1-6, as Step 3 deviation 1 records. The two
+  extracted `mermaid` blocks are byte-identical and carry all four respawn
+  points (`1a returns: instance 1 retires`, `before each coder delegation:
+  retire at`, `before each review, retire at`, `Fresh coder and fresh
+  advanced reviewer`).
+- drift guard: re-running the launcher with
+  `--max-review-rounds-per-reviewer 3` against the `4`/`2` run directory
+  exited 2 with `launch_container.py: the run directory was generated with
+  different parameters (max_review_rounds_per_reviewer: 2 != 3); re-run
+  gen_container_config.py with the current parameters`, and that
+  invocation's stub log holds only `image inspect autonomous-pdd:latest` —
+  no `docker run`.
+- Gates (`make` is absent in this sandbox, so `make test` ran as its exact
+  recipes): `uvx --cache-dir /workspace/.local/uv-cache ruff check
+  --cache-dir .local/ruff-cache skills/autonomous-pdd/scripts` → "All checks
+  passed!"; the same `ruff format --check` → "10 files already formatted";
+  `env MYPYPATH=skills/autonomous-pdd/scripts uvx … mypy --python-version
+  3.11 --cache-dir .local/mypy-cache skills/autonomous-pdd/scripts` →
+  "Success: no issues found in 10 source files"; `tests/run.sh` →
+  `test-autonomous-pdd.sh` 836 tests / 0 failures (golden byte comparison and
+  the byte-identical mermaid assertion included), `test-validate-skill.sh`
+  31/0, `test-compute-diff.sh` 33/0, `test-run-review.sh` 87/0, and
+  `tests/test-install.sh` 54 tests / 42 failures (rc=127, `make: command not
+  found` — the sandbox gap recorded since step 1), i.e. 1 of 5 suites failed
+  on that gap only. Also green: `python3
+  .agents/skills/agent-sop-author/validate-skill.py skills/autonomous-pdd`
+  (exit 0, 0 errors, 0 warnings) and `reuse lint` via `--from
+  'reuse[charset-normalizer]'` (288/288 files, REUSE 3.3, exit 0).
+- Fixes needed: none. The three first-run FAILs were bugs in the demo
+  driver's own check patterns, corrected in the driver and never in the
+  repository: (1) the drift detail pattern had the two values crossed
+  (`3 != 2`) instead of the script's generated-vs-given order (`2 != 3`);
+  (2) `Instance respawn protocol` was required in the agent file, which by
+  design distributes the rules over Steps 1-6 (Step 3 deviation 1); (3) the
+  diagram check searched for the hermetic suite's own wording ("marks a
+  respawn point") instead of the four annotated labels. All three now assert
+  the artifacts as designed, which is why the driver's report is the evidence
+  and no step-owned file changed.
+- Limitations: this sandbox has no Docker daemon and no `MISTRAL_API_KEY`, so
+  the launched container was the stub — the live `--e2e` suite
+  (`tests/run.sh --e2e-only`) did not run and no live-run result is claimed.
+  The container-side parameters are therefore proved as the `docker run` argv
+  plus the generator's `params.json`/env table, not from `docker inspect`, so
+  live respawn behaviour remains proved only by the e2e suite (the design
+  reviews' standing caveat).
+- Implications: the plan's six steps are complete and the final review can
+  reproduce this evidence with the single driver command above (the driver
+  itself is gitignored, so the command and the evidence paths are recorded
+  here rather than in a committed file).
