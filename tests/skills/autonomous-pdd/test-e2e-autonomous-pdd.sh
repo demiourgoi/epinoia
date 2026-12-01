@@ -4,9 +4,9 @@
 # Manager container, and checks the resulting artifacts, review-file author
 # lines, commits, verdicts, respawn log, and run export.
 #
-# This suite spends model tokens and needs Docker and MISTRAL_API_KEY; it is
-# discovered only with --e2e (see tests/run.sh). Prerequisites fail loudly;
-# there is no silent skip.
+# This suite spends model tokens and needs Docker and a mode-600 ~/.mistral_key
+# (no exported MISTRAL_API_KEY is read); it is discovered only with --e2e (see
+# tests/run.sh). Prerequisites fail loudly; there is no silent skip.
 #
 # Tunables:
 #   E2E_TIMEOUT_SECS    wall-clock bound for the Manager session (default 3600)
@@ -29,7 +29,7 @@ cleanup() {
 }
 trap 'cleanup; rm -f "$OUT_FILE" "$ERR_FILE"' EXIT
 
-for TOOL in python3 git docker rg timeout install; do
+for TOOL in python3 git docker rg timeout ln; do
     if ! command -v "$TOOL" >/dev/null 2>&1; then
         echo "FAIL $TOOL is required for the autonomous-pdd e2e suite but not installed" >&2
         exit 1
@@ -47,8 +47,11 @@ if [[ ! -s "${HOME}/.mistral_key" ]]; then
     echo "FAIL ${HOME}/.mistral_key is empty; put the raw key in it as a single line" >&2
     exit 1
 fi
-if [[ "$(stat -c '%a' "${HOME}/.mistral_key")" != "600" ]]; then
-    echo "FAIL ${HOME}/.mistral_key must have mode 600 (got 0$(stat -c '%a' "${HOME}/.mistral_key")); run: chmod 600 ${HOME}/.mistral_key" >&2
+# -L: the launcher's os.stat follows symlinks, so a key kept in a secret store
+# and linked into ~/.mistral_key must pass here too; the target's mode counts.
+MISTRAL_KEY_MODE="$(stat -Lc '%a' "${HOME}/.mistral_key")"
+if [[ "$MISTRAL_KEY_MODE" != "600" ]]; then
+    echo "FAIL ${HOME}/.mistral_key must have mode 600 (got 0${MISTRAL_KEY_MODE}); run: chmod 600 ${HOME}/.mistral_key" >&2
     exit 1
 fi
 
@@ -84,9 +87,12 @@ E2E_ENV_DUMP="$E2E_DIR/container-env.txt"
 E2E_MOUNT_DUMP="$E2E_DIR/container-mounts.txt"
 E2E_REFS="$E2E_DIR/refs"
 mkdir -p "$E2E_HOME" "$E2E_REFS/dep-one" "$E2E_REFS/dep-two"
-# The launcher runs under HOME="$E2E_HOME", so the operator's verified key file
-# has to exist there too (same mode 600, never written to the run directory).
-install -m 600 "$HOME/.mistral_key" "$E2E_HOME/.mistral_key"
+# The launcher runs under HOME="$E2E_HOME", so a key file has to be visible
+# there too. Link it instead of copying it: R7 keeps the operator's key on disk
+# exactly once, and $E2E_HOME sits inside this checkout, which the suite keeps
+# for inspection. The launcher's os.stat follows the link and still enforces
+# mode 600 on the target.
+ln -s "$HOME/.mistral_key" "$E2E_HOME/.mistral_key"
 printf 'reference one\n' > "$E2E_REFS/dep-one/README.md"
 printf 'reference two\n' > "$E2E_REFS/dep-two/README.md"
 git config --file "$E2E_IDENTITY" user.name "E2E User"
@@ -103,7 +109,10 @@ IDEA
 git -C "$E2E_SOURCE" add rough-idea.md
 git -C "$E2E_SOURCE" commit -qm "e2e fixture"
 
-E2E_ENV=(env HOME="$E2E_HOME" XDG_CONFIG_HOME="$E2E_HOME/.config" \
+# -u MISTRAL_API_KEY: the key comes from the key file only, so an exported
+# variable left over from the old workflow can neither satisfy the launch nor
+# make the generator write an env.txt; the suite tests the documented path.
+E2E_ENV=(env -u MISTRAL_API_KEY HOME="$E2E_HOME" XDG_CONFIG_HOME="$E2E_HOME/.config" \
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$E2E_IDENTITY")
 
 group "e2e: SOP step 1 — project checkout"
@@ -153,8 +162,9 @@ run_split "${E2E_ENV[@]}" python3 "$GEN_CONFIG" \
     --read-only-mount-paths "$E2E_REFS/dep-one,$E2E_REFS/dep-two"
 assert_rc 0 "gen_container_config.py exits 0"
 assert_exists "$E2E_RUN/vibe/config.toml" "writes the Vibe config"
-assert_exists "$E2E_RUN/env.txt" "writes the unmounted env file"
-assert_mode 600 "$E2E_RUN/env.txt" "env.txt is mode 600"
+# The key travels as --env MISTRAL_API_KEY, so the generator writes no key file
+# beside the run directory (R6, R9).
+assert_missing "$E2E_RUN/env.txt" "writes no key file beside the run"
 assert_grep 'PDD_RO_PATHS.*/ro/dep-one,/ro/dep-two' "prints both read-only paths"
 
 group "e2e: SOP step 3b — container launch"
@@ -170,6 +180,9 @@ run_split "${E2E_ENV[@]}" python3 "$LAUNCH" \
     --max-review-rounds-per-reviewer 1 \
     --read-only-mount-paths "$E2E_REFS/dep-one,$E2E_REFS/dep-two"
 assert_rc 0 "launch_container.py exits 0"
+# The launcher's contract: the key reaches the container as --env
+# MISTRAL_API_KEY, and no key file is left beside the checkout afterwards.
+assert_missing "$E2E_RUN/env.txt" "leaves no key file beside the run after launch"
 E2E_NAME="$(sed -n 's/^Container: //p' "$OUT_FILE")"
 if [[ -n "$E2E_NAME" ]]; then
     ok "the launcher reports the container name"

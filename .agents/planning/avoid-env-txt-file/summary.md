@@ -247,3 +247,56 @@ run directory no longer needs `env.txt` (R4, R5, R6, R7, R9).
   this container also denies `bash -n`/`bash <script>`, so those edits were
   verified by reading. The first real execution is an operator
   `tests/run.sh --e2e`; Step 3 rewrites the remaining e2e `env.txt` lines.
+
+### Implementation step 2 — review round 1 (fix round done; all findings accepted)
+
+Task: fix-and-rebuttal round for `implementation/step-2-review-v1.md` (one must
+fix, one should fix, two nice to have). Rebuttal:
+`implementation/step-2-review-v1-rebuttal.md`.
+
+- Finding 1 (must fix, e2e left a copy of the live key inside the checkout):
+  accepted. `install -m 600` became `ln -s "$HOME/.mistral_key"
+  "$E2E_HOME/.mistral_key"`, so no key bytes are written under `$REPO_ROOT`
+  (R7); the launcher's `os.stat()` follows the link and still enforces mode 600
+  (Data Model :252). `ln` replaced `install` in the required-tool list. The
+  symlink-following property is now pinned hermetically (new case in "the key
+  file wins over the ambient environment": exit 0, `--env MISTRAL_API_KEY`,
+  value absent from the argv), so a future "refuse symlinks" hardening fails
+  the hermetic suite instead of silently breaking the live one. This supersedes
+  the `install -m 600` line and judgement call (c) above.
+- Finding 2 (should fix, step-3a `env.txt` assertions go red for the documented
+  workflow): accepted, deferral to Step 3 overruled because design R9 already
+  requires the e2e suite to assert the run directory has no `env.txt`. The two
+  assertions became `assert_missing` (before and after the launch), the header
+  comment no longer claims the suite needs `MISTRAL_API_KEY`, and `E2E_ENV`
+  gained `-u MISTRAL_API_KEY` so a leftover exported variable can neither
+  satisfy the launch nor make the generator write the file. Only the e2e
+  cleanup line stays Step 3's; the plan's Step 3 guidance was updated in one
+  clause to match.
+- Finding 3 (nice, prerequisite rejected a symlinked `~/.mistral_key`):
+  accepted; `stat -Lc '%a'` into `MISTRAL_KEY_MODE`, used by both the check and
+  the remedy message.
+- Finding 4 (nice, nothing pinned the removal to before `docker run`):
+  accepted; new stale-`env.txt` case with `DOCKER_STUB_RUN_FAIL=1` asserts exit
+  3, `docker run failed` on stderr and `assert_missing "$LAUNCH_RUN/env.txt"`.
+- Files changed: `tests/skills/autonomous-pdd/test-autonomous-pdd.sh`,
+  `tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh`, the plan's Step 2
+  notes and Step 3 guidance clause, this summary, plus the rebuttal file.
+  `launch_container.py` needed no change.
+- Results: `/workspace/tests/run.sh` → `test-autonomous-pdd.sh: 708 tests, 0
+  failures` (701 before, +7 for the two new cases); `test-validate-skill.sh`
+  31/0, `test-compute-diff.sh` 33/0, `test-run-review.sh` 87/0,
+  `test-install.sh` 54 tests / 42 failures, all `rc=127` from the absent
+  `make` (pre-existing). Gates clean: ruff check "All checks passed!", ruff
+  format "10 files already formatted", mypy "Success: no issues found in 10
+  source files". The e2e suite was again not executed (Docker, real key, model
+  tokens, `bash -n` denied); its edits were verified by reading.
+- Open item for the Manager: the design still prescribes the key *copy* for the
+  e2e suite — R9 (`detailed-design.md:102-103`, "copies it in with `install -m
+  600`") and the Testing Strategy (`:372-374`, "the suite then copies the
+  verified key in"). Both sentences contradict R7's "the live checkout never
+  contains the key" and no longer describe the code; the design was left
+  untouched (Manager-owned), and a later design touch-up should replace them
+  with the symlink wording. The same Testing Strategy already asks for
+  `assert_missing "$E2E_RUN/env.txt"` after step 3a (`:375`), which this round
+  implemented.

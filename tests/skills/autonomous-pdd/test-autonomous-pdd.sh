@@ -1780,6 +1780,18 @@ assert_err_grep 'cannot remove the stale .*env\.txt' "warns about the leftover"
 assert_file_grep 'run -d -i -t' "$LAUNCH_LOG" "starts the container anyway"
 rmdir "$LAUNCH_RUN/env.txt"
 
+# R6 puts the removal in run-directory validation, so it happens even when
+# docker run itself fails: a post-run unlink would leave the leftover beside
+# the checkout exactly when the launch aborted.
+printf 'MISTRAL_API_KEY=stale\n' > "$LAUNCH_RUN/env.txt"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" DOCKER_STUB_RUN_FAIL=1 "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 3 "a failed docker run exits 3"
+assert_file_grep 'run -d -i -t' "$LAUNCH_LOG" "attempts the docker run"
+assert_err_grep 'docker run failed' "reports the failed docker run"
+assert_missing "$LAUNCH_RUN/env.txt" \
+    "removes the stale env.txt before docker run, not after"
+
 group "launch_container.py: container name sanitization and suffixing"
 
 : > "$LAUNCH_LOG"
@@ -1974,6 +1986,23 @@ run_split "${LAUNCH_KEYLESS_AMBIENT_ENV[@]}" \
 assert_rc 0 "a BOM-prefixed key file launches the container"
 assert_files_eq "$LAUNCH_DIR/key-expected" "$LAUNCH_DIR/key-env.dump" \
     "strips the BOM and exports the file key instead of the ambient one"
+rm -f "$KEY_FILE"
+
+# The design follows symlinks, so a dotfile-managed key must keep working: the
+# target's mode is what the launcher checks. The e2e suite points
+# $E2E_HOME/.mistral_key at the operator's key exactly this way, so the live
+# suite never writes a second copy of the live key into the checkout (R7).
+mkdir -p "$LAUNCH_DIR/secret-store"
+printf 'fixture-key\n' > "$LAUNCH_DIR/secret-store/key"
+chmod 600 "$LAUNCH_DIR/secret-store/key"
+ln -s "$LAUNCH_DIR/secret-store/key" "$KEY_FILE"
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_KEYLESS_ENV[@]}" "$LAUNCH" "${LAUNCH_ARGS[@]}"
+assert_rc 0 "a symlinked .mistral_key launches the container"
+assert_file_grep '--env MISTRAL_API_KEY' "$LAUNCH_LOG" \
+    "passes the symlinked key by name only"
+assert_file_not_grep 'fixture-key' "$LAUNCH_LOG" \
+    "keeps the symlinked key value out of the docker argv"
 rm -f "$KEY_FILE"
 
 group "launch_container.py: fail-fast environment checks"
