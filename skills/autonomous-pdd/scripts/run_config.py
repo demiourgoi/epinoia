@@ -59,6 +59,8 @@ def run_env(
     max_design_review_rounds: int,
     max_impl_step_review_rounds: int,
     max_final_review_rounds: int,
+    max_coding_rounds_per_coder: int,
+    max_review_rounds_per_reviewer: int,
     mounts: list[tuple[str, str]],
 ) -> list[tuple[str, str]]:
     """The R6 env-var contract, in a stable order."""
@@ -70,4 +72,6 @@ def run_env(
         ("PDD_MAX_DESIGN_REVIEW_ROUNDS", str(max_design_review_rounds)),
         ("PDD_MAX_IMPL_STEP_REVIEW_ROUNDS", str(max_impl_step_review_rounds)),
         ("PDD_MAX_FINAL_REVIEW_ROUNDS", str(max_final_review_rounds)),
+        ("PDD_MAX_CODING_ROUNDS_PER_CODER", str(max_coding_rounds_per_coder)),
+        ("PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER", str(max_review_rounds_per_reviewer)),
     ]

@@ -17,17 +17,20 @@ create_project.py --project-git-branch BRANCH [--project-git-repo REPO]
 scaffold_pdd.py --checkout-root DIR --project-git-branch BRANCH
     --rough-idea-path FILE [--project-git-repo REPO] [--harness HARNESS]
     [--max-design-review-rounds N] [--max-impl-step-review-rounds N]
-    [--max-final-review-rounds N] [--untracked-include CSV]
+    [--max-final-review-rounds N] [--max-coding-rounds-per-coder N]
+    [--max-review-rounds-per-reviewer N] [--untracked-include CSV]
     [--untracked-exclude CSV] [--read-only-mount-paths CSV]
     [--tools-mount-paths CSV] [--git-user-name NAME] [--git-user-email EMAIL]
 gen_container_config.py --checkout-root DIR --project-git-branch BRANCH
     [--harness HARNESS] [--max-design-review-rounds N]
     [--max-impl-step-review-rounds N] [--max-final-review-rounds N]
+    [--max-coding-rounds-per-coder N] [--max-review-rounds-per-reviewer N]
     [--read-only-mount-paths CSV]
 launch_container.py --checkout-root DIR --project-git-branch BRANCH
     [--project-git-repo REPO] [--harness HARNESS]
     [--max-design-review-rounds N] [--max-impl-step-review-rounds N]
-    [--max-final-review-rounds N] [--read-only-mount-paths CSV]
+    [--max-final-review-rounds N] [--max-coding-rounds-per-coder N]
+    [--max-review-rounds-per-reviewer N] [--read-only-mount-paths CSV]
     [--tools-mount-paths CSV] [--git-user-name NAME] [--git-user-email EMAIL]
 run_manager.py
 verdict.py <review-file>
@@ -38,7 +41,7 @@ verdict.py <review-file>
 | `setup.py` | Installs the skill to `TARGET_DIR/.agents/skills/autonomous-pdd/` (or `~/.agents/skills/…` with `-g`) and the harness templates to `TARGET_DIR/.vibe/autonomous-pdd/` (or `~/.vibe/…`), then calls `build_image.py`. Re-running replaces those two directories. `-harness` accepts only `vibe`. |
 | `build_image.py` | Builds with `skills/` as the Docker context and `assets/Dockerfile` as the recipe; tags `autonomous-pdd:v{VERSION}` and `autonomous-pdd:latest`; prints the tags on stdout. The Vibe pin lives in the Dockerfile `ARG`, not in this script. |
 | `create_project.py` | Clones (`git clone --no-local`) or verifies the checkout, checks out or creates the branch, initializes submodules, copies untracked files, and resolves the git identity. Prints the absolute checkout path. Exit 2 for a dirty source/checkout, wrong branch, invalid branch, or failed git operation; exit 3 for a missing tool or unresolved identity. |
-| `scaffold_pdd.py` | Creates `{checkout_root}/.agents/planning/{branch}/` with `research/`, `design/`, `implementation/`, `rough-idea.md`, `idea-honing.md`, and `summary.md` (starting with `## Project parameters`). Prints the initial commit message. Validates everything before any side effect. |
+| `scaffold_pdd.py` | Creates `{checkout_root}/.agents/planning/{branch}/` with `research/`, `design/`, `implementation/`, `rough-idea.md`, `idea-honing.md`, and `summary.md` (starting with `## Project parameters`, which records every parameter, including the three review budgets and the two instance respawn limits). Prints the initial commit message. Validates everything before any side effect. |
 | `gen_container_config.py` | Writes `{checkout_root}.run/`: `vibe/config.toml`, `vibe/agents/*.toml`, `vibe/manager-prompt.md`, host-only `params.json`, and mode-600 `env.txt` when `MISTRAL_API_KEY` is set. Prints the env-var table for `docker run`. Refuses an `env.txt` that would sit unignored inside a git work tree. |
 | `launch_container.py` | Verifies Docker, the image, the API key, the generated run directory, the mounts, and the git identity; refuses parameters that differ from `params.json`; sanitizes the container name from the branch; starts the container detached as the host uid/gid with `:z` mounts; prints the operator report. |
 | `run_manager.py` | Container entrypoint. Reads `PDD_CHECKOUT` (default `/workspace`) and `PDD_RO_PATHS`, changes to the checkout, and execs `vibe --agent pdd-manager --trust --output streaming --add-dir /opt/skills … --output-dir /home/agent/.vibe --prompt-file /home/agent/.vibe/manager-prompt.md --max-turns 400`. Exit 3 before exec; Vibe's exit codes propagate. |
@@ -265,6 +268,7 @@ Vibe prefixes MCP tools with the server name (`aletheia_edit`), so the built-ins
 | `PDD_PROJECT_DIR`, `PDD_CHECKOUT`, `PDD_BRANCH` | Container session paths |
 | `PDD_RO_PATHS` | Comma-separated read-only reference directories; each becomes an `--add-dir` grant |
 | `PDD_MAX_DESIGN_REVIEW_ROUNDS`, `PDD_MAX_IMPL_STEP_REVIEW_ROUNDS`, `PDD_MAX_FINAL_REVIEW_ROUNDS` | Review budgets passed to the Manager |
+| `PDD_MAX_CODING_ROUNDS_PER_CODER`, `PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER` | Instance respawn limits passed to the Manager (rounds one Coder or Reviewer instance serves before it is retired; the basic and advanced reviewers count separately) |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | Commit identity fallback set by `launch_container.py` |
 | `VIBE_VERSION` | Docker build arg pinning the Vibe CLI |
 | `E2E_TIMEOUT_SECS`, `E2E_KEEP_CONTAINER` | autonomous-pdd live suite wall-clock bound and container cleanup |

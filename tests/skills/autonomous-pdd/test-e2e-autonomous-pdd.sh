@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Live end-to-end test for the autonomous-pdd skill: builds the image, runs
 # the real SOP scripts against a tiny fixture repository, launches a real
-# Manager container, and checks the resulting artifacts, commits, verdicts,
-# and run export.
+# Manager container, and checks the resulting artifacts, review-file author
+# lines, commits, verdicts, respawn log, and run export.
 #
 # This suite spends model tokens and needs Docker and MISTRAL_API_KEY; it is
 # discovered only with --e2e (see tests/run.sh). Prerequisites fail loudly;
@@ -115,6 +115,8 @@ run_split "${E2E_ENV[@]}" python3 "$SCAFFOLD" \
     --max-design-review-rounds 1 \
     --max-impl-step-review-rounds 1 \
     --max-final-review-rounds 1 \
+    --max-coding-rounds-per-coder 1 \
+    --max-review-rounds-per-reviewer 1 \
     --read-only-mount-paths "$E2E_REFS/dep-one,$E2E_REFS/dep-two"
 assert_rc 0 "scaffold_pdd.py exits 0"
 assert_out_is "PDD project setup for $E2E_BRANCH" "prints the initial commit message"
@@ -135,6 +137,8 @@ run_split "${E2E_ENV[@]}" python3 "$GEN_CONFIG" \
     --max-design-review-rounds 1 \
     --max-impl-step-review-rounds 1 \
     --max-final-review-rounds 1 \
+    --max-coding-rounds-per-coder 1 \
+    --max-review-rounds-per-reviewer 1 \
     --read-only-mount-paths "$E2E_REFS/dep-one,$E2E_REFS/dep-two"
 assert_rc 0 "gen_container_config.py exits 0"
 assert_exists "$E2E_RUN/vibe/config.toml" "writes the Vibe config"
@@ -151,6 +155,8 @@ run_split "${E2E_ENV[@]}" python3 "$LAUNCH" \
     --max-design-review-rounds 1 \
     --max-impl-step-review-rounds 1 \
     --max-final-review-rounds 1 \
+    --max-coding-rounds-per-coder 1 \
+    --max-review-rounds-per-reviewer 1 \
     --read-only-mount-paths "$E2E_REFS/dep-one,$E2E_REFS/dep-two"
 assert_rc 0 "launch_container.py exits 0"
 E2E_NAME="$(sed -n 's/^Container: //p' "$OUT_FILE")"
@@ -196,6 +202,12 @@ assert_file_not_grep 'unrecognized arguments|unexpected argument|unknown option'
     "$E2E_LOG_CLEAN" "the pinned CLI accepted the entrypoint flags"
 assert_file_grep '^PDD_RO_PATHS=/ro/dep-one,/ro/dep-two$' "$E2E_ENV_DUMP" \
     "the container received both read-only paths"
+# Both respawn limits travel with the other budgets: the container runs with
+# 1 and 1, which is what forces real retirements in the live session.
+assert_file_grep '^PDD_MAX_CODING_ROUNDS_PER_CODER=1$' "$E2E_ENV_DUMP" \
+    "the container received the coding-round respawn limit"
+assert_file_grep '^PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=1$' "$E2E_ENV_DUMP" \
+    "the container received the reviewer-round respawn limit"
 assert_file_grep '^/ro/dep-one$' "$E2E_MOUNT_DUMP" \
     "mounts the first read-only reference"
 assert_file_grep '^/ro/dep-two$' "$E2E_MOUNT_DUMP" \
@@ -221,6 +233,14 @@ E2E_REVIEWS=0
 E2E_SHIP=0
 while IFS= read -r REVIEW; do
     E2E_REVIEWS=$((E2E_REVIEWS + 1))
+    # C5 rule 2 reads each review file's reviewer config off its own first
+    # line, which only the reviewer template's MUST makes true. This is the
+    # one assertion that sees a review file a real model wrote: a live review
+    # without the line sends the Manager back to the round-number split, so
+    # the advanced reviewer can serve rounds its counter never sees.
+    assert_first_line_is "$REVIEW" \
+        "${REVIEW#"$E2E_PROJECT"/} names its reviewer config on the first line" \
+        "Reviewer: pdd-reviewer-basic" "Reviewer: pdd-reviewer-advanced"
     run_split "$VERDICT" "$REVIEW"
     if [[ "$RC" -eq 0 && "$(cat "$OUT_FILE")" == "ship" ]]; then
         E2E_SHIP=1
@@ -237,6 +257,25 @@ if [[ "$E2E_SHIP" -eq 1 ]]; then
 else
     fail "verdict.py approved at least one review"
 fi
+
+group "e2e: respawn trace"
+
+# C5 rule 7: the Manager records every retirement in summary.md, so the respawn
+# protocol is observable in the artifacts and not only in the prompt. The
+# architect's 1a→1b line is unconditional — the split is not budgeted — and it
+# rides the design commit, so it must be in every live run.
+assert_file_grep '^## Respawn log$' "$E2E_PROJECT/summary.md" \
+    "records the respawn log section"
+assert_file_grep '^- pdd-architect instance 1 retired after 1 round\(s\)$' \
+    "$E2E_PROJECT/summary.md" "logs the architect 1a retirement"
+# With both respawn limits at 1 the final review starts a fresh Coder and a
+# fresh advanced reviewer (C5 rule 4), so those two lines are mandatory too.
+# How many retirements came before decides their ordinals, so the patterns pin
+# the config and the line format rather than a fixed ordinal.
+assert_file_grep '^- pdd-coder instance [0-9]+ retired after [0-9]+ round\(s\)$' \
+    "$E2E_PROJECT/summary.md" "logs the retired Coder"
+assert_file_grep '^- pdd-reviewer-advanced instance [0-9]+ retired after [0-9]+ round\(s\)$' \
+    "$E2E_PROJECT/summary.md" "logs the retired advanced reviewer"
 
 group "e2e: commit grammar"
 

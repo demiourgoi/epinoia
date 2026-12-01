@@ -80,7 +80,7 @@ graph TB
 
 ## Planning artifacts
 
-`.agents/planning/` holds the PDD projects used to develop this repository's own features: `2026-11-26-mistral-vibe-cli/` and `autonomous-pdd/` (rough idea, idea honing, research, design revisions and reviews, implementation plan and step reviews, summary). They are documentation, not runtime inputs.
+`.agents/planning/` holds the PDD projects used to develop this repository's own features: `2026-11-26-mistral-vibe-cli/`, `autonomous-pdd/`, and `autonomous-pdd-prevent-ctx-window-exhaustion/` (rough idea, idea honing, research, design revisions and reviews, implementation plan and step reviews, summary). They are documentation, not runtime inputs.
 
 ## Entry points
 

@@ -140,14 +140,14 @@ sequenceDiagram
     Agent->>Al: record_baseline(paths)
     Al->>FS: snapshot pre-change content
     Al-->>Agent: url + recorded / marked_for_creation
-    Agent->>Al: edit(...) ; edit("new.py", "", content)
-    Al->>FS: atomic write; automatic baseline on first change
+    Agent->>Al: edit(...) then edit("new.py", "", content)
+    Al->>FS: atomic write, automatic baseline on first change
     Agent->>U: shows the constant review url
     U->>GUI: reviews live diffs at /review
     U->>GUI: approve (adopt) / save-edit / reject (rollback)
     GUI->>FS: baseline content restored for rejected files (created files deleted)
     Agent->>Al: get_change_status()
-    Al-->>Agent: live drift; decided files gone
+    Al-->>Agent: live drift, decided files gone
 ```
 
 Recommended host setup: add the `aletheia` stdio MCP server and set `disabled_tools = ["edit", "write_file"]` so every file change (edit *and* creation) flows through the baseline-aware `edit` tool. The reminder hook from `aletheia setup` covers the remaining side channels (shell commands).
@@ -196,8 +196,9 @@ The host agent must pass every acquired parameter to each script, must not compu
 ```mermaid
 flowchart TD
     S([Start]) --> RS[Reconstruct state:<br>summary.md + git log]
-    RS --> A1[Architect:<br>codebase summary, idea honing,<br>research, detailed design]
-    A1 --> DR1[Reviewer advanced:<br>design review round n]
+    RS --> A1A[Architect instance 1:<br>codebase summary, idea honing,<br>research]
+    A1A --> A1B["Architect instance 2<br>(fresh context):<br>detailed design"]
+    A1B --> DR1[Reviewer advanced:<br>design review round n]
     DR1 --> DA{Verdict: Ship?}
     DA -- no --> AR[Architect: rebuttal + revise design]
     AR -- rounds < max_design_review_rounds --> DR1
@@ -225,6 +226,8 @@ flowchart TD
 ```
 
 The Manager runs `verdict.py` before reading any review. On exit 1 it applies a safety-biased judgment fallback and records the parser failure and its basis in `summary.md`; on exit 2 it stops the loop cleanly and records the command and stderr. Every phase, review round, and implementation step is committed with the grammar in `data_models.md`. An exhausted review budget records open findings and proceeds; it never blocks forever.
+
+The Manager also bounds each subagent's context instead of letting one context serve the whole run. It retires a Coder instance after `max_coding_rounds_per_coder` coding rounds and a Reviewer instance after `max_review_rounds_per_reviewer` review rounds (the basic and advanced reviewers keep separate counters), spawning a fresh instance of the same config that reconstructs its state from the PDD artifacts and `git log` in a fixed read order and continues the same loop; the loop budgets, not the respawn limits, bound the total rounds. The final review always starts with a fresh Coder and advanced Reviewer. The Architect is spawned twice: codebase summary, idea honing, and research first, then the design, rebuttals, and implementation plan. Each retirement appends `- {agent_config} instance {ordinal} retired after {rounds} round(s)` to the `## Respawn log` section of `summary.md`, so respawns are reconstructable on resume. The rendered limits appear in every agent file as lifecycle context; only the Manager enforces them, because only the Manager spawns and retires subagents.
 
 ### 9.4 Resume and publish
 

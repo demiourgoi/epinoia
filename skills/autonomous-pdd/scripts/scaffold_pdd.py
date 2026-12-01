@@ -70,6 +70,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-design-review-rounds", type=positive_int, default=5)
     parser.add_argument("--max-impl-step-review-rounds", type=positive_int, default=5)
     parser.add_argument("--max-final-review-rounds", type=positive_int, default=3)
+    parser.add_argument("--max-coding-rounds-per-coder", type=positive_int, default=2)
+    parser.add_argument(
+        "--max-review-rounds-per-reviewer", type=positive_int, default=3
+    )
     parser.add_argument("--untracked-include", default="")
     parser.add_argument("--untracked-exclude", default="")
     parser.add_argument("--read-only-mount-paths", default="")
@@ -100,6 +104,8 @@ def render_summary(args: argparse.Namespace, project_git_repo: str) -> str:
         ("max_design_review_rounds", str(args.max_design_review_rounds)),
         ("max_impl_step_review_rounds", str(args.max_impl_step_review_rounds)),
         ("max_final_review_rounds", str(args.max_final_review_rounds)),
+        ("max_coding_rounds_per_coder", str(args.max_coding_rounds_per_coder)),
+        ("max_review_rounds_per_reviewer", str(args.max_review_rounds_per_reviewer)),
         ("checkout_root", args.checkout_root),
         ("untracked_include", args.untracked_include),
         ("untracked_exclude", args.untracked_exclude),

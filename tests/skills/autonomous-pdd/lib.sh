@@ -114,6 +114,34 @@ assert_line_after() {
     fi
 }
 
+# first_line_is <file> <expected line>...: true when the file exists and its
+# first line equals one of the expected lines. The reviewer template requires a
+# review file's first line to be `Reviewer: <config>` and the Manager reads a
+# round's author off that line, so the line itself is compared: a `Reviewer:`
+# line anywhere further down is not the marker, and grepping the whole file
+# would accept it.
+first_line_is() {
+    local f="$1" line want
+    shift
+    [[ -f "$f" ]] || return 1
+    line="$(head -n 1 "$f" 2>/dev/null)"
+    for want in "$@"; do
+        [[ "$line" == "$want" ]] && return 0
+    done
+    return 1
+}
+
+assert_first_line_is() {
+    local f="$1" desc="$2" first
+    shift 2
+    if first_line_is "$f" "$@"; then
+        ok "$desc"
+    else
+        first="$(head -n 1 "$f" 2>/dev/null)"
+        fail "$desc (first line '$first' in $f)"
+    fi
+}
+
 # Pattern checks use bash glob semantics (the same character classes as the
 # Vibe file-tool allowlists), not regular expressions.
 assert_matches() {

@@ -42,6 +42,67 @@ run "$VERDICT" "$FIXTURES/ship-crlf.md"
 assert_rc 0 "CRLF review exits 0"
 assert_out_is ship "prints ship for a CRLF file"
 
+group "approval: reviewer author line does not change the verdict"
+
+# The reviewer template requires `Reviewer: pdd-reviewer-…` as the review
+# file's first line (C5 rule 2 counts each round for the config that line
+# names), so the verdict parser has to be blind to it in both directions: it
+# must not hide a ship, and it must not read a fix round as a ship.
+cat > "$FIXTURES/ship-authored.md" <<'EOF'
+Reviewer: pdd-reviewer-basic
+What this change does: Adds a helper.
+
+Verdict: Ship.
+EOF
+run "$VERDICT" "$FIXTURES/ship-authored.md"
+assert_rc 0 "an author line before a ship verdict exits 0"
+assert_out_is ship "prints ship with the reviewer author line"
+
+cat > "$FIXTURES/fix-authored.md" <<'EOF'
+Reviewer: pdd-reviewer-advanced
+What this change does: Adds a helper.
+
+Verdict: fix 1 and 3 first.
+EOF
+run "$VERDICT" "$FIXTURES/fix-authored.md"
+assert_rc 0 "an author line before a fix verdict exits 0"
+assert_out_is fix "prints fix with the reviewer author line"
+
+# The e2e suite asserts that marker on the review files a live model writes,
+# and it can only run where Docker and the model are. These cases exercise the
+# same predicate hermetically: the live shape passes, and a file without the
+# line — or with it anywhere but first — does not, because the Manager reads
+# the first line only and would otherwise fall back to the round-number split.
+assert_first_line_is "$FIXTURES/ship-authored.md" \
+    "the author-line check accepts a live-shaped review file" \
+    "Reviewer: pdd-reviewer-basic" "Reviewer: pdd-reviewer-advanced"
+
+cat > "$FIXTURES/markerless.md" <<'EOF'
+What this change does: Adds a helper.
+
+Verdict: Ship.
+EOF
+if first_line_is "$FIXTURES/markerless.md" \
+    "Reviewer: pdd-reviewer-basic" "Reviewer: pdd-reviewer-advanced"; then
+    fail "the author-line check rejects a review without the line"
+else
+    ok "the author-line check rejects a review without the line"
+fi
+
+cat > "$FIXTURES/body-authored.md" <<'EOF'
+What this change does: Adds a helper.
+
+Reviewer: pdd-reviewer-basic
+
+Verdict: Ship.
+EOF
+if first_line_is "$FIXTURES/body-authored.md" \
+    "Reviewer: pdd-reviewer-basic" "Reviewer: pdd-reviewer-advanced"; then
+    fail "the author-line check ignores a line below the first one"
+else
+    ok "the author-line check ignores a line below the first one"
+fi
+
 group "approval: no-findings ending"
 
 cat > "$FIXTURES/looks-good.md" <<'EOF'
@@ -591,6 +652,8 @@ run_split "$SCAFFOLD" \
     --max-design-review-rounds 4 \
     --max-impl-step-review-rounds 3 \
     --max-final-review-rounds 2 \
+    --max-coding-rounds-per-coder 6 \
+    --max-review-rounds-per-reviewer 7 \
     --untracked-include ".local/" \
     --untracked-exclude "skip.txt" \
     --read-only-mount-paths "/deps/a,/deps/b" \
@@ -613,6 +676,10 @@ assert_file_grep "^- harness: vibe$" "$SC_PROJECT/summary.md" "records harness"
 assert_file_grep "^- max_design_review_rounds: 4$" "$SC_PROJECT/summary.md" "records max_design_review_rounds"
 assert_file_grep "^- max_impl_step_review_rounds: 3$" "$SC_PROJECT/summary.md" "records max_impl_step_review_rounds"
 assert_file_grep "^- max_final_review_rounds: 2$" "$SC_PROJECT/summary.md" "records max_final_review_rounds"
+assert_file_grep "^- max_coding_rounds_per_coder: 6$" "$SC_PROJECT/summary.md" \
+    "records max_coding_rounds_per_coder"
+assert_file_grep "^- max_review_rounds_per_reviewer: 7$" "$SC_PROJECT/summary.md" \
+    "records max_review_rounds_per_reviewer"
 assert_file_grep "^- checkout_root: $SC_CHECKOUT$" "$SC_PROJECT/summary.md" "records checkout_root"
 assert_file_grep "^- untracked_include: \.local/$" "$SC_PROJECT/summary.md" "records untracked_include"
 assert_file_grep "^- untracked_exclude: skip\.txt$" "$SC_PROJECT/summary.md" "records untracked_exclude"
@@ -638,6 +705,10 @@ assert_file_grep "^- harness: vibe$" "$SC_PROJECT2/summary.md" "defaults harness
 assert_file_grep "^- max_design_review_rounds: 5$" "$SC_PROJECT2/summary.md" "defaults max_design_review_rounds to 5"
 assert_file_grep "^- max_impl_step_review_rounds: 5$" "$SC_PROJECT2/summary.md" "defaults max_impl_step_review_rounds to 5"
 assert_file_grep "^- max_final_review_rounds: 3$" "$SC_PROJECT2/summary.md" "defaults max_final_review_rounds to 3"
+assert_file_grep "^- max_coding_rounds_per_coder: 2$" "$SC_PROJECT2/summary.md" \
+    "defaults max_coding_rounds_per_coder to 2"
+assert_file_grep "^- max_review_rounds_per_reviewer: 3$" "$SC_PROJECT2/summary.md" \
+    "defaults max_review_rounds_per_reviewer to 3"
 assert_file_grep "^- untracked_include: \(empty\)$" "$SC_PROJECT2/summary.md" "renders empty values as (empty)"
 assert_file_grep "^- git_user_email: \(empty\)$" "$SC_PROJECT2/summary.md" "renders an empty identity as (empty)"
 
@@ -736,6 +807,28 @@ run_split "$SCAFFOLD" \
 assert_rc 2 "a negative review budget exits 2"
 assert_err_grep "positive integer" "rejects a negative budget"
 
+SC_CHECKOUT8="$SC_DIR/positive-int-checkout"
+SC_ROUGH8="$SC_DIR/positive-int-rough.md"
+new_repo "$SC_CHECKOUT8"
+printf 'respawn limit idea\n' > "$SC_ROUGH8"
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT8" \
+    --project-git-branch main \
+    --rough-idea-path "$SC_ROUGH8" \
+    --max-coding-rounds-per-coder 0
+assert_rc 2 "a zero coding-round limit exits 2"
+assert_err_grep "positive integer" "explains the coding-round integer requirement"
+assert_missing "$SC_CHECKOUT8/.agents" "creates nothing for a zero coding-round limit"
+
+run_split "$SCAFFOLD" \
+    --checkout-root "$SC_CHECKOUT8" \
+    --project-git-branch main \
+    --rough-idea-path "$SC_ROUGH8" \
+    --max-review-rounds-per-reviewer x
+assert_rc 2 "a non-integer reviewer-round limit exits 2"
+assert_err_grep "positive integer" "explains the reviewer-round integer requirement"
+assert_missing "$SC_CHECKOUT8/.agents" "creates nothing for a non-integer reviewer-round limit"
+
 run_split "$SCAFFOLD" --unknown
 assert_rc 2 "an unknown scaffold option exits 2"
 assert_err_grep "unknown option" "names the unknown scaffold option"
@@ -775,6 +868,10 @@ assert_file_grep '"project_git_branch": "feature/gen"' "$GC_RUN/params.json" \
     "records the branch"
 assert_file_grep '"max_design_review_rounds": 4' "$GC_RUN/params.json" \
     "records the design budget"
+assert_file_grep '"max_coding_rounds_per_coder": 2' "$GC_RUN/params.json" \
+    "records the default coding-round limit"
+assert_file_grep '"max_review_rounds_per_reviewer": 3' "$GC_RUN/params.json" \
+    "records the default reviewer-round limit"
 assert_file_grep '"/deps/alpha"' "$GC_RUN/params.json" \
     "records the read-only mount paths"
 
@@ -975,6 +1072,8 @@ assert_grep '--add-dir /ro/beta' "prints the second add-dir grant"
 assert_grep 'PDD_MAX_DESIGN_REVIEW_ROUNDS.*4' "prints the design budget"
 assert_grep 'PDD_MAX_IMPL_STEP_REVIEW_ROUNDS.*3' "prints the step budget"
 assert_grep 'PDD_MAX_FINAL_REVIEW_ROUNDS.*2' "prints the final budget"
+assert_grep 'PDD_MAX_CODING_ROUNDS_PER_CODER.*2' "prints the coding-round limit"
+assert_grep 'PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER.*3' "prints the reviewer-round limit"
 assert_not_grep '/deps/alpha' "host paths do not leak into the container table"
 
 assert_file_grep 'flowchart TD' "$GC_RUN/vibe/manager-prompt.md" \
@@ -991,6 +1090,333 @@ assert_file_grep 'Reconstruct the current state' "$GC_RUN/vibe/manager-prompt.md
     "the manager prompt carries the resume clause"
 assert_file_grep 'git add -f' "$GC_RUN/vibe/manager-prompt.md" \
     "the manager prompt scopes git add -f"
+
+# The default fixture above cannot show the two flags work: explicit values
+# must reach both generator surfaces, not only the documented defaults.
+GC_LIMITS="$GC_DIR/limits-checkout"
+GC_LIMITS_RUN="${GC_LIMITS}.run"
+mkdir -p "$GC_LIMITS/.agents/planning/main"
+run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+    --checkout-root "$GC_LIMITS" \
+    --project-git-branch main \
+    --max-coding-rounds-per-coder 4 \
+    --max-review-rounds-per-reviewer 1
+assert_rc 0 "the explicit respawn-limit fixture exits 0"
+assert_file_grep '"max_coding_rounds_per_coder": 4' "$GC_LIMITS_RUN/params.json" \
+    "records the explicit coding-round limit"
+assert_file_grep '"max_review_rounds_per_reviewer": 1' "$GC_LIMITS_RUN/params.json" \
+    "records the explicit reviewer-round limit"
+assert_grep 'PDD_MAX_CODING_ROUNDS_PER_CODER.*4' \
+    "prints the explicit coding-round limit"
+assert_grep 'PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER.*1' \
+    "prints the explicit reviewer-round limit"
+
+group "gen_container_config.py: respawn protocol"
+
+# Every rendered file — the manager prompt and the five agent files — carries
+# the D4 handover reading list, the fresh-instance sentence, and both respawn
+# limits. The limit patterns pin each number to its role ("2 coding round(s)
+# and each Reviewer config", "after 3 review round(s)"): bare numbers prove
+# nothing here — the manager and reviewer files also render 2 and 3 on their
+# review-budget line, and every file has "Step 2"/"Step 3" headings — so a
+# pairing-blind assertion would pass with a crossed or hard-coded value.
+for RENDERED_NAME in manager-prompt.md \
+    agents/pdd-manager.toml agents/pdd-architect.toml agents/pdd-coder.toml \
+    agents/pdd-reviewer-basic.toml agents/pdd-reviewer-advanced.toml; do
+    RENDERED="$GC_RUN/vibe/$RENDERED_NAME"
+    assert_file_grep '2 coding round\(s\) and each Reviewer config' "$RENDERED" \
+        "$RENDERED_NAME renders the Coder respawn limit"
+    assert_file_grep 'Handover reading list, in this order, from' "$RENDERED" \
+        "$RENDERED_NAME carries the handover reading list"
+    assert_eq 9 "$(grep -cE '^  [1-9]\. ' "$RENDERED")" \
+        "$RENDERED_NAME lists all nine handover items"
+    # That count sees every two-space numbered line in the whole file, so a
+    # later numbered list elsewhere could keep it at 9 while an item is gone,
+    # and it cannot tell which items the nine are. Pinning the last item
+    # bounds the list at its end: a truncated list or a replaced item fails
+    # here even when the count still reads 9.
+    assert_file_grep '^  9\. The codebase summaries' "$RENDERED" \
+        "$RENDERED_NAME ends the handover list at the codebase summaries"
+    assert_file_grep 'You may be a fresh instance respawned mid-run; reconstruct your state from' \
+        "$RENDERED" "$RENDERED_NAME carries the fresh-instance sentence"
+    # The sentence's second clause is the one that forbids rebuilding from
+    # conversation, and it sits on the template's next line: a pattern that
+    # stops at "mid-run" (or at "reconstruct your state from") lets a later
+    # pass drop the tail and still pass, and the golden fixtures cannot catch
+    # it because they are regenerated from the same template.
+    assert_file_grep 'these files and .git log., never from conversation' \
+        "$RENDERED" "$RENDERED_NAME forbids reconstructing from conversation"
+    # A second home for any of these anchors is the design's single-home rule
+    # broken, and one grep per anchor cannot see a duplicate: a Step 3 coder
+    # appending the respawn sentence to the "- Review budgets:" bullet would
+    # leave every assertion above green. The Manager files' count pins the
+    # sentence itself, which also catches a duplicate trimmed of its label.
+    # Its pattern is case-insensitive: the bullet it would be appended to ends
+    # with a period, so the natural prose form of that mistake opens a new
+    # sentence ("Respawn the Coder after …"), and any case-sensitive count
+    # misses some spelling of it (a heading's capitals, a lower-cased
+    # "coder"). The subagent files assert the opposite: the imperative must
+    # not appear at all, because only the Manager spawns and retires.
+    assert_eq 1 "$(grep -cE '^- Handover reading list, in this order, from' "$RENDERED")" \
+        "$RENDERED_NAME homes the handover reading list once"
+    assert_eq 1 "$(grep -cE 'You may be a fresh instance respawned mid-run; reconstruct your state from' "$RENDERED")" \
+        "$RENDERED_NAME homes the fresh-instance sentence once"
+    # Only the Manager spawns and retires subagents, so only its files carry
+    # the imperative; the subagent files state the same limits as lifecycle
+    # context and must not read as if they could respawn (design Appendix E).
+    case "$RENDERED_NAME" in
+        manager-prompt.md|agents/pdd-manager.toml)
+            assert_file_grep 'after 3 review round\(s\); start the final' "$RENDERED" \
+                "$RENDERED_NAME renders the Reviewer respawn limit"
+            assert_eq 1 "$(grep -cE '^- Respawn limits: respawn the Coder after' "$RENDERED")" \
+                "$RENDERED_NAME homes the Respawn limits bullet once"
+            assert_eq 1 "$(grep -ciE 'respawn the coder after' "$RENDERED")" \
+                "$RENDERED_NAME homes the respawn sentence once"
+            ;;
+        *)
+            assert_file_grep 'after 3 review round\(s\); the final review' "$RENDERED" \
+                "$RENDERED_NAME renders the Reviewer respawn limit"
+            assert_eq 1 "$(grep -cE '^- Respawn limits \(enforced by the Manager\): the Coder is retired after' "$RENDERED")" \
+                "$RENDERED_NAME homes the informational Respawn limits bullet once"
+            assert_eq 0 "$(grep -ciE 'respawn the coder after' "$RENDERED")" \
+                "$RENDERED_NAME does not carry the Manager's imperative"
+            ;;
+    esac
+done
+
+# The budgets bullet is the most-read line of both manager files, so it must not
+# state the split as if the basic reviewer always served its first floor(n/2)
+# rounds: an early basic ship hands the remaining rounds to the advanced
+# reviewer, so the summary carries the same "at most" qualifier as the reviewer
+# scopes and Phase 4. Line-bound, because the templates wrap the sentence.
+for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
+    assert_file_grep 'rounds \(at most the$' "$GC_RUN/vibe/$MANAGER_NAME" \
+        "$MANAGER_NAME qualifies the basic reviewer's floor(n/2) rounds"
+    assert_file_grep '^  first floor\(n/2\) with the basic reviewer, the rest with the advanced$' \
+        "$GC_RUN/vibe/$MANAGER_NAME" \
+        "$MANAGER_NAME keeps the basic/advanced split in the budgets bullet"
+done
+
+# The golden fixture renders the documented defaults 2/3, so a template that
+# hard-codes those numbers instead of using the placeholders would pass every
+# assertion above; the 4/1 fixture proves the numbers come from the arguments.
+for RENDERED_NAME in manager-prompt.md \
+    agents/pdd-manager.toml agents/pdd-architect.toml agents/pdd-coder.toml \
+    agents/pdd-reviewer-basic.toml agents/pdd-reviewer-advanced.toml; do
+    RENDERED="$GC_LIMITS_RUN/vibe/$RENDERED_NAME"
+    assert_file_grep '4 coding round\(s\) and each Reviewer config' "$RENDERED" \
+        "$RENDERED_NAME renders the explicit coding-round limit"
+    case "$RENDERED_NAME" in
+        manager-prompt.md|agents/pdd-manager.toml)
+            assert_file_grep 'after 1 review round\(s\); start the final' "$RENDERED" \
+                "$RENDERED_NAME renders the explicit reviewer-round limit"
+            ;;
+        *)
+            assert_file_grep 'after 1 review round\(s\); the final review' "$RENDERED" \
+                "$RENDERED_NAME renders the explicit reviewer-round limit"
+            ;;
+    esac
+done
+
+for REVIEWER in pdd-reviewer-basic pdd-reviewer-advanced; do
+    RENDERED="$GC_RUN/vibe/agents/$REVIEWER.toml"
+    assert_file_grep 'list and read every previous round for the sequence' \
+        "$RENDERED" "$REVIEWER reads every previous review round"
+    assert_file_grep "Read every previous round's rebuttal before deciding" \
+        "$RENDERED" "$REVIEWER reads every previous rebuttal"
+    # C5 rule 2 reads the reviewer config off each review file's first line,
+    # so each variant must demand its own identity there: one hard-coded
+    # name, or a placeholder that stopped rendering, fails the other variant
+    # and makes both configs count the same rounds.
+    assert_file_grep "make the file.s first line exactly .Reviewer: $REVIEWER." \
+        "$RENDERED" "$REVIEWER requires its own author line, first line"
+    assert_file_grep 'an early basic ship leaves later basic-range round' \
+        "$RENDERED" "$REVIEWER states why the round number cannot name the author"
+done
+# The scope sentence names the rounds each variant serves; "the first
+# floor(n/2) rounds" would re-state the retired index attribution, because a
+# basic loop that ships early hands a basic-range round to the advanced
+# reviewer.
+assert_file_grep 'at most floor\(n/2\) rounds, stopping as soon as a' \
+    "$GC_RUN/vibe/agents/pdd-reviewer-basic.toml" \
+    "the basic reviewer stops its rounds as soon as a review ships"
+assert_file_grep 'the rounds after its basic loop ships or' \
+    "$GC_RUN/vibe/agents/pdd-reviewer-advanced.toml" \
+    "the advanced reviewer serves the rounds the basic loop leaves"
+
+# The design commit key appears in the Overview note and in Step 1's routing
+# rule, so the assertion pins the Overview's own continuation instead of a
+# bare phrase both lines satisfy.
+assert_file_grep 'PDD design for feature/gen` commit exists, which' \
+    "$GC_RUN/vibe/agents/pdd-architect.toml" \
+    "the architect keys the two-instance split on the design commit"
+assert_file_grep 'without that commit you are instance 1 while' \
+    "$GC_RUN/vibe/agents/pdd-architect.toml" \
+    "the architect routes instance 1 on the design commit and the log line"
+assert_file_grep 'read all previous design review rounds and all their rebuttals' \
+    "$GC_RUN/vibe/agents/pdd-architect.toml" \
+    "the architect reads every previous design review and rebuttal"
+assert_file_grep 'reconstruct step m and round n from the plan' \
+    "$GC_RUN/vibe/agents/pdd-coder.toml" \
+    "the coder reconstructs the step and round from disk"
+
+group "gen_container_config.py: manager respawn protocol"
+
+# Design C5 rules 1-7 plus C3's Phase 1 split and Phase 6 re-read rule land in
+# both manager files: the prompt in its "Instance respawn protocol"
+# subsection, the agent file in the named steps that own each rule. Each rule
+# keeps its own bold name in both files, so a dropped or renamed rule fails
+# here even when the surrounding text survives. The limit assertions are the
+# second home of the rendered numbers on purpose: the Respawn limits bullet
+# pins the limits themselves, and these pin the numbers inside the rule that
+# applies them.
+GC_PROMPT="$GC_RUN/vibe/manager-prompt.md"
+assert_file_grep '^### Instance respawn protocol \(rules 1-7\)$' "$GC_PROMPT" \
+    "the manager prompt has the instance respawn protocol subsection"
+
+for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
+    MANAGER_FILE="$GC_RUN/vibe/$MANAGER_NAME"
+    for RULE in 'Instance naming and ordinals' 'Counters' 'Retirement' \
+        'Fresh final-review pair' 'Handover' 'Review-trail naming' \
+        'On-disk trace'; do
+        assert_file_grep "\*\*$RULE\.\*\*" "$MANAGER_FILE" \
+            "$MANAGER_NAME carries the $RULE rule"
+    done
+    # Rule 1's ordinal counts `## Respawn log` lines per agent config and rule
+    # 2's since-last-respawn value subtracts the logged retired rounds; both
+    # name the artifact they count, or a resumed Manager cannot rebuild them.
+    assert_file_grep '1 \+ the number of .## Respawn log. lines' "$MANAGER_FILE" \
+        "$MANAGER_NAME counts the ordinal from the respawn-log lines"
+    assert_file_grep 'run total minus the rounds recorded' "$MANAGER_FILE" \
+        "$MANAGER_NAME subtracts the retired rounds from the run total"
+    # Reviewer attribution (C5 rule 2): the counter is read off each review
+    # file's own `Reviewer:` first line, never off the round number, because
+    # the advanced loop continues the basic loop's numbering — a basic loop
+    # that ships early leaves later basic-range numbers to the advanced
+    # reviewer, so the old "n at most floor(N/2) means basic" rule counted the
+    # wrong config and retired reviewers at the wrong time. The positive
+    # assertions pin the author line as the rule; the negative ones are what
+    # fails if that index formula is restored.
+    assert_file_grep 'read off the file.s own author line' "$MANAGER_FILE" \
+        "$MANAGER_NAME attributes a review by its author line"
+    assert_file_grep 'Reviewer: pdd-reviewer-basic. or' "$MANAGER_FILE" \
+        "$MANAGER_NAME names the basic reviewer author line"
+    assert_file_grep 'Reviewer: pdd-reviewer-advanced., so attribute each file' \
+        "$MANAGER_FILE" \
+        "$MANAGER_NAME names the advanced reviewer author line"
+    assert_file_grep 'author from n: the advanced loop continues' \
+        "$MANAGER_FILE" \
+        "$MANAGER_NAME refuses to derive the author from the round number"
+    assert_file_not_grep 'with n at most' "$MANAGER_FILE" \
+        "$MANAGER_NAME no longer attributes by the old n-at-most formula"
+    assert_file_not_grep 'step reviews with' "$MANAGER_FILE" \
+        "$MANAGER_NAME no longer gives the advanced reviewer the larger n"
+    assert_file_not_grep 'applying that split' "$MANAGER_FILE" \
+        "$MANAGER_NAME no longer reconstructs R by applying the split"
+    # Both numbers of the state most likely to drift: a swapped or hard-coded
+    # limit inside the rule that retires instances would survive the budgets
+    # assertions on the Respawn limits bullet. Pattern and fixture pairing are
+    # line-bound because the templates wrap the sentence.
+    assert_file_grep '3 review round\(s\) for each reviewer' "$MANAGER_FILE" \
+        "$MANAGER_NAME renders the reviewer limit inside the retirement rule"
+    assert_file_grep '2 coding round\(s\) for .pdd-coder.' "$MANAGER_FILE" \
+        "$MANAGER_NAME renders the Coder limit inside the retirement rule"
+    # The 1a/1b split: two separate spawn messages and one design commit after
+    # the second returns. A single-delegation design phase would still pass
+    # every other assertion in this group.
+    assert_file_grep 'Delegation 1a \(instance 1\)' "$MANAGER_FILE" \
+        "$MANAGER_NAME names delegation 1a as architect instance 1"
+    assert_file_grep 'Delegation 1b \(instance 2\)' "$MANAGER_FILE" \
+        "$MANAGER_NAME names delegation 1b as architect instance 2"
+    assert_file_grep 'once, after 1b returns' "$MANAGER_FILE" \
+        "$MANAGER_NAME commits the design once, after delegation 1b"
+    # The design commit is where rule 7's architect line lands, and Phase 1 /
+    # Step 2 is where the commit is made: saying so there is what keeps the
+    # line from falling between the two delegations that share the commit.
+    assert_file_grep 'including the .pdd-architect. line the on-disk trace' \
+        "$MANAGER_FILE" "$MANAGER_NAME commits the architect line with the design"
+    # The general resume rule ("finish the interrupted round and commit it with
+    # that phase's message") must carve the design phase out where it lives:
+    # the design phase's message is the very commit Phase 1/Step 2 forbids
+    # before 1b and routes on as "both instances done", so an unconditional
+    # rule would let a mid-1a resume skip the detailed design.
+    assert_file_grep 'is the exception: delegations 1a and 1b share the single' \
+        "$MANAGER_FILE" "$MANAGER_NAME excepts the design phase from the resume commit"
+    assert_file_grep 'a dirty tree from an interrupted 1a stays uncommitted' \
+        "$MANAGER_FILE" "$MANAGER_NAME leaves an interrupted 1a uncommitted"
+    # Rule 4 forces the fresh pair below the limits; a Manager that only
+    # respawned at the limits would never start the final review fresh.
+    assert_file_grep 'fresh .pdd-coder. and' "$MANAGER_FILE" \
+        "$MANAGER_NAME spawns the fresh Coder for the final review"
+    # Rule 7 (C5): the on-disk `## Respawn log` trace. Every retirement and
+    # respawn appends one line to summary.md in the exact format below, before
+    # the fresh instance is spawned — the log is what makes rule 1's ordinals
+    # and rule 2's since-last-respawn subtraction reconstructable on resume,
+    # and what makes an ignored protocol fail the live suite. The format is
+    # pinned verbatim: a Manager copying a reworded format writes lines
+    # nothing can parse.
+    LOG_FORMAT='`- \{agent_config\} instance \{ordinal\} retired after \{rounds\} round\(s\)`'
+    assert_file_grep "$LOG_FORMAT" "$MANAGER_FILE" \
+        "$MANAGER_NAME pins the respawn-log line format"
+    assert_file_grep '.## Respawn log. section of summary.md, written below' \
+        "$MANAGER_FILE" "$MANAGER_NAME writes the respawn log below the parameters"
+    assert_file_grep '.## Project parameters. and committed with .git add -f' \
+        "$MANAGER_FILE" "$MANAGER_NAME commits the respawn log like the parameters"
+    # The section is the Manager's to create: the live suite asserts the
+    # heading, and a line appended outside any section would not exist once a
+    # human reads summary.md.
+    assert_file_grep 'creating that section if it is missing' "$MANAGER_FILE" \
+        "$MANAGER_NAME creates the respawn-log section when it is missing"
+    assert_file_grep 'Append the line before the fresh' "$MANAGER_FILE" \
+        "$MANAGER_NAME appends the log line before spawning the replacement"
+    # The architect's 1a→1b retirement is the line every live run must record:
+    # it is deterministic because the split is unconditional, and it rides the
+    # design commit Phase 1 / Step 2 makes.
+    assert_file_grep '`- pdd-architect instance 1 retired after 1 round\(s\)`' \
+        "$MANAGER_FILE" "$MANAGER_NAME logs the architect 1a retirement"
+    assert_file_grep 'The split is unconditional, so that line is deterministic' \
+        "$MANAGER_FILE" "$MANAGER_NAME makes the architect line deterministic"
+    assert_file_grep 'and rides the design commit .PDD design for feature/gen.' \
+        "$MANAGER_FILE" "$MANAGER_NAME rides the design commit with the architect line"
+    # The final-review fresh pair (rule 4) is the other set of lines that is
+    # mandatory at both limits 1: appended at loop start, they ride the first
+    # final-review commit, so every run's log names the pair.
+    assert_file_grep 'lines are appended at loop start and ride the first' \
+        "$MANAGER_FILE" "$MANAGER_NAME appends the final pair's lines at loop start"
+    assert_file_grep '`PDD final review round \{n\}` commit\.' "$MANAGER_FILE" \
+        "$MANAGER_NAME rides the first final-review commit with the pair's lines"
+    assert_file_grep 'cross-check the log against the counters reconstructed per' \
+        "$MANAGER_FILE" "$MANAGER_NAME cross-checks the log against the counters"
+    # The Phase 6 re-read rule (R5): both halves, because re-reading one file
+    # and deriving the summary from memory is exactly the failure.
+    assert_file_grep '[Rr]e-read the latest .design/detailed-design.md. and' \
+        "$MANAGER_FILE" "$MANAGER_NAME re-reads the latest design before the PR summary"
+    assert_file_grep '.implementation/plan.md. from disk before writing .## PR summary.' \
+        "$MANAGER_FILE" "$MANAGER_NAME re-reads the plan from disk before the PR summary"
+    # The workflow diagram is annotated with the four respawn points design C3
+    # names; the byte-identical comparison elsewhere proves both files carry
+    # the same diagram, and this loop proves the diagram has them at all. The
+    # two limit labels say "before each ...", not "on this edge", because rule
+    # 3 checks before every delegation, including coder fix rounds and every
+    # basic round.
+    for POINT in '1a returns: instance 1 retires' \
+        'before each coder delegation: retire at' \
+        'before each review, retire at' \
+        'Fresh coder and fresh advanced reviewer'; do
+        assert_file_grep "$POINT" "$MANAGER_FILE" \
+            "$MANAGER_NAME marks a respawn point in the workflow diagram: $POINT"
+    done
+done
+
+# The limits inside the retirement rule must come from the arguments, not from
+# hard-coded defaults: the default fixture above cannot tell them apart.
+for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
+    MANAGER_FILE="$GC_LIMITS_RUN/vibe/$MANAGER_NAME"
+    assert_file_grep '1 review round\(s\) for each reviewer' "$MANAGER_FILE" \
+        "$MANAGER_NAME renders the explicit reviewer limit in the retirement rule"
+    assert_file_grep '4 coding round\(s\) for .pdd-coder.' "$MANAGER_FILE" \
+        "$MANAGER_NAME renders the explicit Coder limit in the retirement rule"
+done
 
 group "gen_container_config.py: read-only mount collisions"
 
@@ -1120,6 +1546,24 @@ run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
 assert_rc 2 "a zero review budget exits 2"
 assert_err_grep 'positive integer' "explains the positive integer requirement"
 
+GC_INT="$GC_DIR/integer-checkout"
+mkdir -p "$GC_INT"
+run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
+    --checkout-root "$GC_INT" \
+    --project-git-branch main \
+    --max-coding-rounds-per-coder 0
+assert_rc 2 "a zero coding-round limit exits 2"
+assert_err_grep 'positive integer' "explains the coding-round integer requirement"
+assert_missing "${GC_INT}.run" "writes no run directory for a zero coding-round limit"
+
+run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
+    --checkout-root "$GC_INT" \
+    --project-git-branch main \
+    --max-review-rounds-per-reviewer x
+assert_rc 2 "a non-integer reviewer-round limit exits 2"
+assert_err_grep 'positive integer' "explains the reviewer-round integer requirement"
+assert_missing "${GC_INT}.run" "writes no run directory for a non-integer reviewer-round limit"
+
 run_split "$GEN_CONFIG" --unknown
 assert_rc 2 "an unknown generator option exits 2"
 assert_err_grep 'unknown option' "names the unknown generator option"
@@ -1195,6 +1639,8 @@ run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
     --max-design-review-rounds 4 \
     --max-impl-step-review-rounds 3 \
     --max-final-review-rounds 2 \
+    --max-coding-rounds-per-coder 6 \
+    --max-review-rounds-per-reviewer 7 \
     --read-only-mount-paths "$LAUNCH_DIR/ro-src/dep"
 assert_rc 0 "the launch fixture's run directory generates"
 
@@ -1204,6 +1650,7 @@ LAUNCH_ENV=(env -u MISTRAL_API_KEY PATH="$LAUNCH_BIN:$PATH" HOME="$LAUNCH_HOME" 
 LAUNCH_ARGS=(--checkout-root "$LAUNCH_CHECKOUT" --project-git-branch feature/login \
     --project-git-repo "$LAUNCH_SRC" --max-design-review-rounds 4 \
     --max-impl-step-review-rounds 3 --max-final-review-rounds 2 \
+    --max-coding-rounds-per-coder 6 --max-review-rounds-per-reviewer 7 \
     --read-only-mount-paths "$LAUNCH_DIR/ro-src/dep")
 LAUNCH_UID_GID="$(id -u):$(id -g)"
 
@@ -1252,6 +1699,10 @@ assert_file_grep '-e PDD_MAX_IMPL_STEP_REVIEW_ROUNDS=3' "$LAUNCH_LOG" \
     "passes the step budget"
 assert_file_grep '-e PDD_MAX_FINAL_REVIEW_ROUNDS=2' "$LAUNCH_LOG" \
     "passes the final budget"
+assert_file_grep '-e PDD_MAX_CODING_ROUNDS_PER_CODER=6' "$LAUNCH_LOG" \
+    "passes the coding-round limit"
+assert_file_grep '-e PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=7' "$LAUNCH_LOG" \
+    "passes the reviewer-round limit"
 assert_file_grep "-v $LAUNCH_CHECKOUT:/workspace:rw,z" "$LAUNCH_LOG" \
     "mounts the workspace read-write"
 assert_file_grep "-v $LAUNCH_DIR/ro-src/dep:/ro/dep:ro,z" "$LAUNCH_LOG" \
@@ -1397,6 +1848,45 @@ run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
 assert_rc 2 "drifted read-only paths exit 2"
 assert_err_grep 'read_only_mount_paths' "names the drifted read-only paths"
 assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with drifted read-only paths"
+
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    "${LAUNCH_ARGS[@]}" --max-coding-rounds-per-coder 5
+assert_rc 2 "a drifted coding-round limit exits 2"
+assert_err_grep 'max_coding_rounds_per_coder' "names the drifted coding-round limit"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a drifted coding-round limit"
+
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    "${LAUNCH_ARGS[@]}" --max-review-rounds-per-reviewer 1
+assert_rc 2 "a drifted reviewer-round limit exits 2"
+assert_err_grep 'max_review_rounds_per_reviewer' "names the drifted reviewer-round limit"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start with a drifted reviewer-round limit"
+
+# A run directory generated before the two respawn limits existed has a
+# params.json without them; the launcher refuses it (naming the field) until
+# it is regenerated, which is the documented resume path.
+cp "$LAUNCH_RUN/params.json" "$LAUNCH_DIR/params.json.bak"
+cat > "$LAUNCH_RUN/params.json" <<OLD
+{
+  "max_design_review_rounds": 4,
+  "max_final_review_rounds": 2,
+  "max_impl_step_review_rounds": 3,
+  "project_git_branch": "feature/login",
+  "read_only_mount_paths": [
+    "$LAUNCH_DIR/ro-src/dep"
+  ]
+}
+OLD
+: > "$LAUNCH_LOG"
+run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" "$LAUNCH" \
+    "${LAUNCH_ARGS[@]}"
+assert_rc 2 "an old-format params.json exits 2"
+assert_err_grep 'max_coding_rounds_per_coder' "names the first missing respawn limit"
+assert_err_grep 'gen_container_config\.py' "points at the generator for the old format"
+assert_file_not_grep '^run ' "$LAUNCH_LOG" \
+    "does not start from an old-format params.json"
+cp "$LAUNCH_DIR/params.json.bak" "$LAUNCH_RUN/params.json"
 
 : > "$LAUNCH_LOG"
 run_split "${LAUNCH_ENV[@]}" MISTRAL_API_KEY="fixture-key" DOCKER_STUB_RUN_FAIL=1 \
@@ -1562,6 +2052,16 @@ run_split "$LAUNCH" --checkout-root "$LAUNCH_CHECKOUT" \
     --project-git-branch feature/login --max-final-review-rounds 0
 assert_rc 2 "a zero launcher budget exits 2"
 assert_err_grep 'positive integer' "explains the positive integer requirement"
+
+run_split "$LAUNCH" --checkout-root "$LAUNCH_CHECKOUT" \
+    --project-git-branch feature/login --max-coding-rounds-per-coder 0
+assert_rc 2 "a zero launcher coding-round limit exits 2"
+assert_err_grep 'positive integer' "explains the launcher coding-round integer requirement"
+
+run_split "$LAUNCH" --checkout-root "$LAUNCH_CHECKOUT" \
+    --project-git-branch feature/login --max-review-rounds-per-reviewer x
+assert_rc 2 "a non-integer launcher reviewer-round limit exits 2"
+assert_err_grep 'positive integer' "explains the launcher reviewer-round integer requirement"
 
 run_split "$LAUNCH" --unknown
 assert_rc 2 "an unknown launcher option exits 2"

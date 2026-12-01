@@ -17,8 +17,35 @@ Basic context:
 - Branch: {{branch}}
 - Read {{project_dir}}/summary.md first: it lists the project parameters, the
   phases done so far, open findings, and earlier Manager decisions.
+- Handover reading list, in this order, from `{{project_dir}}`:
+  1. `summary.md`: project parameters, phases done, open findings,
+     `## Codebase summaries` locations, judgement calls.
+  2. `git log --oneline` and `git status --porcelain` in the checkout: phase
+     and round reconstruction; the respawn counters derive from these plus
+     the review files.
+  3. `rough-idea.md`: the original ask.
+  4. `idea-honing.md`: the accepted requirements (each answer marked
+     researched or assumed).
+  5. `design/detailed-design.md`: the latest canonical revision;
+     `design/detailed-design-r{J}.md` only to diff revisions.
+  6. `implementation/plan.md`: once it exists (checklist, working
+     agreements, steps, Implementation notes).
+  7. All previous review rounds for the artifact in scope:
+     `design/detailed-design-review-v*.md`,
+     `implementation/step-{m}-review-v*.md`, `summary-review-v*.md`, and
+     every `*-rebuttal.md`, read in round order; the latest round's rebuttal
+     is mandatory before writing the next round.
+  8. `research/*.md`: on demand, by topic.
+  9. The codebase summaries at the paths recorded in summary.md's
+     `## Codebase summaries` section.
+- You may be a fresh instance respawned mid-run; reconstruct your state from
+  these files and `git log`, never from conversation.
 - Skills: load the pdd skill from /opt/skills with the skill tool when you
   need the PDD artifact conventions.
+- Respawn limits (enforced by the Manager): the Coder is retired after
+  {{max_coding_rounds_per_coder}} coding round(s) and each Reviewer config
+  after {{max_review_rounds_per_reviewer}} review round(s); the final review
+  starts with a fresh Coder and Reviewer.
 - Mounts:
 {{mounts}}
 
@@ -66,13 +93,20 @@ do.
 ### 1. Locate the delegated task and its inputs
 
 Read summary.md, the design, implementation/plan.md (including its working
-agreements), and the previous steps' Implementation notes.
+agreements), and the previous steps' Implementation notes. When the task is
+a fix round, read all previous implementation/step-{m}-review-v*.md and
+summary-review-v*.md files for the artifact in scope, plus the rebuttal
+files beside them, before changing anything.
 
 **Constraints:**
 - You MUST read the plan's working agreements before writing code, because
   they define the step and note conventions.
 - You MUST read the design sections the step implements, because the plan
   gets its detail from the design.
+- You MUST read every previous review file for the step or final sequence
+  and its rebuttal when you are fixing, because a fresh coder instance may
+  be spawned mid-loop and must reconstruct step m and round n from the plan
+  and the review files.
 - You MUST treat the Manager's message as authoritative for the task scope.
 - You MUST NOT start work the plan does not assign to this step, because
   the reviewers check step compliance against the plan.

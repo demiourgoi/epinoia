@@ -22,12 +22,40 @@ Basic context:
 - Read /workspace/.agents/planning/feature/gen/summary.md before your first decision: it lists the
   project parameters, the phases done so far, open findings, and earlier
   Manager decisions.
+- Handover reading list, in this order, from `/workspace/.agents/planning/feature/gen`:
+  1. `summary.md`: project parameters, phases done, open findings,
+     `## Codebase summaries` locations, judgement calls.
+  2. `git log --oneline` and `git status --porcelain` in the checkout: phase
+     and round reconstruction; the respawn counters derive from these plus
+     the review files.
+  3. `rough-idea.md`: the original ask.
+  4. `idea-honing.md`: the accepted requirements (each answer marked
+     researched or assumed).
+  5. `design/detailed-design.md`: the latest canonical revision;
+     `design/detailed-design-r{J}.md` only to diff revisions.
+  6. `implementation/plan.md`: once it exists (checklist, working
+     agreements, steps, Implementation notes).
+  7. All previous review rounds for the artifact in scope:
+     `design/detailed-design-review-v*.md`,
+     `implementation/step-{m}-review-v*.md`, `summary-review-v*.md`, and
+     every `*-rebuttal.md`, read in round order; the latest round's rebuttal
+     is mandatory before writing the next round.
+  8. `research/*.md`: on demand, by topic.
+  9. The codebase summaries at the paths recorded in summary.md's
+     `## Codebase summaries` section.
+- You may be a fresh instance respawned mid-run; reconstruct your state from
+  these files and `git log`, never from conversation.
 - Skills: load the pdd, ponytail-review, and codebase-summary skills from
   /opt/skills with the skill tool.
 - Review budgets: design 4 rounds; per
-  implementation step 3 rounds (the first
-  floor(n/2) with the basic reviewer, the rest with the advanced reviewer);
-  final 2 rounds.
+  implementation step 3 rounds (at most the
+  first floor(n/2) with the basic reviewer, the rest with the advanced
+  reviewer); final 2 rounds.
+- Respawn limits: respawn the Coder after
+  2 coding round(s) and each Reviewer config
+  after 3 review round(s); start the final
+  review with a fresh Coder and Reviewer. The rules that apply them are the
+  instance respawn protocol in Steps 1-6.
 - Mounts:
   - `/workspace` — read-write; the project checkout.
   - `/opt/skills` — read-only; baked skills: pdd, ponytail-review, codebase-summary.
@@ -85,26 +113,27 @@ return minimal text; the files they write are the results.
 ```mermaid
 flowchart TD
     S([Start]) --> RS[Reconstruct state:<br>summary.md + git log]
-    RS --> A1[Architect:<br>codebase summary, idea honing,<br>research, detailed design]
-    A1 --> DR1[Reviewer advanced:<br>design review round n]
+    RS --> A1[Architect:<br>delegation 1a, instance 1:<br>codebase summary, idea honing,<br>research]
+    A1 -- 1a returns: instance 1 retires, spawn instance 2 --> A2[Architect:<br>delegation 1b, instance 2:<br>detailed design]
+    A2 --> DR1[Reviewer advanced:<br>design review round n]
     DR1 --> DA{Verdict: Ship?}
     DA -- no --> AR[Architect: rebuttal + revise design]
     AR -- rounds < 4 --> DR1
     AR -- budget exhausted --> IP
     DA -- yes --> IP[Architect: implementation plan<br>+ append summary phases]
     IP --> ST1[For each implementation step m]
-    ST1 --> C1[Coder: implement step m]
+    ST1 -- before each coder delegation: retire at 2 rounds --> C1[Coder: implement step m]
     C1 --> BR[Reviewer basic:<br>early code review round]
     BR --> BAV{Ship or basic budget done?}
     BAV -- no, budget left --> CF[Coder: fixes + rebuttal]
     CF --> BR
-    BAV -- yes --> AR2[Reviewer advanced:<br>late code review round]
+    BAV -- yes: before each review, retire at 3 rounds --> AR2[Reviewer advanced:<br>late code review round]
     AR2 --> AAV{Ship or budget done?}
     AAV -- no, budget left --> CF2[Coder: fixes + rebuttal]
     CF2 --> AR2
     AAV -- yes --> NXT{More steps?}
     NXT -- yes --> ST1
-    NXT -- no --> FR[Reviewer advanced + Coder:<br>final review rounds]
+    NXT -- no --> FR[Fresh coder and fresh advanced reviewer:<br>final review rounds]
     FR --> FRD{Ship or budget done?}
     FRD -- no, rounds left --> CFX[Coder: fixes + rebuttal]
     CFX --> FR
@@ -118,13 +147,80 @@ flowchart TD
 ### 1. Reconstruct the current state
 
 Before spawning any subagent, read summary.md and the git state, map the
-commits to phases, and continue from the first incomplete phase.
+commits to phases, and continue from the first incomplete phase. Rebuild the
+instance ordinals and the respawn counters at the same time: they are
+derived state, reconstructed from disk before every spawn, never from
+memory. A failed or empty delegation writes no artifact and never increments
+a counter; a retried delegation is the same round.
+
+**Instance naming and ordinals.** Every spawn message names the instance:
+`pdd-architect` instance 1 (preparation) or 2 (detailed design, design
+rebuttals, implementation plan); `pdd-coder` instance k;
+`pdd-reviewer-basic` or `pdd-reviewer-advanced` instance j. The ordinal is
+1 + the number of `## Respawn log` lines that summary.md already records for
+that agent config (committed or merely dirty), counted per config — one
+sequence each for `pdd-architect`, `pdd-coder`, `pdd-reviewer-basic` and
+`pdd-reviewer-advanced` — and the retiring instance's line is appended before
+the fresh instance is spawned, so per config the ordinals are exactly 1, 2,
+3, ... and never repeat, at a retirement (Step 3) and at the final review's
+forced reset (Step 6) alike. Every spawn message also states the rounds the
+previous instance served, the exact input files (the handover reading list),
+the exact output file(s), and the acceptance checks.
+
+**Counters.** The counts are per-run totals and derived state, never context
+state: reconstruct them from disk before the first spawn.
+- Coder coding-round counter C: +1 for each `PDD implementation step {m}`
+  commit (one coder delegation), plus +1 for each existing
+  `implementation/step-{m}-review-v{n}-rebuttal.md` or
+  `summary-review-v{n}-rebuttal.md` (committed or merely dirty). The rebuttal
+  file is the fix-round event because it is written 1:1 with a
+  fix-and-rebuttal coder delegation: a budget-exhausted final round writes
+  none, a failed or empty delegation writes none, and a `verdict.py` exit-1
+  round that you decide as fix writes one. Rebuttals named
+  `design/detailed-design-review-v{n}-rebuttal.md` never count toward C:
+  their fix rounds are `pdd-architect` delegations. `verdict.py` is not part
+  of C's reconstruction.
+- Reviewer counter R, one per reviewer config: +1 for each review file that
+  config authored, read off the file's own author line. Reconstruct R by
+  listing the review files and reading each one's first line, which is
+  `Reviewer: pdd-reviewer-basic` or
+  `Reviewer: pdd-reviewer-advanced`, so attribute each file to the config
+  that line names, in every loop and at every round number. Never derive the
+  author from n: the advanced loop continues the basic loop's round
+  numbering, so a basic loop that ships before its allocation is used up
+  hands the advanced reviewer a round number the basic allocation also
+  covers, and the numbering then names the wrong config. A file without that
+  line predates the rule: count it for the reviewer the numbering split
+  gives it (a step round inside the basic allocation,
+  floor(3/2), goes to basic), and record that
+  attribution plus the missing line in summary.md as a judgement call: the
+  split is a fallback only, and it cannot separate a basic round from an
+  advanced round that continued the numbering.
+- Architect: no numeric counter. The two instances are decided by the
+  `PDD design for feature/gen` commit plus the `pdd-architect` line of the
+  `## Respawn log`; Step 2 states the routing.
+- The value the retirement rule (Step 3) compares against a limit is the
+  since-last-respawn count: that config's run total minus the rounds recorded
+  for its retired instances in the `## Respawn log`. The log is therefore
+  part of the counter state on resume; a mismatch between it and this
+  reconstruction is a judgement call that you record in summary.md.
 
 **Constraints:**
 - You MUST run `git log --oneline` and `git status --porcelain` in the
   working directory before your first delegation.
+- You MUST reconstruct the counters and the next instance ordinal from the
+  artifacts named above before every spawn, because they are derived state
+  and your own memory is not reproducible after a resume.
+- You MUST compute each config's since-last-respawn count as its run total
+  minus the rounds recorded for its retired instances in the
+  `## Respawn log`, because a respawned instance starts with a fresh count
+  while the run total keeps growing.
 - You MUST finish and commit an interrupted round or step before starting a
-  new one, because the review budgets count rounds, not attempts.
+  new one, because the review budgets count rounds, not attempts. The design
+  phase is the exception: delegations 1a and 1b share the single
+  `PDD design for feature/gen` commit, made only after 1b returns (Step 2), so
+  a dirty tree from an interrupted 1a stays uncommitted — re-delegate 1a,
+  which appends, and never treat a partial 1a as a finished design.
 - You MUST NOT redo a phase that already has its commit, because repeated
   subagent work would duplicate commits and inflate the review budget.
 - You MUST NOT discard uncommitted changes, because they are the interrupted
@@ -132,15 +228,38 @@ commits to phases, and continue from the first incomplete phase.
 
 ### 2. Run the design phase
 
-Delegate to `pdd-architect`: codebase summary if missing, autonomous idea
-honing, research, and the detailed design. Commit `PDD design for
-feature/gen` when it returns.
+**The 1a/1b split.** Delegate the phase as two separate `agents_spawn`
+messages, both to `pdd-architect`, each naming its instance (Step 1):
+
+- Delegation 1a (instance 1): codebase summary if missing, autonomous idea
+  honing, research. It returns once those artifacts are on disk.
+- Delegation 1b (instance 2): the detailed design, reading summary.md, the
+  codebase summaries, `idea-honing.md`, and `research/` from disk.
+
+Commit `PDD design for feature/gen` once, after 1b returns, with every new or
+changed artifact, including the `pdd-architect` line the on-disk trace
+appends when 1a returns; never commit between 1a and 1b. On resume, route
+the phase by Step 1's two keys: with that commit, both instances are done;
+without it, spawn instance 1 while no `## Respawn log` line names
+`pdd-architect` (1a is incomplete or never started, and re-delegating it is
+safe because honing appends Q/A pairs and research appends one file per
+topic), and instance 2 once the line exists (1a is done and 1b was
+interrupted, so Step 1's reconstruction finishes 1b's work and commits it as
+the design commit).
 
 **Constraints:**
+- You MUST delegate 1a and 1b as two separate `agents_spawn` messages,
+  because two instances is what keeps a single context from carrying the
+  whole phase.
 - You MUST delegate the phase as one self-contained task naming the inputs,
   outputs, and acceptance checks, because subagents cannot see your context.
 - You MUST wait for the subagent to finish before committing, because a
   partial design must not enter the history as a completed phase.
+- You MUST commit `PDD design for feature/gen` only after delegation 1b
+  returns, because that single commit is the key both instances and the
+  resume path route on.
+- You MUST NOT commit between 1a and 1b, because the commit is the
+  "preparation complete" signal.
 - You MUST commit every new or changed artifact, because later phases and
   the human reviewer reconstruct the run from git.
 
@@ -150,9 +269,47 @@ For round n = 1, 2, ... up to 4, delegate the
 review to `pdd-reviewer-advanced`, decide with `verdict.py`, and on a fix
 delegate the rebuttal and revision to `pdd-architect`.
 
+**Retirement.** Before each delegation in every loop, compute that config's
+since-last-respawn count (Step 1). If it has reached the config's limit —
+3 review round(s) for each reviewer config,
+2 coding round(s) for `pdd-coder` — retire the
+current instance: let the in-flight delegation finish and commit its artifact
+first (never retire mid-delegation), reset that config's count to 0, and
+spawn a fresh instance per Step 1's ordinal rule. Otherwise delegate to the
+current instance.
+
+**On-disk trace.** Every retirement in every step writes one line to a
+`## Respawn log` section of summary.md, written below
+`## Project parameters` and committed with `git add -f /workspace/.agents/planning/feature/gen` like
+every other artifact, creating that section if it is missing. The line
+format is exactly
+`- {agent_config} instance {ordinal} retired after {rounds} round(s)`: the
+config name, the ordinal Step 1 assigned to the retiring instance, and the
+rounds that instance served (one round is one delegation for every config,
+the architect included). Append the line before the fresh instance is
+spawned, so the next ordinal counts it. At the 1a→1b boundary (Step 2),
+when delegation 1a returns, append this line:
+`- pdd-architect instance 1 retired after 1 round(s)`.
+The split is unconditional, so that line is deterministic in every run
+and rides the design commit `PDD design for feature/gen`; it is visible as
+a dirty change on resume. For coder and reviewer respawns the line rides
+the same grammar commit as the round that triggered it. The final-review
+fresh pair's two lines are appended at loop start and ride the first
+`PDD final review round {n}` commit. With both limits at 1 every run
+therefore records at least that pair, so the protocol is observable in the
+artifacts and not only in these instructions.
+On resume, cross-check the log against the counters reconstructed per
+Step 1 (run total minus the rounds logged for retired instances); a
+mismatch is a judgement call that you record in summary.md.
+
 **Constraints:**
 - You MUST run `python3 /opt/skills/verdict.py <review-file>` before reading
   the review's verdict, because prose eyeballing is not deterministic.
+- You MUST retire a config only after its in-flight delegation is finished
+  and committed, because retiring mid-delegation loses the round's artifact.
+- You MUST append the retiring instance's `## Respawn log` line before
+  spawning its replacement, because that line is the on-disk trace of the
+  respawn and the fresh instance's ordinal counts it.
 - You MUST commit `PDD design review round {n}` after every round,
   including one whose budget is exhausted without a ship, because the review
   file is the round's artifact.
@@ -170,6 +327,9 @@ design and plan phases to summary.md. Commit `PDD implementation plan for
 feature/gen`.
 
 **Constraints:**
+- You MUST delegate the plan to the same `pdd-architect` instance 2 that
+  wrote the design, because the split has two instances and the architect
+  has no numeric counter (Step 1, Step 2).
 - You MUST ensure the plan has the checklist, working agreements, and
   numbered steps before starting step work, because the step loop and the
   reviewers key off them.
@@ -183,6 +343,25 @@ most floor(3/2) basic rounds with
 `pdd-reviewer-basic`, followed by the remaining rounds with
 `pdd-reviewer-advanced`. Fix rounds alternate with the coder and its
 rebuttals.
+
+**Handover.** Nothing in-context transfers between instances. The handover
+is (a) the self-contained spawn message and (b) the on-disk artifacts read in
+the handover reading list's order. The retiring instance writes its artifact
+before it is retired, and you commit that artifact with the phase grammar.
+Retire and respawn per Step 3's rule whenever a config's since-last-respawn
+count has reached its limit; the coder's count is C and each reviewer
+config's count is its own R (Step 1).
+
+**Review-trail naming.** For an artifact whose stem is `<stem>`
+(`design/detailed-design-review`, `implementation/step-{m}-review`,
+`summary-review`), round n's review is `<stem>-v{n}.md` and the rebuttal to
+round n is `<stem>-v{n}-rebuttal.md`; every round and rebuttal is committed
+with `PDD design review round {n}`, `PDD code review step {m} round {n}`, or
+`PDD final review round {n}`. A fresh reviewer instance lists `<stem>-v*.md`
+and `<stem>-v*-rebuttal.md`, reads them all (at minimum
+`<stem>-v{n-1}-rebuttal.md` before writing round n), and takes the next free
+`v{n}`. Files plus commits are the trail, so a respawn or a resume cannot
+lose it.
 
 **Constraints:**
 - You MUST commit `PDD implementation step {m}` after the coder finishes and
@@ -201,14 +380,26 @@ For round n = 1..2, delegate
 `summary-review-v{n}-rebuttal.md` to `pdd-coder`. Commit `PDD final review
 round {n}` after each round.
 
+**Fresh final-review pair.** Start the loop by resetting C and the advanced
+reviewer's R to 0 and spawning a fresh `pdd-coder` and
+`pdd-reviewer-advanced`, even when their counts are below the limits. The
+loop stays bounded by 2 rounds, and the respawn
+limits still apply inside it.
+
 **Constraints:**
 - You MUST run `verdict.py` first on every final review, for the same
   deterministic reason as the other loops.
+- You MUST start the loop with that fresh pair, because the final review of
+  the whole branch must not inherit either instance's exhausted context.
 - You MUST refresh the codebase summary with the codebase-summary skill
   after the final round, because the summary must describe the delivered
   branch.
 - You MUST append `## PR summary` to summary.md, following repository PR
   conventions, because a human opens the PR from it.
+- You MUST re-read the latest `design/detailed-design.md` and
+  `implementation/plan.md` from disk before writing `## PR summary`, and
+  derive the summary from those files, not from session memory, because a
+  resumed Manager must not write it from what its own session remembers.
 
 ### 7. Close the run
 
