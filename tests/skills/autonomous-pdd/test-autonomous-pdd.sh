@@ -958,7 +958,38 @@ assert_file_grep '^name = "zai-glm-5-3"$' "$GC_CONFIG" "uses the GLM 5.3 model i
 assert_file_grep '^name = "mistral-large-4-0"$' "$GC_CONFIG" "uses the Mistral Large 4 model id"
 assert_file_grep '^name = "deepseek-v4-1-flash-1017"$' "$GC_CONFIG" \
     "uses the account's DeepSeek model id"
-assert_file_grep '^thinking = "high"$' "$GC_CONFIG" "pins the architect's thinking level"
+
+run python3 - "$GC_CONFIG" <<'PY'
+import sys
+import tomllib
+
+# Every preset must use the model's full context window and the highest
+# thinking level the model's provider accepts. Mistral Large 4 rejects
+# "max" (supported: low/medium/high), a hard 400 at runtime.
+with open(sys.argv[1], "rb") as handle:
+    config = tomllib.load(handle)
+presets = {model["alias"]: model for model in config["models"]}
+assert set(presets) == {
+    "manager",
+    "architect",
+    "reviewer-basic",
+    "reviewer-advanced",
+    "coder",
+}, sorted(presets)
+for alias, model in presets.items():
+    assert model["max_context_length"] == 1048576, alias
+    assert model["auto_compact_threshold"] < model["max_context_length"], alias
+expected_thinking = {
+    "manager": "max",
+    "architect": "high",
+    "reviewer-basic": "high",
+    "reviewer-advanced": "high",
+    "coder": "max",
+}
+for alias, level in expected_thinking.items():
+    assert presets[alias]["thinking"] == level, (alias, presets[alias]["thinking"])
+PY
+assert_rc 0 "every preset uses full context and a supported thinking level"
 
 group "gen_container_config.py: agent files carry no tool policy"
 
@@ -1079,6 +1110,17 @@ assert_file_not_grep 'write_file allowlist' "$GC_REVIEWER" \
 
 group "gen_container_config.py: env-var table"
 
+# OUT_FILE holds the stdout of the last run()/run_split() call, and a
+# regeneration is not issued here, so re-run the generator with the same
+# parameters before grepping its table.
+run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+    --checkout-root "$GC_CHECKOUT" \
+    --project-git-branch feature/gen \
+    --max-design-review-rounds 4 \
+    --max-impl-step-review-rounds 3 \
+    --max-final-review-rounds 2 \
+    --read-only-mount-paths "/deps/alpha,/deps/beta"
+assert_rc 0 "the env-var table fixture exits 0"
 assert_grep 'PDD_PROJECT_DIR.*/workspace/\.agents/planning/feature/gen' \
     "prints the project directory"
 assert_grep 'PDD_CHECKOUT.*/workspace' "prints the checkout root"

@@ -9,6 +9,16 @@
 # on the host.
 log_level = "DEBUG"
 
+# Model presets. Every model used by an agent runs at its full context
+# window and at the highest thinking level its provider accepts (the Vibe
+# model catalog's per-model reasoning list); a level outside that list is a
+# hard 400 from the API (reasoning_effort max is not supported for this
+# model). Catalog facts: all three models expose 1,048,576 tokens; supported
+# levels are high (Mistral Large 4), high|max (GLM 5.3), and high|max
+# (DeepSeek v4.1 Flash). The auto-compact threshold sits well below the
+# the window and above the largest output budget, so a 1M context can still
+# emit its full response.
+
 skill_paths = ["/opt/skills"]
 max_subagents = 4
 max_concurrent_subagents = 1
@@ -19,6 +29,8 @@ name = "deepseek-v4-1-flash-1017"
 provider = "mistral"
 alias = "manager"
 thinking = "max"
+max_context_length = 1048576
+auto_compact_threshold = 900000
 
 # Architect: codebase summary, design, plan.
 [[models]]
@@ -26,22 +38,26 @@ name = "mistral-large-4-0"
 provider = "mistral"
 alias = "architect"
 thinking = "high"
+max_context_length = 1048576
+auto_compact_threshold = 900000
 
 # Advanced reviewer: design, late code, and final reviews.
 [[models]]
 name = "zai-glm-5-3"
 provider = "mistral"
 alias = "reviewer-advanced"
-thinking = "max"
-max_context_length = 1000000
-auto_compact_threshold = 800000
+thinking = "high"
+max_context_length = 1048576
+auto_compact_threshold = 900000
 
 # Basic reviewer: early per-step code review rounds.
 [[models]]
 name = "mistral-large-4-0"
 provider = "mistral"
 alias = "reviewer-basic"
-thinking = "max"
+thinking = "high"
+max_context_length = 1048576
+auto_compact_threshold = 900000
 
 # Coder: implementation steps and review fixes.
 [[models]]
@@ -49,6 +65,8 @@ name = "deepseek-v4-1-flash-1017"
 provider = "mistral"
 alias = "coder"
 thinking = "max"
+max_context_length = 1048576
+auto_compact_threshold = 900000
 
 # Effective tool policy. The agent files carry no [tools.*] block: Vibe 3.1.5
 # ignores agent-file allow/deny lists and lets an agent-level permission only

@@ -316,7 +316,12 @@ in the unattended prompt template are examples, not defaults.
   - `[[models]]` presets on the `mistral` provider with aliases
     `architect`, `reviewer-advanced`, `reviewer-basic`, `coder`, `manager`
     (GLM 5.3 = `zai-glm-5-3` precedent; Mistral Large 4; DeepSeek v4.1
-    Flash), each with its thinking level (R8).
+    Flash), each with its thinking level (R8). Every preset runs at the
+    model's full context window (`max_context_length = 1048576`, all three
+    models) with `auto_compact_threshold` high enough to leave room for the
+    largest output budget; the thinking level MUST be one the model's
+    provider accepts (a level outside the catalog's per-model reasoning list
+    is a hard 400 at runtime).
   - `skill_paths = ["/opt/skills"]` (baked skills).
   - `max_subagents = 4` (one per subagent role file),
     `max_concurrent_subagents = 1` (the workflow is strictly sequential).
@@ -379,8 +384,14 @@ requirement).
 | --- | --- | --- | --- | --- |
 | Manager | `agent` | DeepSeek v4.1 Flash (`manager`) | max | Orchestrate the whole workflow (below); the only agent with `git commit`; commits every phase/round/step; on session start, reconstruct the current phase from `git log` (commit messages map 1:1 to phases) plus `summary.md`, finish and commit any interrupted round/step, and continue from there (resume clause, R8) |
 | Architect | `subagent` | Mistral Large 4 (`architect`) | high | Codebase summary (create/refresh via `codebase-summary` skill; monorepos: read the right ones); interleave requirements clarification and research autonomously; produce the design; address design reviews with rebuttals; write implementation plan + summary phases after design approval |
-| Reviewer | `subagent` | GLM 5.3 (`reviewer-advanced`) — Mistral Large 4 (`reviewer-basic`) for basic code-review rounds | max | Review design (design + rough-idea compliance + clarification consistency), implementation steps (plan compliance), and final review, via the `ponytail-review` skill; take rebuttals into account |
+| Reviewer | `subagent` | GLM 5.3 (`reviewer-advanced`) — Mistral Large 4 (`reviewer-basic`) for basic code-review rounds | high | Review design (design + rough-idea compliance + clarification consistency), implementation steps (plan compliance), and final review, via the `ponytail-review` skill; take rebuttals into account |
 | Coder | `subagent` | DeepSeek v4.1 Flash (`coder`) | max | Implement plan steps; address code reviews with fixes + rebuttals; address final reviews |
+
+Thinking levels are the highest value each model's provider accepts (Vibe
+model catalog reasoning lists): Mistral Large 4 supports `low`/`medium`/
+`high` only and rejects `max` with a 400; GLM 5.3 runs at `high`;
+DeepSeek v4.1 Flash supports `high`/`max` and runs at `max`. All three
+models are pinned to their 1,048,576-token context window.
 
 Reviewer instance variants (basic vs advanced) are two generated agent
 files from the same template with different `active_model` and description
