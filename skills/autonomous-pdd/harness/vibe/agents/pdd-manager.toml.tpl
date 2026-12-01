@@ -48,9 +48,9 @@ Basic context:
 - Skills: load the pdd, ponytail-review, and codebase-summary skills from
   /opt/skills with the skill tool.
 - Review budgets: design {{max_design_review_rounds}} rounds; per
-  implementation step {{max_impl_step_review_rounds}} rounds (the first
-  floor(n/2) with the basic reviewer, the rest with the advanced reviewer);
-  final {{max_final_review_rounds}} rounds.
+  implementation step {{max_impl_step_review_rounds}} rounds (at most the
+  first floor(n/2) with the basic reviewer, the rest with the advanced
+  reviewer); final {{max_final_review_rounds}} rounds.
 - Respawn limits: respawn the Coder after
   {{max_coding_rounds_per_coder}} coding round(s) and each Reviewer config
   after {{max_review_rounds_per_reviewer}} review round(s); start the final

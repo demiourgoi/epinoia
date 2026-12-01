@@ -176,17 +176,17 @@ shell surface beyond that is instruction-only.
 ### Review loops
 
 The design review runs up to `max_design_review_rounds`; each implementation
-step runs `floor(n/2)` basic then `n - floor(n/2)` advanced rounds, with
-`n = max_impl_step_review_rounds`; the final review runs up to
-`max_final_review_rounds`. A round is a review plus the matching
-rebuttal/fixes. `verdict.py` decides first (`ship` on `Verdict: Ship.` or
-`Looks good. Ship.`, `fix` on `Verdict: fix …` or a numbered `Must fix`
-finding); if it exits 1, the Manager applies a safety-biased judgment fallback
-and records it in `summary.md`. Every design round commits its review file
-as `PDD design review round {n}`, even when that round exhausts the budget;
-an exhausted budget then records the open findings in `summary.md` under
-`PDD summary update` and proceeds to the next phase. It never blocks
-forever.
+step runs at most `floor(n/2)` basic then `n - floor(n/2)` advanced rounds,
+stopping as soon as a review ships, with `n = max_impl_step_review_rounds`;
+the final review runs up to `max_final_review_rounds`. A round is a review
+plus the matching rebuttal/fixes. `verdict.py` decides first (`ship` on
+`Verdict: Ship.` or `Looks good. Ship.`, `fix` on `Verdict: fix …` or a
+numbered `Must fix` finding); if it exits 1, the Manager applies a
+safety-biased judgment fallback and records it in `summary.md`. Every design
+round commits its review file as `PDD design review round {n}`, even when
+that round exhausts the budget; an exhausted budget then records the open
+findings in `summary.md` under `PDD summary update` and proceeds to the next
+phase. It never blocks forever.
 
 **Instance respawn.** A long run would otherwise grow one subagent context
 until it degrades, so the Manager retires agents and continues with fresh

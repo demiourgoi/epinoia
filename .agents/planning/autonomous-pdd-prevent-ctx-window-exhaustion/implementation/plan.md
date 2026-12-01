@@ -436,6 +436,17 @@ values).
   `pdd-reviewer.toml.tpl` and the two `reviewer_scope` strings in
   `gen_container_config.py`. Both reviewer fixtures were regenerated; the
   suite pins the author line per variant and the two scope sentences.
+- Final review round 2 fix (the round's optional finding 2; detail in
+  `summary-review-v2-rebuttal.md`): the "Review budgets" bullet in both
+  manager files now reads "(at most the first floor(n/2) with the basic
+  reviewer, the rest with the advanced reviewer)". That summary was the only
+  delivered sentence naming round ranges by config without the early-ship
+  qualifier that the reviewer scopes and Phase 4 carry, so a fresh Manager
+  reading the bullet alone could route a post-ship round 2 back to the basic
+  reviewer. Both manager fixtures were regenerated in the same task (fresh
+  render byte-identical for all seven entries), and two new assertions per
+  manager file pin the qualifier and the split line — they fail on the
+  pre-fix render (suite read 4 failures before the templates changed).
 - Implications for later steps: Step 3 must leave the D4 list and the
   Respawn limits bullet alone and add the protocol elsewhere in the two
   manager files (their mermaid diagrams stay byte-identical); Step 4 adds
@@ -891,6 +902,25 @@ the design-phase cross-reference, and the e2e launch flags).
   dropping the created-section clause fails exactly the two created-section
   assertions plus both golden comparisons. No mutation failed an assertion in
   the other manager file, so the two files' assertions are independent.
+- Final review round 2 fix (must fix 1: nothing saw the `Reviewer:` first line
+  a live model actually writes; detail in `summary-review-v2-rebuttal.md`):
+  the e2e review-files loop now asserts, per file, that its first line is
+  exactly `Reviewer: pdd-reviewer-basic` or
+  `Reviewer: pdd-reviewer-advanced`, through a new shared helper
+  (`first_line_is` / `assert_first_line_is` in
+  `tests/skills/autonomous-pdd/lib.sh` — a file this step's list does not name;
+  it is the suite's shared helper library, so both suites get one
+  implementation). The helper compares the first line
+  itself instead of grepping the file, so an identity line further down is
+  rejected — the review's suggested `assert_file_grep` shape check would have
+  accepted it. Three hermetic assertions in the `approval: reviewer author
+  line …` group exercise the same helper (live shape passes, markerless file
+  fails, body-only line fails), so the predicate the live suite runs is
+  covered by `make test` as well. Proof that the assertion bites: a driver
+  repeating the loop body over hand-built project trees reports 4 tests /
+  0 failures on live-shaped files, 2 failures on markerless ones and 1 on the
+  body-only case (`.local/final2/e2e-author-line-proof.sh`, gitignored).
+  Suite 872 → 879 assertions, 0 failures.
 - Implications for later steps: Step 5 documents the two parameters and the
   trace (docs only — do not repeat rule text there); any later template edit
   must regenerate the fixtures in the same step. The e2e suite stays the only
@@ -1057,6 +1087,19 @@ extension; deviations are recorded below.
     stay byte-identical and were not regenerated; `--e2e` was not run (no
     Docker; corrected in step 6 review round 3 — the session environment does
     carry the harness's API key) and no live result is claimed.
+- **Final review round 2 (the same optional finding, in the user manual).**
+  The "Review loops" paragraph said each step "runs `floor(n/2)` basic then
+  `n - floor(n/2)` advanced rounds" — the same unqualified split the two
+  manager files carried. It now says "at most `floor(n/2)` basic …, stopping
+  as soon as a review ships, with `n = max_impl_step_review_rounds`". No other
+  delivered text states the split without the qualifier (`rg 'floor\('` over
+  `SKILL.md` and `.agents/summary/` is empty, and the design's only
+  `floor(5/2)` is the both-loops-exhaust illustration), and no test pins that
+  paragraph. Widening the optional fix to the manual is recorded as the
+  judgement call it is: the review named the two manager files only. The
+  advanced half keeps the templates' own "the rest / `n - floor(n/2)`"
+  wording (Phase 4 and Step 5 say the same), so the manual and the manager
+  loops agree instead of the manual inventing a third phrasing.
 - Implications for later steps: Step 6 is docs-free. If a template or a
   parameter changes again, `SKILL.md`, `README.md` and the five
   knowledge-base files are the surfaces to revisit; the two manuals now

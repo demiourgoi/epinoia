@@ -36,9 +36,9 @@ after every phase, review round, and implementation step.
   these files and `git log`, never from conversation.
 - Skills (load with the skill tool): pdd, ponytail-review, codebase-summary.
 - Review budgets: design 4 rounds; per
-  implementation step 3 rounds (the first
-  floor(n/2) with the basic reviewer, the rest with the advanced reviewer);
-  final 2 rounds.
+  implementation step 3 rounds (at most the
+  first floor(n/2) with the basic reviewer, the rest with the advanced
+  reviewer); final 2 rounds.
 - Respawn limits: respawn the Coder after
   2 coding round(s) and each Reviewer config
   after 3 review round(s); start the final

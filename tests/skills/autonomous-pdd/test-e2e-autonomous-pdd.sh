@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Live end-to-end test for the autonomous-pdd skill: builds the image, runs
 # the real SOP scripts against a tiny fixture repository, launches a real
-# Manager container, and checks the resulting artifacts, commits, verdicts,
-# respawn log, and run export.
+# Manager container, and checks the resulting artifacts, review-file author
+# lines, commits, verdicts, respawn log, and run export.
 #
 # This suite spends model tokens and needs Docker and MISTRAL_API_KEY; it is
 # discovered only with --e2e (see tests/run.sh). Prerequisites fail loudly;
@@ -233,6 +233,14 @@ E2E_REVIEWS=0
 E2E_SHIP=0
 while IFS= read -r REVIEW; do
     E2E_REVIEWS=$((E2E_REVIEWS + 1))
+    # C5 rule 2 reads each review file's reviewer config off its own first
+    # line, which only the reviewer template's MUST makes true. This is the
+    # one assertion that sees a review file a real model wrote: a live review
+    # without the line sends the Manager back to the round-number split, so
+    # the advanced reviewer can serve rounds its counter never sees.
+    assert_first_line_is "$REVIEW" \
+        "${REVIEW#"$E2E_PROJECT"/} names its reviewer config on the first line" \
+        "Reviewer: pdd-reviewer-basic" "Reviewer: pdd-reviewer-advanced"
     run_split "$VERDICT" "$REVIEW"
     if [[ "$RC" -eq 0 && "$(cat "$OUT_FILE")" == "ship" ]]; then
         E2E_SHIP=1

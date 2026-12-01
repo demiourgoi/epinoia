@@ -68,6 +68,41 @@ run "$VERDICT" "$FIXTURES/fix-authored.md"
 assert_rc 0 "an author line before a fix verdict exits 0"
 assert_out_is fix "prints fix with the reviewer author line"
 
+# The e2e suite asserts that marker on the review files a live model writes,
+# and it can only run where Docker and the model are. These cases exercise the
+# same predicate hermetically: the live shape passes, and a file without the
+# line — or with it anywhere but first — does not, because the Manager reads
+# the first line only and would otherwise fall back to the round-number split.
+assert_first_line_is "$FIXTURES/ship-authored.md" \
+    "the author-line check accepts a live-shaped review file" \
+    "Reviewer: pdd-reviewer-basic" "Reviewer: pdd-reviewer-advanced"
+
+cat > "$FIXTURES/markerless.md" <<'EOF'
+What this change does: Adds a helper.
+
+Verdict: Ship.
+EOF
+if first_line_is "$FIXTURES/markerless.md" \
+    "Reviewer: pdd-reviewer-basic" "Reviewer: pdd-reviewer-advanced"; then
+    fail "the author-line check rejects a review without the line"
+else
+    ok "the author-line check rejects a review without the line"
+fi
+
+cat > "$FIXTURES/body-authored.md" <<'EOF'
+What this change does: Adds a helper.
+
+Reviewer: pdd-reviewer-basic
+
+Verdict: Ship.
+EOF
+if first_line_is "$FIXTURES/body-authored.md" \
+    "Reviewer: pdd-reviewer-basic" "Reviewer: pdd-reviewer-advanced"; then
+    fail "the author-line check ignores a line below the first one"
+else
+    ok "the author-line check ignores a line below the first one"
+fi
+
 group "approval: no-findings ending"
 
 cat > "$FIXTURES/looks-good.md" <<'EOF'
@@ -1130,6 +1165,19 @@ for RENDERED_NAME in manager-prompt.md \
         "$RENDERED_NAME homes the Respawn limits bullet once"
     assert_eq 1 "$(grep -ciE 'respawn the coder after' "$RENDERED")" \
         "$RENDERED_NAME homes the respawn sentence once"
+done
+
+# The budgets bullet is the most-read line of both manager files, so it must not
+# state the split as if the basic reviewer always served its first floor(n/2)
+# rounds: an early basic ship hands the remaining rounds to the advanced
+# reviewer, so the summary carries the same "at most" qualifier as the reviewer
+# scopes and Phase 4. Line-bound, because the templates wrap the sentence.
+for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
+    assert_file_grep 'rounds \(at most the$' "$GC_RUN/vibe/$MANAGER_NAME" \
+        "$MANAGER_NAME qualifies the basic reviewer's floor(n/2) rounds"
+    assert_file_grep '^  first floor\(n/2\) with the basic reviewer, the rest with the advanced$' \
+        "$GC_RUN/vibe/$MANAGER_NAME" \
+        "$MANAGER_NAME keeps the basic/advanced split in the budgets bullet"
 done
 
 # The golden fixture renders the documented defaults 2/3, so a template that
