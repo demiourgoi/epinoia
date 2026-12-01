@@ -1244,3 +1244,141 @@ fixed; nothing was rejected.
   VAR=… python3 …`, `uvx --cache-dir /workspace/.local/uv-cache …`, and
   executing `/workspace/tests/run.sh`. `make` and `docker` are still absent;
   no open question remains for the Manager.
+
+## PR summary
+
+### What this changes
+
+`skills/autonomous-pdd` runs a whole PDD project with one Manager session and
+a handful of subagents. Before this change each agent config was spawned once
+and kept for the entire run: the same Coder served every implementation step,
+the same Reviewer served every round, and one Architect carried requirements,
+research, and design. On a long run that fills a context window, and a full
+context degrades quality long before it overflows — while the PDD artifacts on
+disk already are a durable handover medium.
+
+This branch bounds every subagent's context by **respawn instead of one long
+session**: the Manager retires an instance after a configurable number of
+rounds and spawns a fresh instance of the same config, which rebuilds its state
+from the artifacts and `git log`. The Manager itself is not refreshed: it only
+exchanges short messages and commits, and a stopped run is reconstructed from
+git by the launcher.
+
+### Requirements delivered
+
+The approved design records requirements R1-R12; all are implemented:
+
+| Requirement | Where it landed |
+| --- | --- |
+| R1 two `pdd-architect` instances (preparation, then design/rebuttals/plan) | both manager files, Phase 1 split into delegations 1a/1b with one `PDD design for {branch}` commit after 1b |
+| R2 `max_coding_rounds_per_coder` (default 2), R3 `max_review_rounds_per_reviewer` (default 3) | `run_config.py`, `scaffold_pdd.py`, `gen_container_config.py`, `launch_container.py`, both manager files |
+| R4 fresh Coder and Reviewer for the final review | Phase 5/6 protocol text, both manager files |
+| R5 Manager not refreshed; PR summary from the design and plan | Phase 6 re-read rule; this section |
+| R6 every agent reads the latest artifacts before acting | handover reading list in all six rendered files |
+| R7 codebase-summary locations recorded in `summary.md` | `## Codebase summaries` (added during design) |
+| R8 reviewers read all previous rounds | reviewer template Steps 1 and 4; `Reviewer:` identity line |
+| R9 parameters threaded like the existing budgets | CLI flags, summary lines, `params.json` + drift guard, env vars, template placeholders |
+| R10 respawn counts reconstructable on resume | artifact-based counters plus the `## Respawn log` in `summary.md` |
+| R11 additive only | defaults reproduce the old behavior; commit grammar unchanged; an old run directory is refused naming the field until regenerated |
+| R12 scheduled respawn is the default, detection is not | design Appendix D records why (no reliable in-session signal; compaction is lossy) |
+
+### Delivered change by area
+
+- **Host scripts** — `run_config.py` (`run_env` pairs), `scaffold_pdd.py`
+  (flags + `summary.md` lines), `gen_container_config.py` (flags, template
+  `values`, env table, `params.json`), `launch_container.py` (flags, drift-guard
+  fields, `docker run -e`). Validation copies `positive_int` (exit 2, no side
+  effects).
+- **Rendered Vibe files** — `harness/vibe/manager-prompt.md.tpl` and the four
+  agent templates carry the handover reading list, a fresh-instance sentence, and
+  a rendered "Respawn limits" line; the reviewer template adds the read-all-
+  previous-rounds rule and the `Reviewer: <config>` first line, the architect
+  template the two-instance routing, the coder template the previous review files
+  plus rebuttals.
+- **Manager protocol** — a seven-rule "Instance respawn protocol" in the prompt
+  and the same rules in `pdd-manager.toml.tpl`: naming and ordinals, counters
+  with the run-total-minus-log subtraction, retirement, the fresh final pair,
+  handover, review-trail naming, and the on-disk `## Respawn log`.
+- **Tests** — the hermetic suite gained rendered-content, occurrence-count,
+  parameter-plumbing, drift-guard, rule-7 and attribution groups (836 -> 879
+  assertions green); the e2e suite gained both env vars, the live respawn trace,
+  and the `Reviewer:` first-line assertions over live review files.
+- **Docs and compliance** — `SKILL.md` and `README.md` document both parameters
+  and the instance model, `.agents/summary/*` describes the delivered behavior,
+  `AGENTS.md` gained convention 20, and `REUSE.toml` covers this run's planning
+  directory.
+
+### Two new parameters
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `max_coding_rounds_per_coder` | `2` | Coding rounds one Coder instance serves before the Manager retires it and spawns a fresh Coder |
+| `max_review_rounds_per_reviewer` | `3` | Review rounds one Reviewer config's instance serves before a fresh instance of that config takes over |
+
+Both bound an **instance**, not a loop: the existing review budgets still bound
+the total, so a limit of 2 with a 5-round loop is served by three Coder
+instances. Retirements are logged as
+`- {agent_config} instance {ordinal} retired after {rounds} round(s)` under
+`## Respawn log` in the run's `summary.md`; review files begin with
+`Reviewer: pdd-reviewer-basic` or `Reviewer: pdd-reviewer-advanced` so a review
+is attributed by identity, not by round number.
+
+### Verification
+
+- `tests/run.sh` (the `make test` recipe): `test-autonomous-pdd.sh`
+  **879/0**, `test-validate-skill.sh` 31/0, `test-compute-diff.sh` 33/0,
+  `test-run-review.sh` 87/0. `tests/test-install.sh` fails 42/54 **only**
+  because `make` is not installed in this container; that is a pre-existing
+  sandbox gap, unchanged by this branch.
+- `ruff check`, `ruff format --check`, `mypy --python-version 3.11` over
+  `skills/autonomous-pdd/scripts`: clean.
+- `.agents/skills/agent-sop-author/validate-skill.py skills/autonomous-pdd`:
+  0 errors, 0 warnings.
+- `uvx reuse lint`: compliant (301/301 files, REUSE 3.3), run through
+  `--from 'reuse[charset-normalizer]'` because this container lacks the system
+  `file` command that `reuse` needs.
+- A wiring demo drove the real scripts end to end (scaffold -> generate ->
+  launch with a stubbed `docker` -> drifted launch), 87 checks, 0 failures;
+  its evidence and provenance live in the run's planning notes.
+- Mutation runs behind the new assertions: transposed parameter arguments, a
+  duplicated respawn sentence, a hard-coded default, a removed identity line, and
+  the old round-number attribution each fail their own assertions.
+
+### Limitations and open findings
+
+- **The live `--e2e` suite did not run** (no Docker in the container, no daemon,
+  no image build). The e2e changes are syntactically checked and proved against
+  hand-built samples, so they are the part of this branch a maintainer should
+  exercise first: `MISTRAL_API_KEY=<key> tests/run.sh --e2e-only` on a Docker
+  host.
+- **A run directory generated before this change is refused** by the drift guard
+  until `gen_container_config.py` is re-run; that is the documented resume path
+  and the intended safety behavior (it names the missing field).
+- **Pre-existing harness defect, not fixed here:** the generated `reviewer-basic`
+  preset pairs `mistral-large-4-0` with `thinking = "max"`, which the provider
+  rejects (`reasoning_effort max is not supported for this model`). This run's
+  basic review rounds therefore ran as generic children with the same role
+  contract; lowering that preset to `high` is the likely fix and is recorded in
+  the knowledge base's review notes.
+- **Optional findings left open** (all labelled optional by their reviewers, none
+  affecting correctness): the step-2 wording nits, the step-3 "assertions pin
+  wording, not placement" note, the step-4 final-pair pattern precision, and the
+  step-6 evidence-copy enumeration. They are listed under
+  `## Open findings` above.
+
+### Review trail
+
+Design: four advanced rounds (fix 1-4 on round 1, fix 1-5 on round 2, fix 1 on
+round 3, ship on round 4). Implementation: six steps, each with a basic and an
+advanced loop, all shipped (rounds 1-5 per step as needed). Final review: fix on
+round 1 (reviewer attribution by identity, not by round number), fix on round 2
+(a live `Reviewer:` first-line assertion), ship on round 3. Every round is a
+commit with the repository's grammar, and every review that asked for fixes has
+its rebuttal beside it.
+
+### How to publish
+
+A human pushes the branch from the host and opens the PR from this section. Do
+not push from the container: the checkout is live-mounted, and the host owns
+publishing.
+

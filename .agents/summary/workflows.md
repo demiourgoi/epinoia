@@ -196,8 +196,9 @@ The host agent must pass every acquired parameter to each script, must not compu
 ```mermaid
 flowchart TD
     S([Start]) --> RS[Reconstruct state:<br>summary.md + git log]
-    RS --> A1[Architect:<br>codebase summary, idea honing,<br>research, detailed design]
-    A1 --> DR1[Reviewer advanced:<br>design review round n]
+    RS --> A1A[Architect instance 1:<br>codebase summary, idea honing,<br>research]
+    A1A --> A1B[Architect instance 2<br>(fresh context):<br>detailed design]
+    A1B --> DR1[Reviewer advanced:<br>design review round n]
     DR1 --> DA{Verdict: Ship?}
     DA -- no --> AR[Architect: rebuttal + revise design]
     AR -- rounds < max_design_review_rounds --> DR1
