@@ -140,14 +140,14 @@ sequenceDiagram
     Agent->>Al: record_baseline(paths)
     Al->>FS: snapshot pre-change content
     Al-->>Agent: url + recorded / marked_for_creation
-    Agent->>Al: edit(...) ; edit("new.py", "", content)
-    Al->>FS: atomic write; automatic baseline on first change
+    Agent->>Al: edit(...) then edit("new.py", "", content)
+    Al->>FS: atomic write, automatic baseline on first change
     Agent->>U: shows the constant review url
     U->>GUI: reviews live diffs at /review
     U->>GUI: approve (adopt) / save-edit / reject (rollback)
     GUI->>FS: baseline content restored for rejected files (created files deleted)
     Agent->>Al: get_change_status()
-    Al-->>Agent: live drift; decided files gone
+    Al-->>Agent: live drift, decided files gone
 ```
 
 Recommended host setup: add the `aletheia` stdio MCP server and set `disabled_tools = ["edit", "write_file"]` so every file change (edit *and* creation) flows through the baseline-aware `edit` tool. The reminder hook from `aletheia setup` covers the remaining side channels (shell commands).
@@ -197,7 +197,7 @@ The host agent must pass every acquired parameter to each script, must not compu
 flowchart TD
     S([Start]) --> RS[Reconstruct state:<br>summary.md + git log]
     RS --> A1A[Architect instance 1:<br>codebase summary, idea honing,<br>research]
-    A1A --> A1B[Architect instance 2<br>(fresh context):<br>detailed design]
+    A1A --> A1B["Architect instance 2<br>(fresh context):<br>detailed design"]
     A1B --> DR1[Reviewer advanced:<br>design review round n]
     DR1 --> DA{Verdict: Ship?}
     DA -- no --> AR[Architect: rebuttal + revise design]

@@ -105,18 +105,18 @@ graph TB
     subgraph HOST[Host]
         OP[Operator / host agent] -->|runs scripts| SC[scaffold_pdd.py<br/>+ new flags] 
         OP --> GC[gen_container_config.py<br/>+ new flags] -->|writes| RUN["{checkout_root}.run/<br/>params.json (+2 keys, host-only)<br/>env.txt mode 600<br/>vibe/ = config.toml, agents/*.toml,<br/>manager-prompt.md (rendered, +2 placeholders)"]
-        OP --> LC[launch_container.py<br/>+ new flags, drift guard +2 fields] -->|docker run -d, -e PDD_* (+2), -v …| DK[Docker daemon]
+        OP --> LC[launch_container.py<br/>+ new flags, drift guard +2 fields] -->|"docker run -d, -e PDD_* (+2), -v …"| DK[Docker daemon]
     end
     subgraph CONT[Container autonomous-pdd:latest]
-        EP[ENTRYPOINT run_manager.py<br/>unchanged] -->|exec vibe --agent pdd-manager<br/>--max-turns 400, NOT refreshed| MGR[Manager session<br/>counts rounds per agent config,<br/>respawns subagents on schedule]
+        EP[ENTRYPOINT run_manager.py<br/>unchanged] -->|"exec vibe --agent pdd-manager<br/>--max-turns 400, NOT refreshed"| MGR[Manager session<br/>counts rounds per agent config,<br/>respawns subagents on schedule]
         MGR -->|agents_spawn instance 1| A1[pdd-architect #1<br/>summary + honing + research]
         MGR -->|agents_spawn instance 2| A2[pdd-architect #2<br/>design + rebuttals + plan]
         MGR -->|agents_spawn instance k<br/>retire after max_coding_rounds_per_coder| C[pdd-coder instance k]
         MGR -->|agents_spawn instance j<br/>retire after max_review_rounds_per_reviewer| RB[pdd-reviewer-basic instance j]
         MGR -->|agents_spawn instance j| RA[pdd-reviewer-advanced instance j]
-        MGR -->|final review: fresh C + RA| FR[final review loop]
+        MGR -->|"final review: fresh C + RA"| FR[final review loop]
     end
-    A1 & A2 & C & RB & RA -->|write artifacts| WS[/workspace = checkout, live-mounted rw<br/>{project_dir} = PDD artifacts<br/>git history = commit grammar]
+    A1 & A2 & C & RB & RA -->|write artifacts| WS[/"workspace = checkout, live-mounted rw<br/>{project_dir} = PDD artifacts<br/>git history = commit grammar"/]
     MGR -->|verdict.py + git add -f + git commit| WS
 ```
 
@@ -134,16 +134,16 @@ sequenceDiagram
     participant NEW as fresh instance (empty context)
     M->>M: round counter for this agent config >= limit?
     alt counter reached limit (or final review start, or architect split point)
-        M->>OLD: let the current delegation finish; commit its artifact
-        Note over M,OLD: retire OLD; its context is discarded
+        M->>OLD: let the current delegation finish, commit its artifact
+        Note over M,OLD: retire OLD, its context is discarded
         M->>NEW: agents_spawn: self-contained message naming instance ordinal,<br/>rounds served, exact input/output files, acceptance checks
     else counter below limit
         M->>OLD: next delegation to the same instance
     end
     NEW->>D: read in order: summary.md → git log/status → rough-idea.md →<br/>idea-honing.md → design/detailed-design.md → implementation/plan.md →<br/>all previous <stem>-v*.md reviews + <stem>-v*-rebuttal.md → research/ on demand<br/>→ codebase summaries listed in summary.md
     NEW->>D: write its artifact (design / plan / review-v{n} / rebuttal / code)
-    NEW-->>M: minimal text result (path + verdict); context discarded at respawn
-    M->>D: verdict.py on review files; git add -f {project_dir}; git commit (grammar)
+    NEW-->>M: minimal text result (path + verdict), context discarded at respawn
+    M->>D: verdict.py on review files, git add -f {project_dir}, git commit (grammar)
     Note over M,D: counters are derivable from review files + commits, so resume reconstructs them
 ```
 
@@ -151,16 +151,16 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    SC[scaffold_pdd.py<br/>owns: summary.md ## Project parameters lines] -->|renders| SM[summary.md]
+    SC["scaffold_pdd.py<br/>owns: summary.md ## Project parameters lines"] -->|renders| SM[summary.md]
     GC[gen_container_config.py<br/>owns: values dict, placeholder rendering,<br/>env-var table, params.json, run dir] -->|imports| RC[run_config.py<br/>owns: run_env contract, run_dir_for,<br/>project_dir_for, mount mapping]
     GC -->|renders templates| TPL[harness/vibe/*.tpl<br/>own: all agent instructions,<br/>respawn protocol, reading lists]
-    GC -->|writes| RUN[( {checkout_root}.run/ )]
+    GC -->|writes| RUN[(" {checkout_root}.run/ ")]
     LC[launch_container.py<br/>owns: drift guard check_generated_parameters,<br/>docker run -e via run_env, mounts, report] -->|imports| RC
     LC -->|reads| RUN
-    RM[run_manager.py<br/>owns: session start; unchanged] -->|execs| V[vibe --agent pdd-manager]
+    RM[run_manager.py<br/>owns: session start, unchanged] -->|execs| V[vibe --agent pdd-manager]
     V -->|reads rendered| RUN
     V -->|spawns, counts, respawns| SUB[subagent instances]
-    SUB -->|write| ART[{project_dir} artifacts]
+    SUB -->|write| ART["{project_dir} artifacts"]
     V -->|commits via grammar| ART
     VD[verdict.py<br/>unchanged] -->|ship/fix| V
 ```
