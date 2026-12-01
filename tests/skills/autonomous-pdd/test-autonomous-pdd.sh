@@ -2576,20 +2576,46 @@ assert_file_grep 'chat\.mistral\.ai/code/extensions' "$SKILL_DIR/README.md" \
     "the manual documents where to get the API key"
 assert_file_grep 'Advanced' "$SKILL_DIR/README.md" \
     "the manual names the Advanced button"
-assert_file_grep 'chat\.mistral\.ai/code/extensions' "$SKILL_DIR/SKILL.md" \
-    "the SOP documents where to get the API key"
-assert_file_grep 'chat\.mistral\.ai/code/extensions' \
-    "$SKILL_DIR/references/references.md" "the references list the key page"
 assert_file_not_grep 'never exists inside the container' "$SKILL_DIR/README.md" \
     "the manual does not repeat the overstated key-file claim"
 assert_file_not_grep 'stays out of `docker inspect`' "$SKILL_DIR/README.md" \
     "the manual does not claim the key is absent from docker inspect"
-assert_file_grep 'git work tree' "$SKILL_DIR/README.md" \
-    "the manual names the unsafe-wrapper work tree error"
-assert_file_grep 'git work tree' "$SKILL_DIR/SKILL.md" \
-    "the SOP troubleshooting names the unsafe-wrapper work tree error"
-assert_file_grep 'off disk' "$SKILL_DIR/README.md" \
-    "the manual documents removing env.txt after a run"
+
+# R10: every skill document tells the operator story the code implements — a
+# raw key in ~/.mistral_key (mode 600, nothing sourced or exported) — and no
+# document may still describe the removed env.txt/-~/.mistral.env flow (R3, R7).
+for DOC in SKILL.md README.md references/references.md; do
+    assert_file_grep '~/\.mistral_key' "$SKILL_DIR/$DOC" \
+        "$DOC names ~/.mistral_key"
+    assert_file_grep 'chmod 600' "$SKILL_DIR/$DOC" \
+        "$DOC documents the mode-600 requirement"
+    assert_file_grep 'chat\.mistral\.ai/code/extensions' "$SKILL_DIR/$DOC" \
+        "$DOC links the API key page"
+    assert_file_grep '\*\*Advanced\*\*' "$SKILL_DIR/$DOC" \
+        "$DOC names the Advanced button"
+    assert_file_not_grep 'env\.txt' "$SKILL_DIR/$DOC" \
+        "$DOC mentions no env.txt"
+    assert_file_not_grep 'mistral\.env' "$SKILL_DIR/$DOC" \
+        "$DOC mentions no ~/.mistral.env key file"
+    assert_file_not_grep '\-\-env-file' "$SKILL_DIR/$DOC" \
+        "$DOC mentions no --env-file transport"
+    assert_file_not_grep 'source ~/\.mistral' "$SKILL_DIR/$DOC" \
+        "$DOC tells no one to source the key"
+    assert_file_not_grep 'git work tree' "$SKILL_DIR/$DOC" \
+        "$DOC keeps no wrapper-work-tree refusal"
+done
+assert_file_grep '\-\-env MISTRAL_API_KEY' "$SKILL_DIR/SKILL.md" \
+    "the SOP documents the name-only passthrough"
+assert_file_grep '\-\-env MISTRAL_API_KEY' "$SKILL_DIR/README.md" \
+    "the manual documents the name-only passthrough"
+for DOC in SKILL.md README.md; do
+    assert_file_grep 'docker inspect' "$SKILL_DIR/$DOC" \
+        "$DOC keeps the docker inspect exposure honest"
+    assert_file_grep '/proc/self/environ' "$SKILL_DIR/$DOC" \
+        "$DOC keeps the /proc exposure honest"
+    assert_file_grep 'DEBUG logs' "$SKILL_DIR/$DOC" \
+        "$DOC names Vibe's DEBUG logs as the residual"
+done
 
 group "setup.py: local install"
 

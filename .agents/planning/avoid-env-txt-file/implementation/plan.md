@@ -10,7 +10,7 @@ and `tests/skills/autonomous-pdd/`.
 - [x] Step 1: launcher reads and validates `~/.mistral_key` (K1–K7), hermetic failure-matrix tests
 - [x] Step 2: launcher passes `--env MISTRAL_API_KEY`, drops the env.txt requirement, unlinks stale env.txt; happy-path and e2e prerequisite tests
 - [x] Step 3: generator stops writing `env.txt` (deletes the write path, the wrapper guard, and `import subprocess`); generator and e2e env.txt test groups rewritten
-- [ ] Step 4: skill documentation (SKILL.md, README.md, references/references.md) plus the suite's doc-guard assertions
+- [x] Step 4: skill documentation (SKILL.md, README.md, references/references.md) plus the suite's doc-guard assertions
 - [ ] Step 5: repo truth contracts (AGENTS.md, tests/README.md, `.agents/summary/*.md`) and the full gate run
 
 ## Working agreements
@@ -531,7 +531,94 @@ and no skill document mentions `env.txt` or `~/.mistral.env`.
 
 #### Implementation notes
 
-(to be filled when the step completes)
+Implemented test-first: the doc-guard group was rewritten and run against the
+unchanged documents first. Seventeen assertions went red — `~/.mistral_key` in
+all three documents, `chmod 600` in SKILL.md and references.md, `env.txt` in
+SKILL.md and README.md, `~/.mistral.env`/`source ~/.mistral`/`--env-file`/
+`git work tree` in README.md (and `--env-file`/`git work tree` in SKILL.md),
+plus the name-only `--env MISTRAL_API_KEY` sentence and the DEBUG-log residual —
+and the documents were then rewritten until the group passed.
+
+- `tests/skills/autonomous-pdd/test-autonomous-pdd.sh`: the three per-document
+  `chat.mistral.ai/code/extensions` assertions became a loop over `SKILL.md`,
+  `README.md` and `references/references.md` that asserts `~/.mistral_key`,
+  `chmod 600`, the key page and **Advanced** in each, and that none of them
+  mentions `env.txt`, `mistral.env`, `--env-file`, `source ~/.mistral*` or
+  `git work tree`. Two further loops assert the name-only
+  `--env MISTRAL_API_KEY` sentence in the SOP and the manual and the honest
+  residuals (`docker inspect`, `/proc/self/environ`, Vibe's `DEBUG logs`) in
+  both. The old `git work tree` and `off disk` assertions are gone; the two
+  "does not overstate" not-grep guards stayed.
+- `skills/autonomous-pdd/SKILL.md`: frontmatter `compatibility` now names
+  `~/.mistral_key` (mode 600); step 1 tells the operator to paste the raw key
+  into `~/.mistral_key` with an editor and `chmod 600` it (nothing sourced or
+  exported), and its constraint checks "the `~/.mistral_key` file"; step 3
+  describes the run directory as `vibe/` plus host-only `params.json`, states
+  the name-only `--env MISTRAL_API_KEY` passthrough, and drops `env.txt` from
+  both constraint bullets; the resume pitfall lists `params.json`/`vibe/`; the
+  API-key-boundary pitfall keeps the `docker inspect`, `/proc/self/environ` and
+  "not unreadable inside the container" honesty, adds the DEBUG-log residual,
+  and says rotation is an edit of the file; the example opens with the
+  `~/.mistral_key` + `chmod 600` step instead of `export MISTRAL_API_KEY`; the
+  `MISTRAL_API_KEY is not set` entry names the file and says to re-run only the
+  launcher; the wrapper-repository `env.txt` section is deleted. 370 lines, so
+  the < 500 rule holds.
+- `skills/autonomous-pdd/README.md`: Requirements describe the raw-key file
+  with the `chmod 600` step and no `source`; the manual-run script block no
+  longer sources anything; "API key boundary" documents the file read, the
+  name-only passthrough, the same dishonest-claim guard rails plus the DEBUG
+  logs, and that nothing needs cleaning up after a run; "Run directory" holds
+  no secret; "Get a Mistral API key" is the four-step editor + `chmod` recipe
+  with the exit-3 failure list; the troubleshooting row names `~/.mistral_key`
+  and a launcher-only re-run.
+- `skills/autonomous-pdd/references/references.md`: the key entry points at the
+  extensions page, `~/.mistral_key` as one raw line, `chmod 600`, and the
+  name-only passthrough.
+
+Deviations and judgement calls:
+
+1. The design asks for `assert_file_not_grep 'env\.txt'` on the three
+   documents; the guard loop also forbids `~/.mistral.env`, `--env-file`,
+   `source ~/.mistral*` and `git work tree`, because those are the same old
+   flow and a partial revert would otherwise pass.
+2. Two new positive honesty guards (`docker inspect`,
+   `/proc/self/environ`, `DEBUG logs`) sit next to the two existing
+   "does not overstate" not-greps: the design forbids both understating and
+   overstating the residual, and only the pair pins both directions.
+3. Grep guards are line-oriented, so one README sentence was re-wrapped to keep
+   `DEBUG logs` on a single line rather than loosening the pattern.
+4. Environment limits: `make` is not installed, so the gates ran through `uvx`
+   (see Step 1's notes); `uvx reuse lint` still fails on the unannotated
+   planning artifacts (Step 5 open item). `validate-skill.py` (which the suite
+   runs, including its Agents Skills spec check via `uvx`) still reports 0
+   errors and 0 warnings after the rewrite.
+5. The branch was rebased onto `6a7d38a` (the merged respawn-limits work)
+   after this step was committed. The only conflict was `SKILL.md`, in two
+   places: the "same parameters" constraint and the drift-guard
+   troubleshooting entry. The base adds the two respawn limits to both
+   sentences; this step removes `env.txt` and the wrapper-work-tree refusal.
+   Resolution keeps both changes ("same branch, budgets, respawn limits, and
+   read-only mount paths", and a generator read list of `params.json` and
+   `vibe/`), and deletes the base's
+   "`env.txt` is not ignored in a wrapping repository" section outright: Step 3
+   removed the generator's write path and its `git work tree`/
+   `.gitignore` guard, so the entry described no code and the step's own doc
+   guards forbid `env.txt`, `git work tree` and `.gitignore` in `SKILL.md`.
+   Suite after the resolution: 986 tests, 0 failures; `validate-skill.py` 0
+   errors, 0 warnings.
+
+Results: `/workspace/tests/run.sh` → `test-autonomous-pdd.sh: 753 tests, 0
+failures` (723 before; +30 doc-guard assertions), `test-validate-skill.sh`
+31/0, `test-compute-diff.sh` 33/0, `test-run-review.sh` 87/0,
+`tests/test-install.sh` still failing only for the missing `make` (42 ×
+rc=127); `uvx ruff check` / `ruff format --check` / `uvx mypy --python-version
+3.11` clean (no Python changed in this step).
+
+Implications for later steps: no skill document mentions `env.txt`,
+`~/.mistral.env`, `--env-file` or the wrapper work tree any more, so Step 5's
+repo-truth edits (`AGENTS.md` point 15, `tests/README.md`, `.agents/summary/*`)
+are the only remaining stale statements; nothing in Step 4 constrains them
+beyond the same facts.
 
 Step 5: repo truth contracts and the full gate run
 

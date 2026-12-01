@@ -345,3 +345,48 @@ Task: `gen_container_config.py` stops touching the key entirely (R3, R6, R9).
   guards can then assert `assert_file_not_grep 'env\.txt'`), and `AGENTS.md`
   point 15 (repo truth) still describes the old file and wrapper guard. The
   only `env.txt` code left is the launcher's Step 2 stale-file removal.
+
+### Implementation step 4 (completed)
+
+Task: the skill's own documents describe the `~/.mistral_key` flow and the
+suite's doc guards pin them (R7, R8, R10).
+
+- `skills/autonomous-pdd/SKILL.md`: `compatibility` names `~/.mistral_key`
+  (mode 600); step 1 tells the operator to paste the raw key into the file with
+  an editor and `chmod 600` it, with nothing sourced or exported; step 3
+  describes `vibe/` + host-only `params.json` and the name-only `--env
+  MISTRAL_API_KEY` passthrough, and its constraints no longer mention
+  `env.txt`; the resume pitfall lists `params.json`/`vibe/`; the API-key
+  boundary keeps `docker inspect`, `/proc/self/environ` and the
+  "not unreadable inside the container" honesty, adds the DEBUG-log residual
+  and says rotation is a file edit; the example opens with the key-file step;
+  the `MISTRAL_API_KEY is not set` entry names the file and a launcher-only
+  re-run; the wrapper-repository `env.txt` section is deleted. 370 lines.
+- `skills/autonomous-pdd/README.md`: Requirements, the manual-run block, "API
+  key boundary", "Run directory", the "Get a Mistral API key" how-to and the
+  troubleshooting row all describe the raw-key file, `chmod 600`, the name-only
+  passthrough, and that nothing is left to clean up; `~/.mistral.env`,
+  `source`, `env.txt`, `--env-file` and the work-tree refusal are gone.
+- `skills/autonomous-pdd/references/references.md`: the key entry names the
+  extensions page, `~/.mistral_key` as one raw line, `chmod 600` and the
+  name-only passthrough.
+- `tests/skills/autonomous-pdd/test-autonomous-pdd.sh`: the doc guards became a
+  per-document loop over the three files asserting `~/.mistral_key`,
+  `chmod 600`, the key page and **Advanced**, and the absence of `env.txt`,
+  `mistral.env`, `--env-file`, `source ~/.mistral*` and `git work tree`; two
+  further loops pin the `--env MISTRAL_API_KEY` sentence and the honesty
+  residuals (`docker inspect`, `/proc/self/environ`, `DEBUG logs`) in the SOP
+  and the manual. The old `git work tree`/`off disk` assertions are gone; the
+  two "does not overstate" not-greps stayed.
+- Results: `/workspace/tests/run.sh` → `test-autonomous-pdd.sh: 753 tests, 0
+  failures` (723 before, +30 guards); other suites unchanged; `test-install.sh`
+  still 42 × rc=127 (absent `make`); ruff/format/mypy clean (no Python
+  changed); `validate-skill.py` reports 0 errors / 0 warnings.
+- Judgement calls: the not-grep loop covers more than the design's `env.txt`
+  (a partial revert of the old flow would otherwise pass); positive honesty
+  guards were added beside the existing "does not overstate" ones so neither
+  direction can regress; one README sentence was re-wrapped to keep `DEBUG
+  logs` on one line instead of loosening the line-oriented grep.
+- For Step 5: only repo-level truth files remain stale (`AGENTS.md` point 15,
+  `tests/README.md`, `.agents/summary/*`); no skill document mentions the old
+  flow any more.

@@ -17,25 +17,22 @@ parsing) lives there.
 - `python3` 3.11+, `git`, Docker, and `ripgrep` on the host.
 - Network access for the image build, the model API, and package installs
   inside the container.
-- A Mistral API key in `MISTRAL_API_KEY`. Get it from
+- A raw Mistral API key in `~/.mistral_key`, mode 600. Get it from
   <https://chat.mistral.ai/code/extensions>: open the page, click
-  **Advanced**, copy the Mistral key, and keep it in `~/.mistral.env` — a
-  dedicated, owner-only key file — instead of a shell rc file or the command
-  line:
+  **Advanced**, copy the Mistral key, and keep it in that owner-only file —
+  not in a shell rc file, not in the shell history, and never in the
+  repository:
 
   ```bash
-  # once: create the file with an editor (so the key never lands in your
-  # shell history) with this one line:
-  #   export MISTRAL_API_KEY=<your key>
-  chmod 600 ~/.mistral.env
-
-  # in every shell that runs the SOP
-  source ~/.mistral.env
+  # once: create the file with an editor, holding the raw key as ONE line,
+  # then lock it down:
+  chmod 600 ~/.mistral_key
   ```
 
-  Mode 600 keeps the key readable only by you; sourcing the file exports it
-  for the SOP scripts and the launcher without leaving it in a world-readable
-  rc file or in the shell history.
+  Nothing is sourced and no `MISTRAL_API_KEY` is exported: the launcher reads
+  the file itself and passes the variable by name (`--env MISTRAL_API_KEY`).
+  Mode 600 keeps the key readable only by you, and rotating it is just an edit
+  of that file.
 
 The source repository should be clean (no uncommitted tracked changes). The
 run image bakes the `pdd`, `ponytail-review`, and `codebase-summary` skills and
@@ -110,8 +107,6 @@ values everywhere. The commands below use `<skill_dir>` for this directory
 `.agents/skills/autonomous-pdd` in an installed project):
 
 ```bash
-source ~/.mistral.env
-
 # 1. Clone or verify the checkout; stdout is the absolute checkout path
 python3 <skill_dir>/scripts/create_project.py \
   --project-git-repo /path/to/repo --project-git-branch feature/login
@@ -230,32 +225,30 @@ Your host user keeps access to those paths.
 
 ### API key boundary
 
-`MISTRAL_API_KEY` reaches the container through a mode-600 `--env-file` whose
-file is never mounted. The key is therefore never a file inside the container
-and never appears in the live-mounted checkout. It is still a container
-process environment variable (Vibe needs it to call the API), so it is visible
-in `docker inspect .Config.Env` to anyone with Docker access, and a shell
-command inside the container can read `/proc/self/environ`. Agent
-instructions keep it out of commits; they are not a cryptographic
-boundary.
+`launch_container.py` reads the raw key from `~/.mistral_key` (mode 600) into
+its own process, and the `docker run` argv carries `--env MISTRAL_API_KEY` (the
+name only), so the docker client resolves the value from the launcher's
+environment. The key therefore never enters the argv, the run directory, or the
+live-mounted checkout, and it is never a file inside the container. It is still
+a container process environment variable (Vibe needs it to call the API), so it
+is visible in `docker inspect .Config.Env` to anyone with Docker access, a shell
+command inside the container can read `/proc/self/environ`, and Vibe's
+DEBUG logs in the mounted run home may capture the request headers. Agent
+instructions keep it out of commits; they are not a cryptographic boundary.
 
-`env.txt` stays on disk until it is changed. Regenerate with a new
-`MISTRAL_API_KEY` to overwrite it, or regenerate with the key unset to remove
-it. After a run, delete `{run_dir}/env.txt` if you want the key off disk;
-rotating the key means regenerating the run configuration with the new key
-exported.
+Nothing in this skill writes the key to disk: `~/.mistral_key` is its only
+home, so there is nothing to clean up after a run. Rotating the key is an edit
+of that file — no run-directory regeneration is needed, because the launcher
+reads it at every launch.
 
 ### Run directory
 
 `{checkout_root}.run/` is a sibling of the checkout, never inside it. Only its
 `vibe/` subtree (config, agent files, Manager prompt, session logs, and
-`export.json`) is mounted at `/home/agent/.vibe`. `env.txt` and the host-only
-`params.json` sit beside it, unmounted, so the key and the parameter record
-cannot leak into the agents' commits. If the run directory would sit inside
-another git work tree and `env.txt` is not ignored there, the generator exits
-2 and removes any existing `env.txt`, naming the fix: add `*.run/` or
-`env.txt` to that repository's `.gitignore`, or move the checkout outside any
-work tree.
+`export.json`) is mounted at `/home/agent/.vibe`. The host-only `params.json`
+sits beside it, unmounted, so the parameter record cannot leak into the agents'
+commits, and the directory holds no secret at all: the key reaches the
+container as `--env MISTRAL_API_KEY` from the launcher's environment.
 
 ## How-to
 
@@ -263,13 +256,14 @@ work tree.
 
 1. Open <https://chat.mistral.ai/code/extensions>.
 2. Click **Advanced**.
-3. Copy the Mistral key into `~/.mistral.env` as
-   `export MISTRAL_API_KEY=<your key>` (create the file with an editor; set
-   `chmod 600 ~/.mistral.env`), and `source ~/.mistral.env` in every shell
-   that runs the SOP.
+3. Copy the Mistral key and paste it into `~/.mistral_key` as a single raw
+   line, created with an editor so it never lands in the shell history.
+4. Run `chmod 600 ~/.mistral_key`.
 
-The generator writes the key to the run directory's `env.txt`; the launcher
-refuses to start without it.
+Nothing is sourced or exported: the launcher reads the file and passes the key
+by name (`--env MISTRAL_API_KEY`). It exits 3 before starting the container
+when the file is missing, unreadable, not mode 600, empty, more than one line,
+or holds a pasted `MISTRAL_API_KEY=…` assignment instead of the raw key.
 
 ### Update the Vibe CLI
 
@@ -323,7 +317,7 @@ docker run --rm --entrypoint cat autonomous-pdd:latest /opt/harness-versions.txt
 | Symptom | Fix |
 | --- | --- |
 | `docker image autonomous-pdd:latest not found` | Run the absolute-path `setup.py` command the launcher prints, then re-run the launcher. Check `docker info` if the build fails. |
-| `MISTRAL_API_KEY is not set` | Get the key from <https://chat.mistral.ai/code/extensions> (**Advanced**), put it in `~/.mistral.env` (mode 600), `source ~/.mistral.env`, re-run the generator, then the launcher. |
+| `MISTRAL_API_KEY is not set` | The launcher found no usable `~/.mistral_key`; the rest of the message names the problem. Get the key from <https://chat.mistral.ai/code/extensions> (**Advanced**), put it in `~/.mistral_key` as one raw line, run `chmod 600 ~/.mistral_key`, then re-run only the launcher. |
 | `checkout_root is dirty` / wrong branch | Commit or stash and re-run, or fix `--checkout-root`. If `{checkout_root}.run/` exists, resume with the launcher only. |
 | `no git identity` | Pass `git_user_name`/`git_user_email`, or configure them in the checkout. |
 | `read_only_mount_paths entry does not exist` | Correct or remove the path; do not substitute an empty placeholder directory. |
