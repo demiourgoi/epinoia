@@ -86,8 +86,8 @@ also copies the skill into a target project without building the image.
 | `max_design_review_rounds` | `5` | Maximum design review rounds |
 | `max_impl_step_review_rounds` | `5` | Maximum code review rounds per implementation step |
 | `max_final_review_rounds` | `3` | Maximum final review rounds |
-| `max_coding_rounds_per_coder` | `2` | Maximum coding rounds per Coder instance before it is respawned with empty context |
-| `max_review_rounds_per_reviewer` | `3` | Maximum review rounds per Reviewer config (basic and advanced count separately) before it is respawned with empty context |
+| `max_coding_rounds_per_coder` | `2` | Maximum coding rounds per Coder instance before it is retired and a fresh instance continues the loop |
+| `max_review_rounds_per_reviewer` | `3` | Maximum review rounds per Reviewer instance before it is retired and a fresh instance of the same config continues the loop (basic and advanced reviewers count separately) |
 | `checkout_root` | `../{repo}-checkouts/{branch}` | Root directory of the local project checkout |
 | `untracked_include` | empty | Comma-separated ignored paths to copy from the source working copy (for example `.local/`) |
 | `untracked_exclude` | empty | Comma-separated untracked paths to exclude from that copy |
@@ -190,12 +190,15 @@ forever.
 
 **Instance respawn.** A long run would otherwise grow one subagent context
 until it degrades, so the Manager retires agents and continues with fresh
-instances: after `max_coding_rounds_per_coder` coding rounds the Coder is
-replaced, and after `max_review_rounds_per_reviewer` review rounds a Reviewer
-config (basic and advanced counted separately) is replaced. The final review
-always starts with a fresh Coder and advanced Reviewer. Nothing passes
-in-context: a fresh instance reads the PDD artifacts plus `git log` in a
-fixed order, and each retirement appends one
+instances: once a Coder instance has served `max_coding_rounds_per_coder`
+coding rounds, and once a Reviewer instance has served
+`max_review_rounds_per_reviewer` review rounds (basic and advanced count
+separately), it is retired and a fresh instance of the same config takes
+over the same loop. A limit therefore bounds one instance, not one loop: the
+loop budgets bound the total, and the loop simply continues across respawns.
+The final review always starts with a fresh Coder and advanced Reviewer.
+Nothing passes in-context: a fresh instance reads the PDD artifacts plus
+`git log` in a fixed order, and each retirement appends one
 `- {agent_config} instance {ordinal} retired after {rounds} round(s)` line to
 the `## Respawn log` section of `summary.md`, so respawns are visible in the
 committed history. The Architect is always spawned twice, once for the

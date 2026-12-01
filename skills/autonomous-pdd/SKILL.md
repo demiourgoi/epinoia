@@ -43,8 +43,8 @@ and relays their results; it does not reimplement them in prose.
 - **max_design_review_rounds** (optional, default: 5): maximum design review rounds.
 - **max_impl_step_review_rounds** (optional, default: 5): maximum code review rounds per implementation step (split between the basic and advanced reviewers).
 - **max_final_review_rounds** (optional, default: 3): maximum final review rounds.
-- **max_coding_rounds_per_coder** (optional, default: 2): maximum coding rounds one Coder instance serves; the Manager retires it and spawns a fresh Coder with empty context when the limit is reached.
-- **max_review_rounds_per_reviewer** (optional, default: 3): maximum review rounds one Reviewer config serves (the basic and advanced reviewers count separately); the Manager retires it and spawns a fresh instance with empty context when the limit is reached.
+- **max_coding_rounds_per_coder** (optional, default: 2): maximum coding rounds one Coder instance serves; when it has served that many, the Manager retires it and spawns a fresh Coder with empty context, which continues the same loop.
+- **max_review_rounds_per_reviewer** (optional, default: 3): maximum review rounds one Reviewer instance serves; when it has served that many, the Manager retires it and spawns a fresh instance of the same config with empty context, which continues the same loop. The basic and advanced reviewers keep separate counters, so each retires on its own.
 - **checkout_root** (optional, default: `../{repo}-checkouts/{branch}` as a sibling of the source repository): root directory of the local project checkout. Required when `project_git_repo` is a remote URL.
 - **untracked_include** (optional, default: empty): comma-separated ignored paths to copy from the source working copy in addition to its untracked files (for example `.local/`).
 - **untracked_exclude** (optional, default: empty): comma-separated untracked paths to exclude from that copy.
@@ -224,10 +224,14 @@ container.
 parameters exactly like the review budgets: they travel through the same
 scaffold, generator, and launcher flags, the same `params.json` record and
 drift guard, and the same container environment, and the Manager enforces
-them from the rendered limits. They are independent of the budgets — a
-review loop may run `max_impl_step_review_rounds` rounds while each reviewer
-config serves at most `max_review_rounds_per_reviewer` of them — so do not
-derive one from the other, and do not change either inside the container.
+them from the rendered limits. Each limit bounds one **instance**, never one
+loop: when an instance has served its limit, the Manager retires it and a
+fresh instance of the same config continues that loop, so the loop budget is
+what bounds the total number of rounds. Under the default
+`max_review_rounds_per_reviewer` of 3, a 5-round design loop is served by an
+advanced-reviewer instance for rounds 1–3 and by a fresh instance for rounds
+4–5. The two limits are independent of the budgets: do not derive one from
+the other, and do not change either inside the container.
 
 ### Resume is launcher-only
 
@@ -375,7 +379,7 @@ material.
 
 Re-run `gen_container_config.py` with the same branch, budgets, respawn
 limits, and read-only paths you pass to the launcher. The drift guard exists
-so an unattended run cannot use two budget sets.
+so an unattended run cannot use two parameter sets.
 
 ### `env.txt` is not ignored in a wrapping repository
 

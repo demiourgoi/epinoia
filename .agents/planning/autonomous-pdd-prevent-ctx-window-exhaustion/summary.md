@@ -727,13 +727,15 @@ marking step 1's REUSE finding closed; this section is appended.
   still true (both instances are the same config in the same phase), and
   redrawing it would give the templates' respawn-annotated diagrams a second
   home. The prose names the split and both limits.
-- `review_notes.md`, `architecture.md`, `index.md`, `dependencies.md`,
-  `codebase_info.md` and `/workspace/AGENTS.md` rules 14-19 were left
-  unchanged because every statement in them is still accurate: the run
-  directory contract, tool policy, Vibe pin, commit grammar, and the
-  "bounded loops, never blocking" invariant did not change; only the
-  parameter set grew. Recorded so a later round does not read the untouched
-  files as an oversight.
+- `review_notes.md`, `architecture.md`, `index.md`, `dependencies.md` and
+  `/workspace/AGENTS.md` rules 14-19 were left unchanged because every
+  statement in them is still accurate: the run directory contract, tool
+  policy, Vibe pin, commit grammar, and the "bounded loops, never blocking"
+  invariant did not change; only the parameter set grew. Recorded so a later
+  round does not read the untouched files as an oversight. `codebase_info.md`
+  was listed here too, but its `.agents/planning/` enumeration was incomplete
+  rather than false; review round 2's optional finding flagged it and the
+  file gained this run's directory (see the round-2 section below).
 - The Manager extension landed as decided: `REUSE.toml`'s first annotation
   block now lists this run's planning directory, `uvx reuse lint` is green
   for the whole repository (284/284 files with copyright and licence
@@ -751,3 +753,48 @@ marking step 1's REUSE finding closed; this section is appended.
   `.agents/summary/{interfaces,data_models,workflows,components}.md`,
   `REUSE.toml`); the hermetic suite stays at 836 assertions with 0 failures,
   as expected for a docs-only step.
+
+## Judgement calls (implementation step 5, review round 2)
+
+Written by the step-5 fix Coder; detail in
+`implementation/step-5-review-v2-rebuttal.md` and the plan's Step 5
+Implementation notes. Both findings (must fix 1 and the optional one) were
+accepted and fixed; nothing was rejected.
+
+- Must fix 1 was right and it was the round's only semantic defect: the new
+  SKILL.md pitfall called the respawn limit a per-config cap ("each reviewer
+  config serves at most `max_review_rounds_per_reviewer` of them"), while
+  rule 3 resets a config's counter at retirement and continues the same loop
+  in a fresh instance. The pitfall now bounds one **instance**, states the
+  continuation, and gives the failing case the review named (defaults: an
+  advanced-reviewer instance for design rounds 1–3, a fresh one for 4–5).
+- Judgement call: the sweep went wider than the pitfall. Five further
+  sentences used the config — not the instance — as the unit, or omitted the
+  continuation (`SKILL.md` parameter entries, `README.md` rows and "Instance
+  respawn" paragraph, `workflows.md` §9.3, `interfaces.md` env row), and
+  `components.md` gained an explicit "(a limit bounds one instance, not a
+  loop)". All are unit corrections plus one clause, not restructurings, so no
+  new documentation surface was invented and no section grew a second home
+  for rule 3. `data_models.md` needed no change.
+- Judgement call: the optional finding was fixed instead of deferred, since
+  the delegation allowed a one-line change in the same file family.
+  `codebase_info.md`'s `.agents/planning/` enumeration now lists this run's
+  directory. That means the earlier step-5 bullet in this file that called
+  `codebase_info.md` "still accurate" was incomplete; the correction is
+  recorded in the plan notes as well.
+- Judgement call: no template, script, or test was touched. The rendered
+  agent files already teach the correct model (rule 3 plus the "Respawn
+  limits" line), the hermetic suite pins them, and a docs-only round needs no
+  fixture regeneration — so the golden fixtures stay byte-identical and the
+  suite stays at 836 assertions.
+- Gates after the fix: `validate-skill.py skills/autonomous-pdd` exit 0
+  (0/0; `SKILL.md` 389 lines); `tests/run.sh` unchanged (autonomous-pdd
+  836/0, validate-skill 31/0, compute-diff 33/0, run-review 87/0,
+  `test-install.sh` 42/54 on the missing `make`); `reuse lint` via
+  `--from 'reuse[charset-normalizer]'` 287/287 files, REUSE 3.3, exit 0. The
+  plain `uvx reuse lint` still cannot start here (no system `file`), the
+  recorded sandbox gap. `--e2e` was not run and no live result is claimed.
+- No remaining risk beyond the standing one: the live respawn behaviour is
+  still only exercised by the `--e2e` suite (no Docker or API key here), so
+  the corrected wording is verified against rule 3 and the golden fixtures,
+  not against a live session.

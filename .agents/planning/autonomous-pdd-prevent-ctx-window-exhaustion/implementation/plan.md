@@ -955,11 +955,52 @@ extension; deviations are recorded below.
      placeholders verbatim
      (`- {agent_config} instance {ordinal} retired after {rounds} round(s)`)
      so a reader can grep the templates for the same string.
+- **Review round 2 (`Verdict: fix 1`).** Accepted and fixed; nothing
+  rejected. The pitfall was the only sentence in the manuals that treated a
+  respawn limit as a per-config cap, which rule 3 contradicts: the counter is
+  per config, retirement resets it, and a fresh instance continues the same
+  loop, so under the documented defaults a 5-round design loop is served by
+  an advanced-reviewer instance for rounds 1-3 and a fresh one for 4-5.
+  - `SKILL.md`'s "Instance respawn limits are parameters" now bounds one
+    **instance**, says a fresh instance of the same config continues the
+    loop, and names that concrete default case; the sibling drift-guard entry
+    now says "two parameter sets" (was "two budget sets").
+  - The wider sweep the review asked for corrected the unit, or added the
+    continuation, in five more places: `SKILL.md`'s two parameter entries,
+    `README.md`'s two parameter rows, `README.md`'s "Instance respawn"
+    paragraph, `workflows.md` §9.3, and `interfaces.md`'s env row;
+    `components.md` gained "(a limit bounds one instance, not a loop)".
+    `data_models.md` needed no change (it names the keys as instance respawn
+    limits and states no bound).
+  - Proof: `rg -n -i 'at most|no more than|capped|cap the|limits the
+    number|serves at most|config serves|per config|per-config'` over the
+    seven documentation files returns five hits — four skill-metadata
+    character limits (`data_models.md`, `interfaces.md`) and the new correct
+    `components.md` parenthetical — with zero in `SKILL.md`, `README.md` and
+    `workflows.md`.
+  - The optional finding was fixed rather than deferred: `codebase_info.md`'s
+    `.agents/planning/` enumeration now lists this run's directory (one line,
+    same `.agents/summary/` family). The step-5 judgement-call bullet in
+    `summary.md` that wrote that file off as "still accurate" was incomplete;
+    it is corrected there, and this bullet records the change.
+  - Gates after the fix: `validate-skill.py skills/autonomous-pdd` exit 0
+    (0 errors, 0 warnings; `SKILL.md` 389 lines); `tests/run.sh` unchanged —
+    `test-autonomous-pdd.sh` 836/0, `test-validate-skill.sh` 31/0,
+    `test-compute-diff.sh` 33/0, `test-run-review.sh` 87/0,
+    `tests/test-install.sh` 42/54 on the missing `make`; `uvx --cache-dir
+    /workspace/.local/uv-cache` with `--from 'reuse[charset-normalizer]'
+    reuse lint` reports 287/287 files, REUSE 3.3, exit 0 (the count grew with
+    this round's review and rebuttal files).
+  - No script, template or test changed this round, so the golden fixtures
+    stay byte-identical and were not regenerated; `--e2e` was not run (no
+    Docker, no `MISTRAL_API_KEY`) and no live result is claimed.
 - Implications for later steps: Step 6 is docs-free. If a template or a
-  parameter changes again, `SKILL.md`, `README.md` and the four
+  parameter changes again, `SKILL.md`, `README.md` and the five
   knowledge-base files are the surfaces to revisit; the two manuals now
   describe rule 7's observable output, so a later change to that rule must
-  update them in the same step.
+  update them in the same step. The respawn limits are per-instance bounds:
+  any future sentence that calls them per-config or per-loop contradicts
+  rule 3 and the review that closed this step.
 
 ## Step 6: end-to-end wiring demo with the real scripts
 

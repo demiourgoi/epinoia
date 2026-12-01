@@ -268,7 +268,7 @@ Vibe prefixes MCP tools with the server name (`aletheia_edit`), so the built-ins
 | `PDD_PROJECT_DIR`, `PDD_CHECKOUT`, `PDD_BRANCH` | Container session paths |
 | `PDD_RO_PATHS` | Comma-separated read-only reference directories; each becomes an `--add-dir` grant |
 | `PDD_MAX_DESIGN_REVIEW_ROUNDS`, `PDD_MAX_IMPL_STEP_REVIEW_ROUNDS`, `PDD_MAX_FINAL_REVIEW_ROUNDS` | Review budgets passed to the Manager |
-| `PDD_MAX_CODING_ROUNDS_PER_CODER`, `PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER` | Instance respawn limits passed to the Manager (coding rounds per Coder, review rounds per Reviewer config) |
+| `PDD_MAX_CODING_ROUNDS_PER_CODER`, `PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER` | Instance respawn limits passed to the Manager (rounds one Coder or Reviewer instance serves before it is retired; the basic and advanced reviewers count separately) |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | Commit identity fallback set by `launch_container.py` |
 | `VIBE_VERSION` | Docker build arg pinning the Vibe CLI |
 | `E2E_TIMEOUT_SECS`, `E2E_KEEP_CONTAINER` | autonomous-pdd live suite wall-clock bound and container cleanup |
