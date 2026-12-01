@@ -1041,8 +1041,9 @@ shipped scripts, captured under the gitignored
 `/workspace/.local/step6-demo/evidence/`.
 
 - Demo driver (repeatable, gitignored): `python3
-  /workspace/.local/step6-demo/run_demo.py` — **82 checks, 0 failures**
-  (`evidence/report.txt`). It builds a scratch source repo plus a clone on
+  /workspace/.local/step6-demo/run_demo.py` — **87 checks, 0 failures**
+  (`evidence/report.txt`; 82 at the step's first commit, see the review-round
+  bullet). It builds a scratch source repo plus a clone on
   branch `feature/demo6` under `/workspace/.local/step6-demo/`, a stub
   `docker` in `…/bin` shaped like the hermetic suite's (logs its argv to
   `$DOCKER_STUB_LOG`, answers `image`, `ps`, `run`), and runs the real scripts
@@ -1062,9 +1063,14 @@ shipped scripts, captured under the gitignored
   allows, which keeps the demo to exactly the inputs the three scripts read.
 - scaffold → printed setup commit: `scaffold_pdd.py` exited 0 and printed
   `PDD project setup for feature/demo6`; the demo made that commit
-  (`git add -A`, `git commit -qm "<printed message>"`), and
-  `git log -1 --format=%s` is `5ed3ae3 PDD project setup for
-  feature/demo6` on a clean tree. Scratch `summary.md` lines 10-11 read
+  (`git add -A`, `git commit -qm "<printed message>"`) and asserts the
+  resulting HEAD subject equals the printed message. `evidence/setup-commit.txt`
+  records the driver's `git log -1 --format='%h %s'` output —
+  `<short-hash> PDD project setup for feature/demo6`, where the short hash is
+  run-specific because the driver re-clones the scratch checkout on every run
+  — followed by `(clean tree)`, the driver's checked
+  `git status --porcelain` result after the commit. Scratch `summary.md` lines
+  10-11 read
   `- max_coding_rounds_per_coder: 4` and
   `- max_review_rounds_per_reviewer: 2`.
 - generator: `gen_container_config.py` exited 0; `checkout.run/params.json`
@@ -1089,8 +1095,11 @@ shipped scripts, captured under the gitignored
   ordinals`, `Counters`, `Retirement`, `Fresh final-review pair`, `Handover`,
   `Review-trail naming`, `On-disk trace`), the log line format
   `- {agent_config} instance {ordinal} retired after {rounds} round(s)`, the
-  `## Respawn log` section, both rendered limits inside the protocol and the
-  phase-6 `from disk` re-read rule. Only the prompt heads the subsection
+  `## Respawn log` section, the retirement rule's own limit wording
+  ("2 review round(s) for each reviewer" and "4 coding round(s) for
+  `pdd-coder`"), and both halves of the phase-6 re-read rule ("Re-read the
+  latest `design/detailed-design.md` and" / "`implementation/plan.md` from
+  disk before writing `## PR summary`"). Only the prompt heads the subsection
   (`### Instance respawn protocol (rules 1-7)`); the agent file distributes
   the same rules over Steps 1-6, as Step 3 deviation 1 records. The two
   extracted `mermaid` blocks are byte-identical and carry all four respawn
@@ -1119,10 +1128,14 @@ shipped scripts, captured under the gitignored
   on that gap only. Also green: `python3
   .agents/skills/agent-sop-author/validate-skill.py skills/autonomous-pdd`
   (exit 0, 0 errors, 0 warnings) and `reuse lint` via `--from
-  'reuse[charset-normalizer]'` (288/288 files, REUSE 3.3, exit 0).
-- Fixes needed: none. The three first-run FAILs were bugs in the demo
-  driver's own check patterns, corrected in the driver and never in the
-  repository: (1) the drift detail pattern had the two values crossed
+  'reuse[charset-normalizer]'` (288/288 files, REUSE 3.3, exit 0; 290/290
+  after this round's review and rebuttal files, see the review-round
+  bullet).
+- Repository fixes needed: none (the review round below corrects these notes
+  and the driver's evidence, not the repository). The three first-run FAILs
+  were bugs in the demo driver's own check patterns, corrected in the driver
+  and never in the repository: (1) the drift detail pattern had the two values
+  crossed
   (`3 != 2`) instead of the script's generated-vs-given order (`2 != 3`);
   (2) `Instance respawn protocol` was required in the agent file, which by
   design distributes the rules over Steps 1-6 (Step 3 deviation 1); (3) the
@@ -1141,3 +1154,62 @@ shipped scripts, captured under the gitignored
   reproduce this evidence with the single driver command above (the driver
   itself is gitignored, so the command and the evidence paths are recorded
   here rather than in a committed file).
+- Review round 1 fix (basic Reviewer, must fix 1 and optional 2 both accepted;
+  detail in `implementation/step-6-review-v1-rebuttal.md`). No repository file
+  changed in this round either — the fixes are in the gitignored demo driver
+  and in these notes.
+  - must fix 1 (the scaffold bullet cited a commit hash that no evidence file
+    held): correct on both counts. The old sentence quoted the demo's first-run
+    hash, but `git log -1 --format=%s` prints the subject only and the driver
+    re-clones the scratch checkout on every run, so a short hash is
+    run-specific and could never be reproduced by the command the notes tell
+    the final review to run; "on a clean tree" was likewise not asserted
+    anywhere. Fixed at both ends: `run_demo.py` now records
+    `git log -1 --format='%h %s'` plus the checked `git status --porcelain`
+    result into `evidence/setup-commit.txt`, asserts the HEAD subject equals
+    the printed commit message, and asserts the clean tree as its own check;
+    the bullet above now quotes the captured subject, points at that evidence
+    file and marks the short hash run-specific. No count is left stale: the
+    report grew 82 → 87 with the two new checks plus the two splits in the
+    bullet below.
+  - optional 2 accepted and fixed rather than justified: the two manager
+    checks were whole-file searches whose names claimed a section, so a
+    template that dropped the limits from the retirement rule (they survive in
+    the `Respawn limits:` bullet) or reworded the closing summary (other
+    sentences still say "from disk") would have kept the report at 0 failures.
+    They are now line-bound to the facts, mirroring the hermetic suite's
+    patterns: the retirement rule's own wording ("2 review round(s) for each
+    reviewer", "4 coding round(s) for `pdd-coder`") and both halves of the
+    phase-6 re-read rule ("Re-read the latest `design/detailed-design.md`
+    and", "`implementation/plan.md` from disk before writing `## PR
+    summary`"), in both manager files.
+  - Negative control for that fix, using the review's own concrete failing
+    cases: `python3 .local/step6-demo/negative_control.py` mutates only the
+    rendered scratch files (the reviewer limit replaced inside the prompt's
+    retirement rule, "from disk" dropped from the prompt's plan re-read,
+    "re-read the latest design" reworded in the agent file), restores them
+    afterwards and re-runs the checks in the driver's `STEP6_CHECK_ONLY=1`
+    mode: exactly those three checks failed and no other did — `60 checks, 3
+    failures`, `evidence/mutation-report.txt` — and the full run after the
+    restore is 87/0 again.
+  - Re-verified in this round: `python3 .local/step6-demo/verify_notes.py`
+    asserts every hash, count and quoted line above against the evidence files
+    mechanically — `85 claims, 0 failures`, covering the two `summary.md` lines
+    and their byte-equality with the scratch file, both `params.json` keys and
+    its byte-equality with the run directory, both env-table rows with their
+    meaning text, both `-e` flags, the six files' two limit sentences plus the
+    handover list and its nine items, the seven rule names, the log-line
+    format, the two mermaid blocks' "byte-identical" claim, the drift message
+    and the `image inspect`-only stub log, and the 87/0 and 60/3 report totals.
+    It also pins the gate numbers below from `evidence/gates.txt`. No other
+    hash appears in these notes.
+  - Gates re-run after the fix (all unchanged from the step, since no
+    repository file changed; the verdicts are captured in
+    `evidence/gates.txt`): `tests/run.sh` → 4 of 5 suites green
+    (`test-autonomous-pdd.sh` 836/0, validate-skill 31/0, compute-diff 33/0,
+    run-review 87/0), `tests/test-install.sh` still 42/54 on the missing
+    `make`; ruff check, `ruff format --check` and mypy 3.11 clean; the driver
+    re-run three times at 87/0 (the last full run rewrote the evidence this
+    section cites); `validate-skill.py` exit 0; `reuse lint` 290/290 files
+    compliant (the count grows with every review and rebuttal file; it was
+    288/288 when the step's notes were first written).
