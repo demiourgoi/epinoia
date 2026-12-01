@@ -95,6 +95,26 @@ the research notes where they changed a recorded decision):
 Design review round 2 shipped the design (verdict: Ship, recorded in
 `design/detailed-design-review-v2.md`).
 
+### Mermaid lint of the planning documents
+
+The planning documents were checked with `mermaid-lint`. The live documents
+(`design/detailed-design.md` and the four research notes that carry diagrams)
+now lint clean; the syntax errors in `design/detailed-design.md` were fixed
+without changing any statement — a `{checkout_root}` label quoted so `{` is
+text rather than a shape token, a `;` inside a sequence message replaced by a
+comma, a label containing `(` quoted, and `/proc/<pid>/environ` in a sequence
+message rewritten to `/proc/PID/environ` (the angle brackets parsed as an HTML
+tag). One research note (`research/existing-code.md`) had the same `;`-in-a-
+message defect and was fixed the same way.
+
+`design/detailed-design-r1.md` is deliberately **not** fixed: it is the
+byte-identical archive of the pre-revision design (see above and the round-1
+rebuttal), and review round 2 used its diff against the revised design as
+evidence. It carries the same three pre-existing mermaid syntax errors and
+will keep reporting them; that is a known limitation of the archive, not a
+defect introduced by this change. The same errors existed in the pre-revision
+design before any of this work.
+
 ### Implementation plan phase (completed)
 
 `implementation/plan.md` decomposes the shipped design into 5 incremental

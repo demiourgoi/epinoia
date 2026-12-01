@@ -130,9 +130,9 @@ option list):
 flowchart TB
     subgraph Host
         Op[Operator: creates ~/.mistral_key<br/>raw key, one line, chmod 600]
-        Gen[gen_container_config.py<br/>writes {checkout_root}.run/:<br/>vibe/ + params.json only<br/>never reads the key]
+        Gen["gen_container_config.py<br/>writes {checkout_root}.run/:<br/>vibe/ + params.json only<br/>never reads the key"]
         L[launch_container.py<br/>validates ~/.mistral_key mode 600<br/>os.environ MISTRAL_API_KEY = key<br/>docker run --env MISTRAL_API_KEY ...]
-        RunDir[{checkout_root}.run/<br/>vibe/ mounted, params.json host-only<br/>NO env.txt, no secret file]
+        RunDir["{checkout_root}.run/<br/>vibe/ mounted, params.json host-only<br/>NO env.txt, no secret file"]
         KF[~/.mistral_key mode 600<br/>only on-disk copy of the key]
     end
     subgraph Docker
@@ -164,13 +164,13 @@ sequenceDiagram
     participant L as launch_container.py
     participant D as docker CLI process<br/>(inherits launcher env)
     participant C as container process env<br/>(Vibe reads MISTRAL_API_KEY)
-    Op->>KF: editor: raw key, one line; chmod 600
+    Op->>KF: editor: raw key, one line, then chmod 600
     L->>KF: exists? regular? mode==600? read, strip
     alt any validation fails
         L-->>Op: stderr "launch_container.py: ..." + exit 3
     end
     L->>L: os.environ["MISTRAL_API_KEY"] = key
-    L->>D: argv: docker run --env MISTRAL_API_KEY -e PDD_* ...<br/>(value NOT in argv; visible only in /proc/<pid>/environ of L and D, same uid/root)
+    L->>D: argv: docker run --env MISTRAL_API_KEY -e PDD_* ...<br/>value NOT in argv, visible only in /proc/PID/environ of L and D (same uid/root)
     D->>C: Config.Env gains MISTRAL_API_KEY<br/>(docker inspect .Config.Env and /proc/self/environ exposure: accepted, documented)
     Note over KF: the only intentional on-disk copy of the key
     Note over C: run dir, checkout, docker argv, image, git history: no key written by this change<br/>(Vibe DEBUG logs in the mounted vibe home remain the accepted residual, R8)
@@ -182,7 +182,7 @@ sequenceDiagram
 flowchart LR
     subgraph scripts[skills/autonomous-pdd/scripts]
         GEN[gen_container_config.py<br/>run dir: vibe/ + params.json<br/>stale env.txt cleanup on regen]
-        LAU[launch_container.py<br/>load_mistral_api_key(): validate ~/.mistral_key<br/>--env MISTRAL_API_KEY passthrough<br/>stale env.txt removal, drift guard, report]
+        LAU["launch_container.py<br/>load_mistral_api_key(): validate ~/.mistral_key<br/>--env MISTRAL_API_KEY passthrough<br/>stale env.txt removal, drift guard, report"]
         RC[run_config.py<br/>run dir/mount/env-var contract<br/>unchanged]
     end
     GEN -->|writes| RD[(run dir)]

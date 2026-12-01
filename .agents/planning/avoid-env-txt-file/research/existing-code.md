@@ -56,7 +56,7 @@ sequenceDiagram
     participant L as launch_container.py
     participant D as docker CLI
     participant C as container (Vibe)
-    Op->>Gen: export MISTRAL_API_KEY=<key>; run generator
+    Op->>Gen: export MISTRAL_API_KEY=<key>, then run generator
     Gen->>Run: write env.txt (mode 600, MISTRAL_API_KEY=<key>)
     Gen->>Run: write params.json + vibe/
     Op->>L: run launcher
