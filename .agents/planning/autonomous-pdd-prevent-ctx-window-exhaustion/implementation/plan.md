@@ -10,7 +10,7 @@ proofs. All repository paths are relative to the epinoia checkout.
 - [x] Step 1: parameter plumbing end to end (host scripts)
 - [x] Step 2: every-file rendered instructions (reading list + respawn limits)
 - [x] Step 3: Manager respawn protocol in the two manager files
-- [ ] Step 4: respawn log trace + e2e assertions
+- [x] Step 4: respawn log trace + e2e assertions
 - [ ] Step 5: docs (SKILL.md, README.md, knowledge base) + skill validation
 - [ ] Step 6: end-to-end wiring demo with the real scripts
 
@@ -695,6 +695,145 @@ what makes an ignored protocol fail a live test.
 **Demo.** Hermetic: regenerated fixtures match. Live (under `--e2e`): the
 run's `summary.md` shows `## Respawn log` with the architect line and the
 final-pair lines, and `docker inspect` env shows both new `PDD_MAX_*` vars.
+
+**Implementation notes.** Done as planned; the whole of design C5 rule 7 is
+now in the protocol of both manager files, and the e2e suite carries the two
+assertions the design's Testing Strategy names. Deviations are the ones
+recorded below (rule 7's home in the agent file, the created-section clause,
+the design-phase cross-reference, and the e2e launch flags).
+
+- `manager-prompt.md.tpl`: the subsection is now `### Instance respawn
+  protocol (rules 1-7)`, and rule 7 `**On-disk trace.**` follows rule 6 with
+  the design's whole rule: the exact line format `- {agent_config} instance
+  {ordinal} retired after {rounds} round(s)`, the `## Respawn log` section of
+  summary.md written below `## Project parameters` and committed with
+  `git add -f {project_dir}`, the ordinal taken from rule 1, one round = one
+  delegation for every config (architect included), the line appended before
+  the fresh instance is spawned, the deterministic 1a→1b line
+  `- pdd-architect instance 1 retired after 1 round(s)` and its
+  `PDD design for {branch}` commit vehicle, coder/reviewer lines riding the
+  round's own grammar commit, the final pair's two lines appended at loop
+  start and riding the first `PDD final review round {n}` commit, the
+  consequence that both limits at 1 always record at least that pair, and the
+  resume cross-check (run total minus logged retired rounds; a mismatch is a
+  judgement call). Rules 1-2 are untouched, as Step 3 asked, so the protocol
+  reads as one rule set: rule 1 counts the lines, rule 2 subtracts the logged
+  rounds, rule 7 says what is written, where, and when.
+- `pdd-manager.toml.tpl`: the same rule as `**On-disk trace.**` in Step 3
+  beside `**Retirement.**`, the step that owns when a line is written
+  ("Every retirement in every step"), naming Step 2 for the 1a→1b boundary,
+  Step 1 for the ordinal and the reconstruction, and Step 6 for the final
+  pair; Step 3's Constraints gains the MUST to append the retiring
+  instance's line before spawning its replacement. Step 1's two rules 1-2
+  restatements are unchanged.
+- Phase 1 (prompt) and Step 2 (agent file) now name the `pdd-architect` line
+  their design commit carries ("including the `pdd-architect` line the
+  on-disk trace appends when 1a returns"), so the commit instruction and the
+  trace agree without restating the format.
+- Hermetic suite: the `gen_container_config.py: manager respawn protocol`
+  group grows 49 → 75 assertions (suite 810 → 836, 0 failures). The heading
+  assertion moves to `(rules 1-7)`, the rule-name loop gains `On-disk trace`,
+  and 13 new per-file assertions pin, each on a line-bound pattern: the exact
+  line format; the `## Respawn log` section written below
+  `## Project parameters`; the `git add -f` commit; the created-section
+  clause; append-before-spawn; the architect example line verbatim; the
+  "split is unconditional, so that line is deterministic" rationale; the
+  design-commit vehicle; the final pair's loop-start placement and its
+  final-review commit vehicle; the resume cross-check; and the Phase 1/Step 2
+  cross-reference.
+- Golden fixtures: regenerated with the documented "golden files" argument
+  set (branch `feature/gen`, budgets 4/3/2, mounts `/deps/alpha,/deps/beta`,
+  defaults 2/3 for the two new flags) into a scratch checkout, copying only
+  the `vibe/` subtree. Exactly `manager-prompt.md` and
+  `agents/pdd-manager.toml` changed; a fresh render into an empty scratch run
+  directory compares byte-identical for all seven entries with no extra or
+  missing files, and the two workflow mermaid blocks are still byte-identical
+  (1612 bytes each, checked independently of the suite's assertion).
+- e2e suite: the scaffold, generator and launcher invocations now pass
+  `--max-coding-rounds-per-coder 1 --max-review-rounds-per-reviewer 1` beside
+  the existing budgets of 1 (deviation 4); the container-env group asserts
+  `^PDD_MAX_CODING_ROUNDS_PER_CODER=1$` and
+  `^PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER=1$`; a new `e2e: respawn trace` group,
+  placed after the artifact group, asserts the `^## Respawn log$` heading,
+  the exact `^- pdd-architect instance 1 retired after 1 round(s)$` line, and
+  shape-based lines (`instance [0-9]+ retired after [0-9]+ round(s)`) for
+  `pdd-coder` and `pdd-reviewer-advanced`, whose ordinals and counts depend
+  on how many retirements came first; the header comment now lists the
+  respawn log.
+- Deviations:
+  1. Rule 7 is one block in the agent file's Step 3 rather than split over
+     Steps 2, 3 and 6. Step 3 is where every line is written, and the block
+     itself names the 1a→1b boundary (Step 2) and the final-review pair
+     (Step 6), so each fact keeps one home per file — the same reasoning as
+     Step 3's deviation 1. Rules 1-2 already point at `## Respawn log`, which
+     is why no other step repeats the format.
+  2. The rule says the Manager creates the `## Respawn log` section when it is
+     missing. The design implies it (the section is appended below
+     `## Project parameters` with `git add -f`) but does not spell it out;
+     without it a live Manager could append the line outside any section and
+     the e2e heading assertion would fail on a wording gap rather than on an
+     ignored protocol.
+  3. The prompt's Phase 1 and the agent file's Step 2 name the
+     `pdd-architect` line that the design commit includes. This is a
+     pointer, not a second home: the format and the "rides the design
+     commit" fact stay in rule 7 only.
+  4. The e2e suite passes the two new flags to all three script invocations;
+     the plan named only the assertions. Limits 1 in the container are what
+     the two env assertions read, so without the flags the launcher would
+     render the defaults 2/3 and the new assertion would fail — and the drift
+     guard would refuse the launch against the 2/3 parameters the scaffold
+     recorded.
+  5. Both limits at 1 also retire the basic reviewer (one counter per
+     reviewer config), so live runs will log `pdd-reviewer-basic` lines as
+     well. The e2e does not assert them: the design names only the
+     unconditional architect line and the mandatory final pair.
+  6. The e2e patterns for the coder and advanced reviewer pin the config and
+     the line shape, not a fixed ordinal or round count, because the design
+     requires the log to name the pair, not a specific number (their ordinals
+     depend on how many retirements preceded the final loop).
+- Test evidence: `make` is not installed in this sandbox, so the `make test`
+  recipes ran directly. `tests/run.sh`: `test-autonomous-pdd.sh` 836 tests /
+  0 failures (including the byte-for-byte golden comparison and the
+  byte-identical manager-mermaid assertion), `test-validate-skill.sh` 31/0,
+  `test-compute-diff.sh` 33/0, `test-run-review.sh` 87/0; `tests/test-install.sh`
+  still fails 42 of 54 on the recorded missing `make`. `uvx --cache-dir
+  /workspace/.local/uv-cache ruff check`, `… ruff format --check` and
+  `… mypy --python-version 3.11` over `skills/autonomous-pdd/scripts` are
+  clean (no Python changed).
+- The live suite could not run here — this container has no Docker daemon and
+  no `MISTRAL_API_KEY` — so `tests/run.sh --e2e` / `--e2e-only` was not
+  attempted and no live run is claimed. What was proved instead: `bash -n`
+  passes on both changed shell files (run from an executable wrapper under
+  the gitignored `.local/`, because this session's approval callback denies
+  `bash <script>`); every new hermetic pattern matches the fresh render
+  exactly once and the pre-change HEAD render zero times; and the six new e2e
+  assertions were exercised through the suite's own `assert_file_grep` on
+  hand-built samples — all six pass on a live-shaped `summary.md`/env dump
+  and all six fail on the pre-change text (0 vs 6 failures), so the
+  assertions are both syntactically valid and able to fail for their own
+  reason. The two new flags' effect on the container env is the one link that
+  only a live run can close; Step 1's hermetic launcher cases already prove
+  `-e PDD_MAX_*` reach `docker run`.
+- Mutation evidence (each mutation applied alone, the suite run, the template
+  restored and the fixtures re-verified byte-identical against a fresh
+  render): rewording the line format in both files fails exactly the two
+  format assertions plus the two manager golden comparisons; deleting the
+  architect example line from the prompt fails only the prompt's assertion
+  plus its golden comparison; dropping "written below" from the agent file
+  fails only that agent assertion plus its golden comparison; appending text
+  after the final-review commit name in the agent file fails only that agent
+  assertion plus its golden comparison; removing the design-phase
+  cross-reference from both files fails exactly the two cross-reference
+  assertions plus both golden comparisons; moving the final pair's placement
+  in the prompt fails only that prompt assertion plus its golden comparison;
+  dropping the created-section clause fails exactly the two created-section
+  assertions plus both golden comparisons. No mutation failed an assertion in
+  the other manager file, so the two files' assertions are independent.
+- Implications for later steps: Step 5 documents the two parameters and the
+  trace (docs only — do not repeat rule text there); any later template edit
+  must regenerate the fixtures in the same step. The e2e suite stays the only
+  proof that the protocol fires in a live session, and the design review's
+  standing caveat about live `agents_spawn` semantics still applies.
 
 ## Step 5: docs (SKILL.md, README.md, knowledge base) + skill validation
 

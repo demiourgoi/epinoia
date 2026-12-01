@@ -1131,7 +1131,7 @@ assert_file_grep 'reconstruct step m and round n from the plan' \
 
 group "gen_container_config.py: manager respawn protocol"
 
-# Design C5 rules 1-6 plus C3's Phase 1 split and Phase 6 re-read rule land in
+# Design C5 rules 1-7 plus C3's Phase 1 split and Phase 6 re-read rule land in
 # both manager files: the prompt in its "Instance respawn protocol"
 # subsection, the agent file in the named steps that own each rule. Each rule
 # keeps its own bold name in both files, so a dropped or renamed rule fails
@@ -1140,13 +1140,14 @@ group "gen_container_config.py: manager respawn protocol"
 # pins the limits themselves, and these pin the numbers inside the rule that
 # applies them.
 GC_PROMPT="$GC_RUN/vibe/manager-prompt.md"
-assert_file_grep '^### Instance respawn protocol \(rules 1-6\)$' "$GC_PROMPT" \
+assert_file_grep '^### Instance respawn protocol \(rules 1-7\)$' "$GC_PROMPT" \
     "the manager prompt has the instance respawn protocol subsection"
 
 for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
     MANAGER_FILE="$GC_RUN/vibe/$MANAGER_NAME"
     for RULE in 'Instance naming and ordinals' 'Counters' 'Retirement' \
-        'Fresh final-review pair' 'Handover' 'Review-trail naming'; do
+        'Fresh final-review pair' 'Handover' 'Review-trail naming' \
+        'On-disk trace'; do
         assert_file_grep "\*\*$RULE\.\*\*" "$MANAGER_FILE" \
             "$MANAGER_NAME carries the $RULE rule"
     done
@@ -1174,6 +1175,11 @@ for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
         "$MANAGER_NAME names delegation 1b as architect instance 2"
     assert_file_grep 'once, after 1b returns' "$MANAGER_FILE" \
         "$MANAGER_NAME commits the design once, after delegation 1b"
+    # The design commit is where rule 7's architect line lands, and Phase 1 /
+    # Step 2 is where the commit is made: saying so there is what keeps the
+    # line from falling between the two delegations that share the commit.
+    assert_file_grep 'including the .pdd-architect. line the on-disk trace' \
+        "$MANAGER_FILE" "$MANAGER_NAME commits the architect line with the design"
     # The general resume rule ("finish the interrupted round and commit it with
     # that phase's message") must carve the design phase out where it lives:
     # the design phase's message is the very commit Phase 1/Step 2 forbids
@@ -1187,6 +1193,45 @@ for MANAGER_NAME in manager-prompt.md agents/pdd-manager.toml; do
     # respawned at the limits would never start the final review fresh.
     assert_file_grep 'fresh .pdd-coder. and' "$MANAGER_FILE" \
         "$MANAGER_NAME spawns the fresh Coder for the final review"
+    # Rule 7 (C5): the on-disk `## Respawn log` trace. Every retirement and
+    # respawn appends one line to summary.md in the exact format below, before
+    # the fresh instance is spawned — the log is what makes rule 1's ordinals
+    # and rule 2's since-last-respawn subtraction reconstructable on resume,
+    # and what makes an ignored protocol fail the live suite. The format is
+    # pinned verbatim: a Manager copying a reworded format writes lines
+    # nothing can parse.
+    LOG_FORMAT='`- \{agent_config\} instance \{ordinal\} retired after \{rounds\} round\(s\)`'
+    assert_file_grep "$LOG_FORMAT" "$MANAGER_FILE" \
+        "$MANAGER_NAME pins the respawn-log line format"
+    assert_file_grep '.## Respawn log. section of summary.md, written below' \
+        "$MANAGER_FILE" "$MANAGER_NAME writes the respawn log below the parameters"
+    assert_file_grep '.## Project parameters. and committed with .git add -f' \
+        "$MANAGER_FILE" "$MANAGER_NAME commits the respawn log like the parameters"
+    # The section is the Manager's to create: the live suite asserts the
+    # heading, and a line appended outside any section would not exist once a
+    # human reads summary.md.
+    assert_file_grep 'creating that section if it is missing' "$MANAGER_FILE" \
+        "$MANAGER_NAME creates the respawn-log section when it is missing"
+    assert_file_grep 'Append the line before the fresh' "$MANAGER_FILE" \
+        "$MANAGER_NAME appends the log line before spawning the replacement"
+    # The architect's 1a→1b retirement is the line every live run must record:
+    # it is deterministic because the split is unconditional, and it rides the
+    # design commit Phase 1 / Step 2 makes.
+    assert_file_grep '`- pdd-architect instance 1 retired after 1 round\(s\)`' \
+        "$MANAGER_FILE" "$MANAGER_NAME logs the architect 1a retirement"
+    assert_file_grep 'The split is unconditional, so that line is deterministic' \
+        "$MANAGER_FILE" "$MANAGER_NAME makes the architect line deterministic"
+    assert_file_grep 'and rides the design commit .PDD design for feature/gen.' \
+        "$MANAGER_FILE" "$MANAGER_NAME rides the design commit with the architect line"
+    # The final-review fresh pair (rule 4) is the other set of lines that is
+    # mandatory at both limits 1: appended at loop start, they ride the first
+    # final-review commit, so every run's log names the pair.
+    assert_file_grep 'lines are appended at loop start and ride the first' \
+        "$MANAGER_FILE" "$MANAGER_NAME appends the final pair's lines at loop start"
+    assert_file_grep '`PDD final review round \{n\}` commit\.' "$MANAGER_FILE" \
+        "$MANAGER_NAME rides the first final-review commit with the pair's lines"
+    assert_file_grep 'cross-check the log against the counters reconstructed per' \
+        "$MANAGER_FILE" "$MANAGER_NAME cross-checks the log against the counters"
     # The Phase 6 re-read rule (R5): both halves, because re-reading one file
     # and deriving the summary from memory is exactly the failure.
     assert_file_grep '[Rr]e-read the latest .design/detailed-design.md. and' \

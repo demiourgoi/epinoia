@@ -94,7 +94,7 @@ flowchart TD
 
 ## Phase details
 
-### Instance respawn protocol (rules 1-6)
+### Instance respawn protocol (rules 1-7)
 
 A subagent instance is one `agents_spawn` context. These rules govern every
 spawn in the phases below, and every one of them is reconstructable from
@@ -172,6 +172,29 @@ counter; a retried delegation is the same round.
    reads them all (at minimum `<stem>-v{n-1}-rebuttal.md` before writing
    round n), and takes the next free `v{n}`. Files plus commits are the
    trail, so a respawn or a resume cannot lose it.
+7. **On-disk trace.** Every retirement writes one line to a
+   `## Respawn log` section of summary.md, written below
+   `## Project parameters` and committed with `git add -f /workspace/.agents/planning/feature/gen`
+   like every other artifact, creating that section if it is missing.
+   The line format is exactly
+   `- {agent_config} instance {ordinal} retired after {rounds} round(s)`:
+   the config name, rule 1's ordinal for the retiring instance, and the
+   rounds that instance served (one round is one delegation for every
+   config, the architect included). Append the line before the fresh
+   instance is spawned, so the next ordinal counts it.
+   At the 1a→1b boundary, when delegation 1a returns, append this line:
+   `- pdd-architect instance 1 retired after 1 round(s)`.
+   The split is unconditional, so that line is deterministic in every run
+   and rides the design commit `PDD design for feature/gen`; it is visible as
+   a dirty change on resume. For coder and reviewer respawns the line rides
+   the same grammar commit as the round that triggered it. The final-review
+   fresh pair's two lines are appended at loop start and ride the first
+   `PDD final review round {n}` commit. With both limits at 1 every run
+   therefore records at least that pair, so the protocol is observable in
+   the artifacts and not only in this prompt.
+   On resume, cross-check the log against the counters reconstructed per
+   rule 2 (run total minus the rounds logged for retired instances); a
+   mismatch is a judgement call that you record in summary.md.
 
 ### 0. Reconstruct the current state (always first)
 
@@ -201,13 +224,15 @@ Delegate the phase as two separate `agents_spawn` messages, both to
   codebase summaries, `idea-honing.md`, and `research/` from disk.
 
 Commit `PDD design for feature/gen` once, after 1b returns, with every new or
-changed artifact; never commit between 1a and 1b. On resume, route the phase
-by rule 2's two keys: with that commit, both instances are done; without it,
-spawn instance 1 while no `## Respawn log` line names `pdd-architect` (1a is
-incomplete or never started, and re-delegating it is safe because honing
-appends Q/A pairs and research appends one file per topic), and instance 2
-once the line exists (1a is done and 1b was interrupted, so Phase 0 finishes
-1b's work and commits it as the design commit).
+changed artifact, including the `pdd-architect` line the on-disk trace
+appends when 1a returns; never commit between 1a and 1b. On resume, route the
+phase by rule 2's two keys: with that commit, both instances are done;
+without it, spawn instance 1 while no `## Respawn log` line names
+`pdd-architect` (1a is incomplete or never started, and re-delegating it is
+safe because honing appends Q/A pairs and research appends one file per
+topic), and instance 2 once the line exists (1a is done and 1b was
+interrupted, so Phase 0 finishes 1b's work and commits it as the design
+commit).
 
 ### 2. Design review loop
 
