@@ -70,7 +70,7 @@ erDiagram
     }
 ```
 
-The `autonomous-pdd` scaffold creates the same layout under `{checkout_root}/.agents/planning/{branch}/`, with `summary.md` starting with a `## Project parameters` section that records every SOP parameter. The Manager appends phase records and, at the end, a `## PR summary` section.
+The `autonomous-pdd` scaffold creates the same layout under `{checkout_root}/.agents/planning/{branch}/`, with `summary.md` starting with a `## Project parameters` section that records every SOP parameter. The Architect records the codebase-summary paths in a `## Codebase summaries` section. The Manager appends phase records, a `## Respawn log` section (one `- {agent_config} instance {ordinal} retired after {rounds} round(s)` line per retired subagent instance, written below `## Project parameters`), and, at the end, a `## PR summary` section.
 
 ## Review artifacts
 

@@ -76,7 +76,7 @@ Key properties:
 
 ### Design decisions from the autonomous-pdd PDD project
 
-The PDD artifacts under `.agents/planning/autonomous-pdd/` record the decisions that shaped the shipped skill:
+The PDD artifacts under `.agents/planning/autonomous-pdd/` and `.agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/` record the decisions that shaped the shipped skill:
 
 - **Host-scripted, container-run.** The host agent only runs deterministic scripts; the container is the trust boundary. The host keeps remote git access and credentials, and the container has no push capability.
 - **Python 3 standard library instead of Bash.** The design's `.sh` names are historical; the scripts were ported to Python during implementation for testability and portability. The stdout/stderr discipline is unchanged.
@@ -85,6 +85,7 @@ The PDD artifacts under `.agents/planning/autonomous-pdd/` record the decisions 
 - **Vibe pinned by Dockerfile `ARG`, installed last.** A bump is a one-line, reviewable change with a cheap cached rebuild; the README documents the update procedure.
 - **Deterministic verdict first.** `verdict.py` decides `ship`/`fix`; the Manager's judgment fallback applies only to parser exit 1 and is recorded in `summary.md`.
 - **Bounded loops, never blocking.** An exhausted review budget records open findings and proceeds to the next phase.
+- **Instance respawn instead of one long context.** A subagent context that serves a whole run degrades as it grows, so the Manager retires a Coder or Reviewer instance after `max_coding_rounds_per_coder` / `max_review_rounds_per_reviewer` rounds and continues the same loop with a fresh instance of the same config; handover crosses only through the PDD artifacts and `git log`, and each retirement is recorded in the `## Respawn log` of `summary.md`. The loop budgets, not the respawn limits, bound the total rounds.
 - **Run directory beside the checkout.** `{checkout_root}.run/` keeps `env.txt` and `params.json` outside the mounted subtree; only `vibe/` is mounted.
 - **`:z` mounts and host uid/gid.** SELinux hosts and non-1000 host users can read and write the checkout and run directory.
 
@@ -105,7 +106,7 @@ The split placement is deliberate: the opencode review session starts at the rep
 - **Deterministic work in scripts.** Validation, diff computation, revision numbering, path resolution, clone/scaffold/run-config/launch, and approval parsing are executable code, not prose. A `SKILL.md` only tells the agent when and why to call them.
 - **Single source of truth for the model.** `run-review.sh` reads the default model and reasoning-effort variant from the reviewer agent's `model:` frontmatter. Tests rewrite that line to prove nothing is hardcoded. The autonomous-pdd model aliases live in the generated `config.toml`; the agent files reference the aliases.
 - **Read-only by construction.** The reviewer is constrained twice: the agent prompt forbids edits except the named review file, and opencode permissions deny edits and shell commands outside an allowlist. The orchestrator never passes `--auto`.
-- **Bounded, verdict-driven loops.** The Manager runs `verdict.py` before reading a review; the `max_*_review_rounds` parameters bound every loop; exhaustion records open findings in `summary.md` and proceeds instead of blocking forever.
+- **Bounded, verdict-driven loops.** The Manager runs `verdict.py` before reading a review; the `max_*_review_rounds` parameters bound every loop; exhaustion records open findings in `summary.md` and proceeds instead of blocking forever. Subagent contexts are bounded separately: each Coder and Reviewer instance is retired after its respawn limit and replaced by a fresh instance that reconstructs state from disk.
 - **Container as trust boundary.** The unattended agents have no remote git access or credentials; the API key reaches the container only through an unmounted mode-600 `--env-file`; the checkout is the only durable state.
 - **Artifacts travel with attribution.** Verbatim third-party skills stay byte-identical and carry a `LICENSE` sidecar; modified derivatives keep the upstream license and state their changes.
 - **Hermetic tests by default.** Suites that need network or model calls are named `test-e2e*` and skipped unless `--e2e` is passed. The full `run-review.sh` path is exercised with a stubbed `opencode` binary; the autonomous-pdd host scripts are exercised hermetically with a stubbed `docker` binary and real git fixtures.
