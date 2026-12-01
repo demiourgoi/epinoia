@@ -13,6 +13,7 @@ Points verified:
 - The review subject table in `skills/ponytail-review-pdd/SKILL.md` matches the review-file naming implemented by `run-review.sh`.
 - The model default is not duplicated: the opencode agent frontmatter is the single source of truth, and `test-run-review.sh` proves the script follows it.
 - The `autonomous-pdd` README, `SKILL.md`, script docstrings, and tests agree on the parameter names, exit codes, run-directory layout, verdict grammar, and commit grammar.
+- The `autonomous-pdd` key flow reads the same in `SKILL.md`, `README.md`, `references/references.md`, `tests/README.md`, and the script docstrings: a raw key in `~/.mistral_key` (mode 600) that only `launch_container.py` reads, passed to the container as `--env MISTRAL_API_KEY`; `env.txt` survives only as a stale artifact that both scripts delete.
 - The generated `config.toml` model aliases match the agent templates' `active_model` values, and the golden-run fixtures pin the generated files.
 - The licensing table in this knowledge base matches `THIRD-PARTY-NOTICES.md`, `REUSE.toml`, and the `LICENSE` sidecars.
 
@@ -57,6 +58,7 @@ Areas with limited coverage:
 - A later refresh documented the instance-respawn mechanism (respawn limits, fresh-instance handover, `## Respawn log`) in `architecture.md`, `data_models.md`, and `index.md`, which previously covered it only in `workflows.md`, `components.md`, and `interfaces.md`.
 - A later amendment clarified that the `Respawn limits` line rendered into every agent file is lifecycle context, not enforcement: only the Manager spawns and retires subagents. The design records this as Appendix E.
 - A full regeneration with the `codebase-summary` skill is still worthwhile after large structural changes, but the current files were checked against the code and tests.
+- The current refresh follows the removal of the `env.txt` key file: the `autonomous-pdd` key now comes from `~/.mistral_key` and travels by name, so the run-directory, launcher, environment-variable, and test-coverage statements in `architecture.md`, `components.md`, `data_models.md`, `dependencies.md`, `interfaces.md`, `workflows.md`, and `AGENTS.md` were re-checked against the scripts.
 
 ## Note on generated content
 

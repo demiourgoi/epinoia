@@ -464,3 +464,158 @@ directory layout is truthful, plus the full gate run (R8, R10; closes R9).
 - Open for the Manager: the foreign planning file above, and the design's
   R9/Testing-Strategy sentence that still says `install -m 600`
   (Manager-owned, unchanged).
+
+### Final review round 1 (completed, verdict: Ship)
+
+Task: review the whole branch (`main..HEAD`) against the rough idea, R1-R10,
+the code, the tests, the documents and the PDD record.
+
+- `summary-review-v1.md`: verdict `Verdict: Ship`, 0 must-fix, 4 should-fix,
+  5 nice-to-have. The reviewer re-ran the hermetic suite (767 tests, 0
+  failures) and the gates, re-verified every earlier must-fix by mutation
+  testing under the gitignored `.local/` tree, walked R1-R10 one by one, and
+  swept the tracked tree for stale `env.txt`, `~/.mistral.env`, `--env-file`
+  and `MISTRAL_API_KEY` claims.
+- The loop stopped at round 1 because a shipping review ends the loop. The
+  remaining items are recorded below instead of being fixed, so the branch
+  keeps exactly the state the reviewer approved.
+- Codebase-summary refresh after the review: `interfaces.md`,
+  `components.md`, `data_models.md`, `review_notes.md` and `AGENTS.md`
+  (convention 15) gained the missing facts (exit-3 key class, stale-`env.txt`
+  removal and its warn-and-continue, the e2e suite now unsetting the ambient
+  variable, the `~/.mistral_key` validation rules). Every other statement was
+  re-checked and left alone; `AGENTS.md`'s custom instructions are untouched.
+
+## Open findings (from the final review, not fixed)
+
+Should fix, in the reviewer's priority order:
+
+1. Both script docstrings and one test comment still make the absolute claim
+   the design scopes away: "the run directory holds no secret at all"
+   (`gen_container_config.py:11-14`), "the value never enters … the run
+   directory" (`launch_container.py:13-15`), "The run directory holds no
+   secret" (`test-autonomous-pdd.sh:1104`). Vibe's DEBUG logs under the
+   mounted `vibe/` may capture request headers. Maintainer-facing text only:
+   every operator-facing surface is already scoped.
+2. `SKILL.md:246` says "delete it" without naming `{checkout_root}.run/`
+   (README already names it); the SOP's only destructive instruction is its
+   most ambiguous sentence.
+3. Three missing pins in the suite: the single-raw-line rule the three
+   documents teach, the `--env MISTRAL_API_KEY` passthrough in
+   `references.md`, and the `launch_container.py:` stderr prefix (a `die()`
+   refactor that drops it passes all 767 tests).
+4. `HOME` unset makes `Path.home()` raise `RuntimeError`, giving a traceback
+   and exit 1 instead of the documented 0/2/3 (`launch_container.py:173`);
+   needs a deliberately broken environment, and the pre-change launcher
+   crashed there too, later.
+
+Nice to have: the design text is behind the shipped code on the BOM/NUL rules
+and on the e2e suite linking instead of copying the key (`:102-103`,
+`:373-374`); three stale wordings in the planning record; test-suite hygiene
+leftovers (a vacuous `fixture-key` check, `assert_no_key_under`'s silent pass
+on a missing directory, two stale comments, three wording-brittle honesty
+guards, two unpinned orderings); edge behaviours (a dangling `env.txt`
+symlink is left in place by the launcher's `exists()` guard, the e2e
+prerequisite checks mode but not readability, two wording cousins of the
+"never a file inside the container" claim); and `uvx reuse lint` stays red on
+one file that predates the branch
+(`.agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/rough-idea.md`).
+
+## Run notes and judgement calls
+
+- **The basic reviewer configuration could not run in this image.** The
+  provider rejects `reasoning_effort max` for that agent's model
+  (`Status 400 … reasoning_effort max is not supported for this model`). The
+  two basic rounds per step were therefore run by a generic reviewer child
+  given the same role instructions, and the late rounds by
+  `pdd-reviewer-advanced`. The review-file and verdict grammar was unchanged,
+  and `verdict.py` decided every round.
+- **`make` is not installed in this container.** `make test`, `make lint` and
+  `make typecheck` cannot run here, so the suite was driven with
+  `tests/run.sh` and the gates with `uvx ruff` / `uvx mypy`. As a result
+  `tests/test-install.sh` fails 42 assertions with `rc=127` on every run,
+  before and after the change; it is not a regression.
+- **`bash <script>` is denied to the Manager** by this run's tool policy, so
+  the Manager verified the suite through `tests/run.sh` and through the
+  reviewers' runs rather than by invoking a suite script directly.
+- **The live e2e suite was updated but never executed** (it needs Docker, a
+  real mode-600 `~/.mistral_key` and model tokens). A human must run
+  `tests/run.sh --e2e-only` before merging.
+- **`uvx reuse lint` needs `--from 'reuse[charset-normalizer]'`** in this
+  image: the bare form crashes because there is no `file` binary.
+- **Scope addition beyond the design:** `REUSE.toml` gained two globs
+  (`avoid_env.txt_file.md`, `.agents/planning/avoid-env-txt-file/**`) so this
+  run's own planning artifacts satisfy repo convention 9. The design expected
+  no `REUSE.toml` change.
+- **Step 2 deviates from the design's `install -m 600`**: the e2e suite now
+  symlinks `~/.mistral_key` into its fixture `HOME` so the operator's live key
+  is never copied inside the checkout (R7). The launcher follows the symlink
+  and still enforces mode 600.
+
+## PR summary
+
+**What this is.** `skills/autonomous-pdd` used to write the live
+`MISTRAL_API_KEY` into `{checkout_root}.run/env.txt` (mode 600) and hand that
+file to `docker run --env-file`, which left a copyable secret sitting next to
+the checkout the agents work in. This branch removes that file.
+`launch_container.py` now reads the raw key from `~/.mistral_key`, requires
+mode `0600`, exports `MISTRAL_API_KEY` in its own process environment and
+passes only the variable *name* (`docker run --env MISTRAL_API_KEY`), so the
+key value never appears in an argv. `gen_container_config.py` no longer reads
+or writes the key at all.
+
+**What ships.**
+
+- `launch_container.py`: new `load_mistral_api_key()` with a complete failure
+  matrix — missing, not a regular file, mode other than 0600, unreadable,
+  non-UTF-8, empty, NUL byte, multi-line, and a pasted `MISTRAL_API_KEY=…`
+  assignment — all exit 3 with a `launch_container.py:` message **before**
+  docker runs, keeping the `MISTRAL_API_KEY is not set` substring and adding
+  the `chmod 600` remedy. A leading UTF-8 BOM is stripped. A stale
+  `run/env.txt` is unlinked with a stderr note (an unlink failure warns and
+  continues). The `--env-file` argument and the `env.txt` requirement are
+  gone; every other `-e KEY=VALUE`, mount, name and report is unchanged.
+- `gen_container_config.py`: `write_env_file`, `write_private_file`,
+  `check_env_placement`, its private `run_git` and the wrapper-work-tree
+  refusal are deleted, along with the now-unused `import subprocess`. A stale
+  `env.txt` is unlinked on regeneration. `params.json` stays byte-compatible,
+  so run directories generated by an older version still pass the drift
+  guard and launcher-only resume keeps working.
+- Documentation: `SKILL.md`, `README.md`, `references/references.md`
+  (operator story is now "create `~/.mistral_key` with an editor, one raw
+  line, then `chmod 600`"; the `~/.mistral.env` + `source` flow is gone),
+  `AGENTS.md` conventions 7 and 15, `tests/README.md`, seven
+  `.agents/summary/` pages, and two `REUSE.toml` globs for this run's own
+  planning artifacts.
+- Tests: the launcher's key matrix and its positive cases, the argv
+  assertions (`--env MISTRAL_API_KEY` present, `--env-file` and the key value
+  absent), stale-`env.txt` removal before docker runs and quiet tolerance of
+  an unremovable leftover, the generator groups rewritten so an exported key
+  changes nothing, doc guards that pin the operator story and forbid the old
+  flow, and an e2e suite whose prerequisite is a real mode-600
+  `~/.mistral_key` (symlinked into the fixture home, never copied) with a
+  redacted `Config.Env` dump.
+
+**Contracts a reviewer should know.**
+
+- Exit codes stay `0` / `2` (caller errors) / `3` (runtime prerequisites,
+  including every key-file failure).
+- The key is still a container environment variable: `docker inspect
+  .Config.Env` and `/proc` show it, and Vibe's DEBUG logs under the mounted
+  `vibe/` may capture request headers. This change removes the on-disk key
+  file and the argv exposure, not the runtime exposure, and the docs say so.
+- `~/.mistral_key` is the single source of truth: an ambient exported
+  `MISTRAL_API_KEY` is neither required nor consulted.
+- Existing run directories keep working; a stale `env.txt` is deleted, never
+  required. An unremovable leftover only warns.
+
+**Verification.** Hermetic suite `tests/run.sh`: `test-autonomous-pdd.sh` 767
+tests / 0 failures, `test-validate-skill.sh` 31/0, `test-compute-diff.sh`
+33/0, `test-run-review.sh` 87/0; `test-install.sh` fails 42 assertions only
+because `make` is absent in this container. `ruff check`,
+`ruff format --check` and `mypy` are clean over
+`skills/autonomous-pdd/scripts`; `validate-skill.py` reports 0 errors and 0
+warnings; `uvx --from 'reuse[charset-normalizer]' reuse lint` reports 279/280,
+the one failure being a planning file that predates this branch. The live e2e
+suite was updated but cannot run here: run `tests/run.sh --e2e-only` with
+Docker and a real `~/.mistral_key` before merging.
