@@ -11,7 +11,7 @@ and `tests/skills/autonomous-pdd/`.
 - [x] Step 2: launcher passes `--env MISTRAL_API_KEY`, drops the env.txt requirement, unlinks stale env.txt; happy-path and e2e prerequisite tests
 - [x] Step 3: generator stops writing `env.txt` (deletes the write path, the wrapper guard, and `import subprocess`); generator and e2e env.txt test groups rewritten
 - [x] Step 4: skill documentation (SKILL.md, README.md, references/references.md) plus the suite's doc-guard assertions
-- [ ] Step 5: repo truth contracts (AGENTS.md, tests/README.md, `.agents/summary/*.md`) and the full gate run
+- [x] Step 5: repo truth contracts (AGENTS.md, tests/README.md, `.agents/summary/*.md`) and the full gate run
 
 ## Working agreements
 
@@ -697,4 +697,128 @@ knowledge base.
 
 #### Implementation notes
 
-(to be filled when the step completes)
+Done file by file against a `rg` sweep for `env.txt`, `~/.mistral.env`,
+`--env-file` and `MISTRAL_API_KEY` over the tracked tree. Every hit was
+classified: statements about the *current* key flow were false and rewritten;
+hits that describe the reviewed stale-file cleanup stayed and were reworded to
+the new truth; the one `MISTRAL_API_KEY` hit in
+`skills/mistral-vibe-cli/SKILL.md` is Vibe's own key lookup and was left alone,
+as were `avoid_env.txt_file.md` (the run's rough idea) and the design's R9
+(Manager-owned).
+
+- `AGENTS.md` 7: the autonomous-pdd e2e prerequisite is now "Docker and a
+  mode-600 `~/.mistral_key`". 15: run directory = `vibe/` mounted + host-only
+  `params.json`, "no script writes a key file there", the launcher reads
+  `~/.mistral_key` (mode 600) and passes the variable by name, no key value in
+  the `docker run` argv, plus the DEBUG-log caveat ("treat an archived run
+  directory as sensitive"). The work-tree-refusal sentence is gone.
+- `tests/README.md`: the same prerequisite rewording, with the parenthetical
+  that the launcher reads the raw key from that file.
+- `interfaces.md`: the generator row no longer claims `env.txt` or the refusal
+  and states that it never reads `MISTRAL_API_KEY`; the mount/key paragraph
+  describes the name-only `--env MISTRAL_API_KEY` resolved from the launcher's
+  environment, no key value in the argv, and `.Config.Env` still showing it;
+  the run-directory file contract and the `MISTRAL_API_KEY` env row follow.
+- `data_models.md`: `env.txt` is dropped from the run-directory tree, and the
+  paragraph says the directory holds no key file, where the key really lives,
+  and that both scripts unlink a stale `env.txt`.
+- `architecture.md`: the run-directory principle, the trust-boundary principle
+  (name-only `--env`, `docker inspect`/`/proc` caveat) and the
+  failure-containment line ("writes no key material at all").
+- `components.md`: the run-configuration row loses `env.txt`.
+- `review_notes.md`: the DEBUG-log risk now says the log is written inside the
+  mounted `vibe/logs/`, the key lives in `~/.mistral_key` and in the launcher's
+  and container's environments, and the key file is "not provably the only
+  on-disk copy during a run" — the honesty Step 4's review round 1 demanded.
+- `workflows.md` and `dependencies.md`: prerequisite reworded only.
+
+Deviation 1 — `make` is absent in this container, so the gates were driven
+directly: `/workspace/tests/run.sh`, `uvx ruff check`, `uvx ruff format
+--check`, `uvx mypy --python-version 3.11` and `uvx reuse lint`, all with the
+caches under `/workspace/.local/`. `tests/test-install.sh` still reports 54
+tests / 42 failures, every one `rc=127` — the missing `make`, pre-existing and
+unrelated to this step.
+
+Deviation 2 — `REUSE.toml` **did** need a change, contrary to the guidance's
+"no `REUSE.toml` change is expected". `uvx reuse lint` listed 30 files without
+copyright/licensing information: 29 are this run's own bookkeeping
+(`avoid_env.txt_file.md` plus `.agents/planning/avoid-env-txt-file/**`, all
+tracked and committed in the earlier steps) and one is another run's record
+(`.agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/rough-idea.md`).
+Two precise globs were added to the existing original-content annotation —
+`"avoid_env.txt_file.md"` and `".agents/planning/avoid-env-txt-file/**"` — and
+no other path was touched (no broad ignore, no wildcard over the planning
+tree). Lint now reports 279/280 files with copyright and license information
+and still exits non-zero, because the remaining file belongs to a different
+run: the operator must add
+`".agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/**"` (or that
+single file) to the same `[[annotations]]` block. It was left alone on purpose
+— annotating it would change the compliance status of a file this step was not
+asked to touch.
+
+Deviation 3 — the Demo's "no `env.txt` reference remains anywhere under
+`skills/` or the knowledge base" holds for the key-flow prose but not
+literally: `launch_container.py`, `gen_container_config.py`, `interfaces.md`
+and `data_models.md` still mention `env.txt` when describing the reviewed
+stale-file cleanup of Steps 2-3. Removing those mentions would delete
+behaviour the suite pins (`removed stale …`, "says nothing about env.txt when
+it is absent", "removes the stale env.txt").
+
+Operator note — the bare `uvx reuse lint` crashes in this image before linting
+(`NoEncodingModuleError`: the `file` binary is missing), so the gate has to run
+as `uvx --from 'reuse[charset-normalizer]' reuse lint`.
+
+Deviation 4 (rebase resolution) — the branch was rebased onto `6a7d38a` (the
+merged respawn-limits work) after this step was committed. This step touched
+seven files that the base had also edited, and every conflict was the same
+shape: the base adds *instance respawn* facts (the two new parameters, the
+`## Respawn log`, the twice-spawned Architect) while this step rewrites the
+*key flow* (`~/.mistral_key`, name-only `--env MISTRAL_API_KEY`, no
+`env.txt`). In each case both sets of facts are true and independent, so both
+were kept:
+
+- `REUSE.toml`: both planning globs, `autonomous-pdd-prevent-ctx-window-exhaustion/**`
+  (base) and `avoid-env-txt-file/**` (this step), in the same annotation
+  block. This also resolves Deviation 2's open item — the foreign planning
+  file is now annotated — so `uvx reuse lint` passes 331/331.
+- `architecture.md`: kept the base's respawn principle and used this step's
+  run-directory principle (no key file) and trust-boundary principle
+  (name-only `--env`), merging the base's respawn clause into the
+  "Bounded, verdict-driven loops" bullet.
+- `data_models.md`: one shared `params.json` paragraph; merged the base's two
+  respawn fields into this step's rewritten sentence and dropped the base's
+  now-false "`env.txt` is written only when `MISTRAL_API_KEY` is set" clause.
+- `interfaces.md`: the `scaffold_pdd.py` row keeps the base's respawn-limit
+  mention; the `gen_container_config.py` row takes this step's version (no
+  key file, no work-tree refusal).
+- `review_notes.md`: kept the base's new `reviewer-basic` provider bullet and
+  this step's rewritten DEBUG-log bullet (log under `vibe/logs/`, key not
+  provably the only on-disk copy).
+
+`AGENTS.md`, `tests/README.md`, `components.md`, `dependencies.md` and
+`workflows.md` auto-merged; each was diffed against this step's original and
+verified to be additions from the base only, with no base `env.txt`/
+`--env-file` text reintroduced.
+
+Rebase-era environment note — this checkout does have `make`, so the plan's
+gate commands ran as written: `tests/run.sh` → ALL 5 SUITES PASSED (including
+`test-install.sh` 54/0, which failed in the original container), `make lint`
+"All checks passed!", `make format` "10 files left unchanged", `make
+typecheck` "no issues found in 10 source files", and plain `uvx reuse lint`
+331/331.
+
+Results: `/workspace/tests/run.sh` →
+`test-autonomous-pdd.sh: 767 tests, 0 failures` (unchanged — this step adds no
+assertions, as required; Step 4's doc guards already cover the three skill
+documents it does not touch), `test-validate-skill.sh` 31/0,
+`test-compute-diff.sh` 33/0, `test-run-review.sh` 87/0, `test-install.sh` 54/42
+(absent `make`); `uvx ruff check` "All checks passed!", `uvx ruff format
+--check` "10 files already formatted", `uvx mypy --python-version 3.11`
+"Success: no issues found in 10 source files"; `uvx reuse lint` 279/280 as
+above.
+
+Implications for the final review: no `env.txt`, `~/.mistral.env` or
+`--env-file` statement survives that describes the current flow — the only
+remaining references document the cleanup. The two open items are the foreign
+planning file above and the design's R9/Testing-Strategy sentence that still
+says `install -m 600` (recorded in `summary.md`, Manager-owned).

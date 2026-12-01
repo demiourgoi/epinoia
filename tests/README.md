@@ -47,12 +47,12 @@ E2E_MODEL=mistral/zai-glm-5-3 E2E_REASONING_EFFORT=max tests/run.sh --e2e-only
 ```
 
 The `autonomous-pdd` e2e suite is heavier: it builds the image and runs a
-real PDD Manager session in a container, so it needs Docker and
-`MISTRAL_API_KEY` and spends model tokens for the whole session. Its
-wall-clock bound defaults to 3600 seconds and can be set with
-`E2E_TIMEOUT_SECS`; the container is kept for inspection by default
-(`E2E_KEEP_CONTAINER=0` removes it). It fails loudly when a prerequisite is
-missing.
+real PDD Manager session in a container, so it needs Docker and a mode-600
+`~/.mistral_key` (the launcher reads the raw key from there) and spends model
+tokens for the whole session. Its wall-clock bound defaults to 3600 seconds
+and can be set with `E2E_TIMEOUT_SECS`; the container is kept for inspection
+by default (`E2E_KEEP_CONTAINER=0` removes it). It fails loudly when a
+prerequisite is missing.
 
 ## Conventions
 

@@ -37,7 +37,7 @@ The only component with a container runtime. It reproduces the `pdd` process wit
 | SOP | Host-side steps, parameters, pitfalls, examples, troubleshooting | `SKILL.md`, `README.md` |
 | Checkout | Clone (`git clone --no-local`), branch selection, untracked copy, git identity | `scripts/create_project.py`, `scripts/git_identity.py` |
 | Scaffold | Create `.agents/planning/{branch}/` and `summary.md`; print the setup commit message | `scripts/scaffold_pdd.py` |
-| Run configuration | Write `{checkout_root}.run/` (`vibe/` config, agents, prompt; unmounted `env.txt`; `params.json`) | `scripts/gen_container_config.py`, `scripts/run_config.py` |
+| Run configuration | Write `{checkout_root}.run/` (`vibe/` config, agents, prompt; host-only `params.json`; no key file) | `scripts/gen_container_config.py`, `scripts/run_config.py` |
 | Launch | Verify image/key/run directory, build mounts, start the container, print the operator report | `scripts/launch_container.py` |
 | Image | `debian:bookworm-slim`, unprivileged `agent` user, uv/sdkman/nvm/opencode, baked skills, pinned Vibe | `assets/Dockerfile`, `scripts/build_image.py` |
 | Entrypoint | Start the Manager session in streaming mode with `--add-dir` grants | `scripts/run_manager.py` |

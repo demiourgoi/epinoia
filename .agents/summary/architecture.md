@@ -86,7 +86,7 @@ The PDD artifacts under `.agents/planning/autonomous-pdd/` and `.agents/planning
 - **Deterministic verdict first.** `verdict.py` decides `ship`/`fix`; the Manager's judgment fallback applies only to parser exit 1 and is recorded in `summary.md`.
 - **Bounded loops, never blocking.** An exhausted review budget records open findings and proceeds to the next phase.
 - **Instance respawn instead of one long context.** A subagent context that serves a whole run degrades as it grows, so the Manager retires a Coder or Reviewer instance after `max_coding_rounds_per_coder` / `max_review_rounds_per_reviewer` rounds and continues the same loop with a fresh instance of the same config; handover crosses only through the PDD artifacts and `git log`, and each retirement is recorded in the `## Respawn log` of `summary.md`. The loop budgets, not the respawn limits, bound the total rounds. The limits are rendered into every agent file as lifecycle context, but only the Manager enforces them.
-- **Run directory beside the checkout.** `{checkout_root}.run/` keeps `env.txt` and `params.json` outside the mounted subtree; only `vibe/` is mounted.
+- **Run directory beside the checkout.** `{checkout_root}.run/` keeps `params.json` outside the mounted subtree and mounts only `vibe/`; it holds no key file, because the key stays in the host's `~/.mistral_key` and travels by name.
 - **`:z` mounts and host uid/gid.** SELinux hosts and non-1000 host users can read and write the checkout and run directory.
 
 ## Execution surfaces
@@ -107,7 +107,7 @@ The split placement is deliberate: the opencode review session starts at the rep
 - **Single source of truth for the model.** `run-review.sh` reads the default model and reasoning-effort variant from the reviewer agent's `model:` frontmatter. Tests rewrite that line to prove nothing is hardcoded. The autonomous-pdd model aliases live in the generated `config.toml`; the agent files reference the aliases.
 - **Read-only by construction.** The reviewer is constrained twice: the agent prompt forbids edits except the named review file, and opencode permissions deny edits and shell commands outside an allowlist. The orchestrator never passes `--auto`.
 - **Bounded, verdict-driven loops.** The Manager runs `verdict.py` before reading a review; the `max_*_review_rounds` parameters bound every loop; exhaustion records open findings in `summary.md` and proceeds instead of blocking forever. Subagent contexts are bounded separately: each Coder and Reviewer instance is retired after its respawn limit and replaced by a fresh instance that reconstructs state from disk.
-- **Container as trust boundary.** The unattended agents have no remote git access or credentials; the API key reaches the container only through an unmounted mode-600 `--env-file`; the checkout is the only durable state.
+- **Container as trust boundary.** The unattended agents have no remote git access or credentials; the launcher holds the API key in its environment and passes only the variable name (`--env MISTRAL_API_KEY`), so the `docker run` argv carries no value and no key file reaches the container — though `docker inspect` `.Config.Env` and `/proc` still expose it inside; the checkout is the only durable state.
 - **Artifacts travel with attribution.** Verbatim third-party skills stay byte-identical and carry a `LICENSE` sidecar; modified derivatives keep the upstream license and state their changes.
 - **Hermetic tests by default.** Suites that need network or model calls are named `test-e2e*` and skipped unless `--e2e` is passed. The full `run-review.sh` path is exercised with a stubbed `opencode` binary; the autonomous-pdd host scripts are exercised hermetically with a stubbed `docker` binary and real git fixtures.
 - **Progressive disclosure.** Distributable skills keep `SKILL.md` concise; deterministic behavior lives in scripts and detail in references or the knowledge base.
@@ -119,7 +119,7 @@ The split placement is deliberate: the opencode review session starts at the rep
 - opencode's console output is redirected to a `.log` file; only the review file is printed to stdout. A noisy or truncated transcript cannot swallow the report.
 - After opencode exits, the script checks that the review file exists and is non-empty. Otherwise it fails and prints the transcript tail.
 - `create_project.py` validates source cleanliness, checkout branch/cleanliness, branch names, submodules, and git identity before any side effect.
-- `gen_container_config.py` refuses to leave `env.txt` in an unignored work tree; `launch_container.py` refuses a missing image, key, run directory, or drifted parameters.
+- `gen_container_config.py` writes no key material at all; `launch_container.py` refuses a missing image, an unusable `~/.mistral_key`, run directory, or drifted parameters.
 - `verdict.py` returns `ship`/`fix` or exit 1; the Manager's judgment fallback is safety-biased and recorded in `summary.md`.
 - The Manager commits every phase/round/step; resume re-runs only the launcher and reconstructs state from `git log` plus `summary.md`.
 

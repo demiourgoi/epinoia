@@ -75,6 +75,6 @@ Original demiourgoi content is MIT: the Makefile, installer logic, the `autonomo
 - `/proc/sys/kernel/random/uuid` is Linux-only; `uuidgen` and `python3` are the portable fallbacks.
 - `make install` reads `PWD` from the environment; shells that do not export `PWD` require an explicit `TARGET_DIR`.
 - Sandboxed `uvx` runs may need `UV_CACHE_DIR`, `UV_TOOL_DIR`, and `UV_TOOL_BIN_DIR` redirected to writable paths.
-- Live e2e tests spend real model tokens and require opencode authentication; the autonomous-pdd live suite also requires Docker and `MISTRAL_API_KEY`. They are never part of the default test run or CI.
+- Live e2e tests spend real model tokens and require opencode authentication; the autonomous-pdd live suite also requires Docker and a mode-600 `~/.mistral_key`. They are never part of the default test run or CI.
 - `autonomous-pdd` bind mounts use Docker's `:z` option and the container runs as the host uid/gid, so SELinux hosts and non-1000 host users can read and write the checkout and run directory.
 - The `autonomous-pdd` image build needs network access for package installs; the container itself needs network access for the model API.

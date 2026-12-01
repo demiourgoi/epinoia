@@ -423,3 +423,44 @@ fix, one should fix, two nice to have). Rebuttal:
   `test-compute-diff.sh` 33/0, `test-run-review.sh` 87/0, `test-install.sh`
   54/42 (absent `make`); `validate-skill.py` 0 errors / 0 warnings, SKILL.md
   374 lines; ruff check/format and mypy clean (no Python changed).
+
+### Implementation step 5 (completed)
+
+Task: every repo-level document that states the e2e prerequisite or the run
+directory layout is truthful, plus the full gate run (R8, R10; closes R9).
+
+- `AGENTS.md`: 7 now says the autonomous-pdd e2e needs "Docker and a mode-600
+  `~/.mistral_key`"; 15 says `vibe/` mounted + host-only `params.json`, "no
+  script writes a key file there", the launcher reads `~/.mistral_key` (mode
+  600) and passes the name only, and keeps the DEBUG-log caveat; the work-tree
+  refusal text is gone.
+- `tests/README.md`: the same prerequisite rewording.
+- `.agents/summary/`: `interfaces.md` (generator row, the key-transport
+  paragraph, the run-directory file contract, the `MISTRAL_API_KEY` row),
+  `data_models.md` (run-directory tree and paragraph), `architecture.md`
+  (run-directory and trust-boundary principles, failure containment),
+  `components.md` (run-configuration row), `review_notes.md` (DEBUG-log risk
+  now names `~/.mistral_key` and "not provably the only on-disk copy during a
+  run"), `workflows.md` and `dependencies.md` (prerequisite only).
+- `REUSE.toml` gained two precise globs (`avoid_env.txt_file.md`,
+  `.agents/planning/avoid-env-txt-file/**`) under the existing original-content
+  annotation; lint went from 250/280 to 279/280. The last unannotated file is
+  another run's record
+  (`.agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/rough-idea.md`)
+  and was deliberately left alone: the operator must annotate it before
+  `uvx reuse lint` can exit 0.
+- Results: `/workspace/tests/run.sh` → `test-autonomous-pdd.sh: 767 tests, 0
+  failures`, `test-validate-skill.sh` 31/0, `test-compute-diff.sh` 33/0,
+  `test-run-review.sh` 87/0, `test-install.sh` 54/42 (absent `make`); ruff
+  check "All checks passed!", ruff format "10 files already formatted", mypy
+  "Success: no issues found in 10 source files"; `uvx reuse lint` 279/280 and
+  exit 1 (the foreign file only).
+- Judgement calls: no suite reads `AGENTS.md` or the knowledge base and the
+  plan forbids new assertions here, so this step's tests are the existing
+  suite plus Step 4's doc guards; the `env.txt` mentions that document the
+  reviewed stale-file cleanup were kept, so the Demo's "no reference remains"
+  is met for the key-flow prose only. The bare `uvx reuse lint` needs
+  `--from 'reuse[charset-normalizer]'` in this image (no `file` binary).
+- Open for the Manager: the foreign planning file above, and the design's
+  R9/Testing-Strategy sentence that still says `install -m 600`
+  (Manager-owned, unchanged).

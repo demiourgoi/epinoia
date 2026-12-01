@@ -114,7 +114,7 @@ flowchart TD
 
 `make test` first runs the Python quality gates over `skills/autonomous-pdd/scripts` (`uvx ruff check`, `uvx ruff format --check`, `uvx mypy --python-version 3.11`), then the hermetic suites. Hermetic suites must not touch the network, spend tokens, or write outside `.local/`. Live suites run real opencode or Docker sessions and are gated behind `--e2e`.
 
-The autonomous-pdd live suite additionally requires Docker, `MISTRAL_API_KEY`, and `timeout`; it builds the image, runs the SOP scripts against a fixture repository, launches a real Manager container, and checks the artifacts, commits, verdicts, and run export. `E2E_TIMEOUT_SECS` bounds the session (default 3600) and `E2E_KEEP_CONTAINER=0` removes the container afterwards.
+The autonomous-pdd live suite additionally requires Docker, a mode-600 `~/.mistral_key`, and `timeout`; it builds the image, runs the SOP scripts against a fixture repository, launches a real Manager container, and checks the artifacts, commits, verdicts, and run export. `E2E_TIMEOUT_SECS` bounds the session (default 3600) and `E2E_KEEP_CONTAINER=0` removes the container afterwards.
 
 CI (`.github/workflows/tests.yml`) runs `make test` and the aletheia pytest suite on pull requests and pushes to `main`; it does not run the live e2e suites.
 
