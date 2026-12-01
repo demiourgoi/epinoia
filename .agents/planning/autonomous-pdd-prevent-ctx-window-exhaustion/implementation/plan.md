@@ -11,7 +11,7 @@ proofs. All repository paths are relative to the epinoia checkout.
 - [x] Step 2: every-file rendered instructions (reading list + respawn limits)
 - [x] Step 3: Manager respawn protocol in the two manager files
 - [x] Step 4: respawn log trace + e2e assertions
-- [ ] Step 5: docs (SKILL.md, README.md, knowledge base) + skill validation
+- [x] Step 5: docs (SKILL.md, README.md, knowledge base) + skill validation
 - [ ] Step 6: end-to-end wiring demo with the real scripts
 
 ## Working agreements
@@ -871,6 +871,95 @@ before the implementation steps are reviewed.
 **Demo.** `validate-skill.py skills/autonomous-pdd` exits 0;
 `rg -n 'max_coding_rounds_per_coder|max-coding-rounds-per-coder' skills/autonomous-pdd/SKILL.md skills/autonomous-pdd/README.md .agents/summary/interfaces.md .agents/summary/data_models.md`
 shows every surface; `uvx reuse lint` passes.
+
+**Implementation notes.** Done as planned, plus the Manager's `REUSE.toml`
+extension; deviations are recorded below.
+
+- `SKILL.md`: the two parameters in the Parameters list (defaults 2 and 3,
+  their meaning, and the retirement behaviour), the two flags on the
+  `scaffold_pdd.py`, `gen_container_config.py` and `launch_container.py`
+  command lists, the parameter list and all four command blocks in the
+  Examples, and a new "Instance respawn limits are parameters" Pitfall
+  modelled on the existing "Review budgets are parameters" one. Two
+  sentences that named the budgets as the thing to keep identical across the
+  scripts were extended rather than rewritten — Step 3's MUST about passing
+  "the same branch, budgets, …" and the
+  `the run directory was generated with different parameters`
+  troubleshooting entry — because leaving them would tell the operator that
+  a drift-guard failure is fixed by matching budgets only.
+- `README.md`: the two table rows, an extended "Parameters govern" note, and
+  a new "Instance respawn" paragraph under "Review loops" (both limits, the
+  forced fresh final pair, the file-based handover, the `## Respawn log`
+  line, and the two-instance Architect), plus the same troubleshooting-row
+  extension.
+- Knowledge base: `interfaces.md` gains the two flags in the three script
+  synopses, the `PDD_MAX_CODING_ROUNDS_PER_CODER` /
+  `PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER` env-var row, and a clause on the
+  `scaffold_pdd.py` row saying `## Project parameters` records every
+  parameter including the two new limits; `data_models.md`'s `params.json`
+  paragraph names the two keys and the drift guard's missing-field case;
+  `workflows.md` §9.3 gains one paragraph on the respawn protocol;
+  `components.md`'s "autonomous-pdd generated agents" section gains one
+  paragraph on the handover reading list, the `Respawn limits` line, the
+  protocol in the two Manager files, and the two-instance Architect. No
+  other section changed. `review_notes.md`, `architecture.md`, `index.md`
+  and `dependencies.md` stay untouched because their statements are still
+  true ("bounded loops, never blocking"; docs and tests agree on the
+  parameter names).
+- The workflow mermaid in `workflows.md` §9.3 is deliberately unchanged: at
+  its granularity (one Architect node for all four preparation and design
+  outputs) the split is not misrepresented, the prose states it explicitly,
+  and redrawing the diagram would churn a section this step does not own.
+- `AGENTS.md` rules 14-19 need no change and none was made: the run
+  directory contract, the tool policy, the Vibe pin, the commit grammar and
+  the script sequence are unchanged; only the parameter set inside them
+  grew. `references/references.md` documents no parameters and is unchanged
+  too.
+- Manager extension: `REUSE.toml`'s first annotation block gains
+  `.agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/**`, closing
+  step 1's new open finding (the 18 unannotated planning files) and making
+  `uvx reuse lint` a real gate. This supersedes the step text's "expect no
+  annotation changes"; per the Manager's decision ("the step's plan section
+  was not rewritten; this line is the authority") that text is left as
+  written and the change is recorded here instead.
+- Gates: `.agents/skills/agent-sop-author/validate-skill.py skills/autonomous-pdd`
+  exits 0 (0 errors, 0 warnings, including the Agent Skills specification
+  pass); `tests/run.sh` gives `test-autonomous-pdd.sh` 836 tests / 0
+  failures, `test-validate-skill.sh` 31/0, `test-compute-diff.sh` 33/0,
+  `test-run-review.sh` 87/0, and `tests/test-install.sh` 42 of 54 on the
+  recorded missing `make` (1 of 5 suites failed, as in every step since
+  step 1); `uvx --cache-dir /workspace/.local/uv-cache ruff check`,
+  `… ruff format --check` and `… mypy --python-version 3.11` are clean (no
+  Python changed). `make` is still absent, so `make test` ran as its exact
+  recipes.
+- `uvx reuse lint` limitation: the plain command cannot start in this
+  sandbox — `reuse` raises `NoEncodingModuleError` because no system `file`
+  command exists. The check ran as `uvx --cache-dir
+  /workspace/.local/uv-cache` with
+  `--from 'reuse[charset-normalizer]' reuse lint`, which reports 284/284
+  files with copyright and licence information and REUSE 3.3 compliance
+  (exit 0). Same sandbox gap as steps 1-4, not a repository problem.
+- Deviations:
+  1. The Example 1 command blocks pass the documented defaults
+     `--max-coding-rounds-per-coder 2 --max-review-rounds-per-reviewer 3`
+     instead of non-default values. The example's point is that every
+     supplied parameter travels to all three scripts; 2/3 keep a
+     copy-paste run identical to the golden-fixture semantics, and the
+     Parameters section already states the defaults and their meaning.
+  2. Beyond the plan's four knowledge-base files the step also touched
+     `workflows.md` and `components.md`, as the Manager's delegation
+     required: both described the Manager workflow and the agent templates
+     that changed. Each edit is one paragraph in the section that already
+     covers that surface.
+  3. The log-line format in `README.md` and `workflows.md` uses the rendered
+     placeholders verbatim
+     (`- {agent_config} instance {ordinal} retired after {rounds} round(s)`)
+     so a reader can grep the templates for the same string.
+- Implications for later steps: Step 6 is docs-free. If a template or a
+  parameter changes again, `SKILL.md`, `README.md` and the four
+  knowledge-base files are the surfaces to revisit; the two manuals now
+  describe rule 7's observable output, so a later change to that rule must
+  update them in the same step.
 
 ## Step 6: end-to-end wiring demo with the real scripts
 

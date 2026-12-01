@@ -86,6 +86,8 @@ also copies the skill into a target project without building the image.
 | `max_design_review_rounds` | `5` | Maximum design review rounds |
 | `max_impl_step_review_rounds` | `5` | Maximum code review rounds per implementation step |
 | `max_final_review_rounds` | `3` | Maximum final review rounds |
+| `max_coding_rounds_per_coder` | `2` | Maximum coding rounds per Coder instance before it is respawned with empty context |
+| `max_review_rounds_per_reviewer` | `3` | Maximum review rounds per Reviewer config (basic and advanced count separately) before it is respawned with empty context |
 | `checkout_root` | `../{repo}-checkouts/{branch}` | Root directory of the local project checkout |
 | `untracked_include` | empty | Comma-separated ignored paths to copy from the source working copy (for example `.local/`) |
 | `untracked_exclude` | empty | Comma-separated untracked paths to exclude from that copy |
@@ -94,8 +96,11 @@ also copies the skill into a target project without building the image.
 | `git_user_name`, `git_user_email` | empty | Identity fallback when the checkout has no resolvable git identity |
 
 **Parameters govern.** The three `max_*_review_rounds` values are passed to
-the container and bound every loop. The example round counts in the Manager
-prompt and in this manual are examples, not defaults.
+the container and bound every loop; `max_coding_rounds_per_coder` and
+`max_review_rounds_per_reviewer` are passed the same way and bound how many
+rounds one subagent instance serves before the Manager respawns it. The
+example round counts in the Manager prompt and in this manual are examples,
+not defaults.
 
 ## Running
 
@@ -182,6 +187,20 @@ as `PDD design review round {n}`, even when that round exhausts the budget;
 an exhausted budget then records the open findings in `summary.md` under
 `PDD summary update` and proceeds to the next phase. It never blocks
 forever.
+
+**Instance respawn.** A long run would otherwise grow one subagent context
+until it degrades, so the Manager retires agents and continues with fresh
+instances: after `max_coding_rounds_per_coder` coding rounds the Coder is
+replaced, and after `max_review_rounds_per_reviewer` review rounds a Reviewer
+config (basic and advanced counted separately) is replaced. The final review
+always starts with a fresh Coder and advanced Reviewer. Nothing passes
+in-context: a fresh instance reads the PDD artifacts plus `git log` in a
+fixed order, and each retirement appends one
+`- {agent_config} instance {ordinal} retired after {rounds} round(s)` line to
+the `## Respawn log` section of `summary.md`, so respawns are visible in the
+committed history. The Architect is always spawned twice, once for the
+codebase summary, idea honing, and research and once for the design,
+rebuttals, and implementation plan.
 
 ### State and resume
 
@@ -305,7 +324,7 @@ docker run --rm --entrypoint cat autonomous-pdd:latest /opt/harness-versions.txt
 | `checkout_root is dirty` / wrong branch | Commit or stash and re-run, or fix `--checkout-root`. If `{checkout_root}.run/` exists, resume with the launcher only. |
 | `no git identity` | Pass `git_user_name`/`git_user_email`, or configure them in the checkout. |
 | `read_only_mount_paths entry does not exist` | Correct or remove the path; do not substitute an empty placeholder directory. |
-| `the run directory was generated with different parameters` | Re-run the generator with the same branch, budgets, and read-only paths. |
+| `the run directory was generated with different parameters` | Re-run the generator with the same branch, budgets, respawn limits, and read-only paths. |
 | `unsupported harness` | Only `harness: vibe` is supported. |
 
 ### `Permission denied` on a mounted path

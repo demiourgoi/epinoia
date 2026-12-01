@@ -135,7 +135,7 @@ The Manager commits every phase, round, and step; the grammar is the runtime con
 └── params.json              # host-only parameter record for the drift guard
 ```
 
-`params.json` records `project_git_branch`, the three review budgets, and `read_only_mount_paths`. `launch_container.py` compares the invocation against it and refuses a mismatch. `env.txt` is written only when `MISTRAL_API_KEY` is set; a stale file is removed when the key is unset.
+`params.json` records `project_git_branch`, the three review budgets, the two instance respawn limits (`max_coding_rounds_per_coder`, `max_review_rounds_per_reviewer`), and `read_only_mount_paths`. `launch_container.py` compares the invocation against it and refuses a mismatch or a missing field, naming it. `env.txt` is written only when `MISTRAL_API_KEY` is set; a stale file is removed when the key is unset.
 
 ## Generated Vibe configuration
 

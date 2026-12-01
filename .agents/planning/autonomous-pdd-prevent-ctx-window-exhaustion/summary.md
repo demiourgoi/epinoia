@@ -298,6 +298,11 @@ round's fix list by the reviewer):
 - Standing caveat from all four reviews ("Not checked"): live Vibe
   `agents_spawn` fresh-context semantics are treated as the harness
   contract and are exercised only by the `--e2e` suite.
+- Step 1's REUSE gap (18 unannotated files under this run's planning
+  directory) is **closed in implementation step 5** per the Manager
+  decision: the annotation block that covers `.agents/planning/` now also
+  lists `.agents/planning/autonomous-pdd-prevent-ctx-window-exhaustion/**`,
+  and `uvx reuse lint` reports 284/284 files compliant with REUSE 3.3.
 
 ## Judgement calls (part 2: implementation plan phase)
 
@@ -701,3 +706,48 @@ section is appended.
   `make` is still absent and `tests/test-install.sh` still fails 42/54 for
   that reason. `uvx --cache-dir /workspace/.local/uv-cache` keeps the Python
   gates clean.
+
+## Judgement calls (implementation step 5)
+
+Written by the step-5 Coder; detail in `implementation/plan.md` -> Step 5 ->
+Implementation notes. No corrections to earlier sections were needed except
+marking step 1's REUSE finding closed; this section is appended.
+
+- The docs use the same two names and defaults (2 and 3) as the code and the
+  rendered agent files, and describe the limits by what the Manager does
+  ("retires the instance and spawns a fresh one with empty context") rather
+  than restating C5's seven rules: the manuals document, the templates own.
+- The Example 1 command blocks pass 2/3 while the budgets in the same
+  example are 4/3/2. Deliberate (plan deviation 1): the example proves the
+  flags travel to all three scripts, and the values equal the documented
+  defaults, so no reader can mistake the example for a different default.
+- Judgement call on the knowledge base: `workflows.md` section 9.3 got one
+  paragraph and no diagram change. Its mermaid shows one Architect node for
+  codebase summary, honing, research, and design; at that granularity it is
+  still true (both instances are the same config in the same phase), and
+  redrawing it would give the templates' respawn-annotated diagrams a second
+  home. The prose names the split and both limits.
+- `review_notes.md`, `architecture.md`, `index.md`, `dependencies.md`,
+  `codebase_info.md` and `/workspace/AGENTS.md` rules 14-19 were left
+  unchanged because every statement in them is still accurate: the run
+  directory contract, tool policy, Vibe pin, commit grammar, and the
+  "bounded loops, never blocking" invariant did not change; only the
+  parameter set grew. Recorded so a later round does not read the untouched
+  files as an oversight.
+- The Manager extension landed as decided: `REUSE.toml`'s first annotation
+  block now lists this run's planning directory, `uvx reuse lint` is green
+  for the whole repository (284/284 files with copyright and licence
+  information, REUSE 3.3), and no plan text was rewritten.
+- Run infrastructure: as in steps 1-4, `make` is absent so the `make test`
+  recipes ran directly (`tests/run.sh`, `uvx ... ruff`, `uvx ... mypy`), and
+  `reuse` needs `--from 'reuse[charset-normalizer]'` because the sandbox has
+  no system `file` command (`NoEncodingModuleError` otherwise). New for
+  later steps: no wrapper was needed this step — `git diff`, `git status`,
+  `ls`, `rg` and `rg -o` (used to pull per-suite totals out of a saved large
+  tool result) all ran directly.
+- Acceptance evidence: `git status --porcelain` lists exactly the seven
+  changed files (`skills/autonomous-pdd/SKILL.md`,
+  `skills/autonomous-pdd/README.md`,
+  `.agents/summary/{interfaces,data_models,workflows,components}.md`,
+  `REUSE.toml`); the hermetic suite stays at 836 assertions with 0 failures,
+  as expected for a docs-only step.

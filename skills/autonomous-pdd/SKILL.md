@@ -43,6 +43,8 @@ and relays their results; it does not reimplement them in prose.
 - **max_design_review_rounds** (optional, default: 5): maximum design review rounds.
 - **max_impl_step_review_rounds** (optional, default: 5): maximum code review rounds per implementation step (split between the basic and advanced reviewers).
 - **max_final_review_rounds** (optional, default: 3): maximum final review rounds.
+- **max_coding_rounds_per_coder** (optional, default: 2): maximum coding rounds one Coder instance serves; the Manager retires it and spawns a fresh Coder with empty context when the limit is reached.
+- **max_review_rounds_per_reviewer** (optional, default: 3): maximum review rounds one Reviewer config serves (the basic and advanced reviewers count separately); the Manager retires it and spawns a fresh instance with empty context when the limit is reached.
 - **checkout_root** (optional, default: `../{repo}-checkouts/{branch}` as a sibling of the source repository): root directory of the local project checkout. Required when `project_git_repo` is a remote URL.
 - **untracked_include** (optional, default: empty): comma-separated ignored paths to copy from the source working copy in addition to its untracked files (for example `.local/`).
 - **untracked_exclude** (optional, default: empty): comma-separated untracked paths to exclude from that copy.
@@ -100,6 +102,8 @@ python3 {skill_dir}/scripts/scaffold_pdd.py \
   [--max-design-review-rounds <max_design_review_rounds>] \
   [--max-impl-step-review-rounds <max_impl_step_review_rounds>] \
   [--max-final-review-rounds <max_final_review_rounds>] \
+  [--max-coding-rounds-per-coder <max_coding_rounds_per_coder>] \
+  [--max-review-rounds-per-reviewer <max_review_rounds_per_reviewer>] \
   [--untracked-include <untracked_include>] \
   [--untracked-exclude <untracked_exclude>] \
   [--read-only-mount-paths <read_only_mount_paths>] \
@@ -139,6 +143,8 @@ python3 {skill_dir}/scripts/gen_container_config.py \
   [--max-design-review-rounds <max_design_review_rounds>] \
   [--max-impl-step-review-rounds <max_impl_step_review_rounds>] \
   [--max-final-review-rounds <max_final_review_rounds>] \
+  [--max-coding-rounds-per-coder <max_coding_rounds_per_coder>] \
+  [--max-review-rounds-per-reviewer <max_review_rounds_per_reviewer>] \
   [--read-only-mount-paths <read_only_mount_paths>]
 ```
 
@@ -153,6 +159,8 @@ python3 {skill_dir}/scripts/launch_container.py \
   [--max-design-review-rounds <max_design_review_rounds>] \
   [--max-impl-step-review-rounds <max_impl_step_review_rounds>] \
   [--max-final-review-rounds <max_final_review_rounds>] \
+  [--max-coding-rounds-per-coder <max_coding_rounds_per_coder>] \
+  [--max-review-rounds-per-reviewer <max_review_rounds_per_reviewer>] \
   [--read-only-mount-paths <read_only_mount_paths>] \
   [--tools-mount-paths <tools_mount_paths>] \
   [--git-user-name <git_user_name>] \
@@ -164,7 +172,7 @@ the mounts, and the git identity; it sanitizes the container name from the
 branch and starts the container detached. Its stdout is the operator report.
 
 **Constraints:**
-- You MUST pass the same branch, budgets, and read-only mount paths to both scripts, because the launcher refuses a run directory generated with different parameters
+- You MUST pass the same branch, budgets, respawn limits, and read-only mount paths to both scripts, because the launcher refuses a run directory generated with different parameters
 - You MUST run the generator before the launcher, because the launcher reads `{checkout_root}.run/params.json`, `env.txt`, and `vibe/`
 - If the launcher exits 3 because the image is missing, You MUST present the exact absolute-path `setup.py` command it prints; You MAY run that command after operator approval, then re-run the launcher
 - You MUST NOT run `docker build`, `docker run`, or `docker exec` to replace these scripts, and You MUST NOT add `--add-dir` grants yourself, because the scripts own the mount and environment contract
@@ -210,6 +218,17 @@ example round counts in the Manager prompt and the documentation are
 examples, not defaults. Do not override the generated values inside the
 container.
 
+### Instance respawn limits are parameters
+
+`max_coding_rounds_per_coder` and `max_review_rounds_per_reviewer` are
+parameters exactly like the review budgets: they travel through the same
+scaffold, generator, and launcher flags, the same `params.json` record and
+drift guard, and the same container environment, and the Manager enforces
+them from the rendered limits. They are independent of the budgets — a
+review loop may run `max_impl_step_review_rounds` rounds while each reviewer
+config serves at most `max_review_rounds_per_reviewer` of them — so do not
+derive one from the other, and do not change either inside the container.
+
 ### Resume is launcher-only
 
 If the Manager session stops (API failure, limit reached, host restart), the
@@ -251,6 +270,8 @@ Parameters:
 - `max_design_review_rounds`: 4
 - `max_impl_step_review_rounds`: 3
 - `max_final_review_rounds`: 2
+- `max_coding_rounds_per_coder`: 2
+- `max_review_rounds_per_reviewer`: 3
 - `read_only_mount_paths`: `/home/me/work/shared-lib`
 
 Commands (abridged; pass every supplied parameter as shown in the Steps):
@@ -268,7 +289,8 @@ python3 {skill_dir}/scripts/scaffold_pdd.py \
   --project-git-repo /home/me/work/widget \
   --read-only-mount-paths /home/me/work/shared-lib \
   --max-design-review-rounds 4 --max-impl-step-review-rounds 3 \
-  --max-final-review-rounds 2
+  --max-final-review-rounds 2 \
+  --max-coding-rounds-per-coder 2 --max-review-rounds-per-reviewer 3
 # stdout: PDD project setup for feature/login
 git -C /home/me/work/widget-checkouts/feature/login add -A
 git -C /home/me/work/widget-checkouts/feature/login add -f .agents/planning/feature/login
@@ -279,14 +301,16 @@ python3 {skill_dir}/scripts/gen_container_config.py \
   --project-git-branch feature/login \
   --read-only-mount-paths /home/me/work/shared-lib \
   --max-design-review-rounds 4 --max-impl-step-review-rounds 3 \
-  --max-final-review-rounds 2
+  --max-final-review-rounds 2 \
+  --max-coding-rounds-per-coder 2 --max-review-rounds-per-reviewer 3
 python3 {skill_dir}/scripts/launch_container.py \
   --checkout-root /home/me/work/widget-checkouts/feature/login \
   --project-git-branch feature/login \
   --project-git-repo /home/me/work/widget \
   --read-only-mount-paths /home/me/work/shared-lib \
   --max-design-review-rounds 4 --max-impl-step-review-rounds 3 \
-  --max-final-review-rounds 2
+  --max-final-review-rounds 2 \
+  --max-coding-rounds-per-coder 2 --max-review-rounds-per-reviewer 3
 ```
 
 Expected behavior: the launcher prints a report naming container
@@ -307,7 +331,8 @@ python3 {skill_dir}/scripts/launch_container.py \
   --project-git-repo /home/me/work/widget \
   --read-only-mount-paths /home/me/work/shared-lib \
   --max-design-review-rounds 4 --max-impl-step-review-rounds 3 \
-  --max-final-review-rounds 2
+  --max-final-review-rounds 2 \
+  --max-coding-rounds-per-coder 2 --max-review-rounds-per-reviewer 3
 ```
 
 The new Manager session reconstructs the phase from the commit grammar and
@@ -348,9 +373,9 @@ material.
 
 ### `the run directory was generated with different parameters`
 
-Re-run `gen_container_config.py` with the same branch, budgets, and
-read-only paths you pass to the launcher. The drift guard exists so an
-unattended run cannot use two budget sets.
+Re-run `gen_container_config.py` with the same branch, budgets, respawn
+limits, and read-only paths you pass to the launcher. The drift guard exists
+so an unattended run cannot use two budget sets.
 
 ### `env.txt` is not ignored in a wrapping repository
 
