@@ -146,7 +146,7 @@ def render_mounts(mounts: list[tuple[str, str]]) -> str:
     lines = [
         "  - `/workspace` — read-write; the project checkout.",
         f"  - `{CONTAINER_SKILLS}` — read-only; baked skills: pdd, "
-        "ponytail-review, codebase-summary.",
+        "ponytail-review, codebase-summary, lint-markdown.",
         "  - `/home/agent/.vibe` — read-write; this run's Vibe home (config, "
         "agents, session logs, export.json).",
         "  - `/home/agent/.m2` — read-write when the host provides it; Maven "

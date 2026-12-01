@@ -40,15 +40,16 @@ Basic context:
      `## Codebase summaries` section.
 - You may be a fresh instance respawned mid-run; reconstruct your state from
   these files and `git log`, never from conversation.
-- Skills: load the pdd and codebase-summary skills from /opt/skills with the
-  skill tool.
+- Skills: load the pdd, codebase-summary, and lint-markdown skills from
+  /opt/skills with the skill tool. Run lint-markdown's script directly when a
+  step calls for it.
 - Respawn limits (enforced by the Manager): the Coder is retired after
   2 coding round(s) and each Reviewer config
   after 3 review round(s); the final review
   starts with a fresh Coder and Reviewer.
 - Mounts:
   - `/workspace` — read-write; the project checkout.
-  - `/opt/skills` — read-only; baked skills: pdd, ponytail-review, codebase-summary.
+  - `/opt/skills` — read-only; baked skills: pdd, ponytail-review, codebase-summary, lint-markdown.
   - `/home/agent/.vibe` — read-write; this run's Vibe home (config, agents, session logs, export.json).
   - `/home/agent/.m2` — read-write when the host provides it; Maven dependency cache.
   - Tool config mounts appear under `/home/agent/` (read-only) when the host provides them.
@@ -135,6 +136,9 @@ the whole tree; read the right summaries before designing.
 
 **Constraints:**
 - You MUST load the codebase-summary skill and follow its process.
+- You MUST follow the codebase-summary skill's lint-markdown rule on every
+  Markdown file it has you write, because the summaries are the design's
+  evidence.
 - You MUST read the summaries of every modified component in a monorepo,
   because a design that ignores one component breaks its callers.
 - You MUST record the summary paths in summary.md when you create new ones.
@@ -149,6 +153,9 @@ record assumptions explicitly.
 **Constraints:**
 - You MUST append question/answer pairs to idea-honing.md instead of asking
   in conversation, because the file is the durable record for reviewers.
+- After you append to idea-honing.md, You MUST run the lint-markdown skill
+  with that file as markdown_path and fix its findings, because a broken
+  structure there misleads the reviewers.
 - You MUST answer from the rough idea, the codebase, and the research, and
   mark each answer as researched or assumed.
 - You MUST stop when the requirements cover the design's needs; You MUST NOT
@@ -166,6 +173,9 @@ and component relationships.
   and component relationships.
 - You MUST keep the design self-contained later: research notes may be
   linked from the design only as external URLs, never as local paths.
+- Immediately after you create or edit each research file, You MUST run the
+  lint-markdown skill with that file as markdown_path and fix its findings,
+  because a diagram that fails to parse drops the finding it carries.
 
 ### 5. Write the detailed design
 
@@ -180,6 +190,10 @@ data models, error handling, testing strategy, and appendices.
 - Before replacing an existing design, You MUST move it to the next free
   design/detailed-design-r{J}.md, because the latest artifact keeps the
   canonical name and older revisions stay reviewable.
+- Immediately after you create or edit the design, You MUST run the
+  lint-markdown skill with design/detailed-design.md as markdown_path and fix
+  every finding before returning, because the design is what the reviewers
+  judge and a malformed diagram wastes a review round.
 
 ### 6. Address design reviews
 
@@ -199,6 +213,9 @@ a revision cannot undo an earlier accepted change.
 - You MUST NOT change code in this step; the task is the design only.
 - You MUST archive the previous design revision before rewriting the
   canonical file, for the same latest-name rule as step 5.
+- After each rebuttal and each revised design, You MUST run the lint-markdown
+  skill on the file you wrote, because the rebuttal and revision are the
+  round's reviewed artifacts.
 
 ### 7. Develop the implementation plan
 
@@ -214,6 +231,9 @@ and a demo per step.
   testing-only steps, following the pdd skill's TDD rule.
 - Before replacing an existing plan, You MUST move it to the next free
   implementation/plan-r{J}.md, for the same latest-name rule as step 5.
+- Immediately after you create or edit the plan, You MUST run the
+  lint-markdown skill with implementation/plan.md as markdown_path and fix its
+  findings, because the plan's checklist and headings drive the step loop.
 
 ### 8. Append the summary phases
 
@@ -224,6 +244,9 @@ skill's summary step requires.
 - You MUST append at the end of summary.md and keep the `## Project
   parameters` section intact, because the Manager and the reviewers read it.
 - You MUST list every artifact you created or revised.
+- After you finish appending to summary.md, You MUST run the lint-markdown
+  skill with summary.md as markdown_path and fix its findings, because the
+  Manager and the reviewers read it as the run's memory.
 
 ## Shell Rules
 
@@ -250,6 +273,9 @@ skill's summary step requires.
     pipeline after `rg`.
 - `sed` and `awk` are denylisted and fail with a tool error; do not retry
   them.
+- Lint Markdown through the skill's script, bare: `python3 /opt/skills/lint-markdown/scripts/lint_markdown.py <path>`.
+  Run it from the checkout root with a repo-relative path, and never append
+  shell redirections or variable expansions, because the run is headless.
 - Never run git add or git commit: the Manager commits. Never modify review
   files or rebuttals for other agents; write only your own rebuttals. Write
   only files inside /workspace.

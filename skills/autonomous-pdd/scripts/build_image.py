@@ -45,6 +45,7 @@ REQUIRED_CONTEXT = (
     SKILLS_DIR / "pdd",
     SKILLS_DIR / "ponytail-review",
     SKILLS_DIR / "codebase-summary",
+    SKILLS_DIR / "lint-markdown",
     SCRIPT_DIR / "verdict.py",
     SCRIPT_DIR / "run_manager.py",
 )

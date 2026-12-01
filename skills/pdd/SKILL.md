@@ -10,6 +10,8 @@ license: Apache-2.0
 
 This sop guides you through the process of transforming a rough idea into a detailed design document with an implementation plan and todo list. It follows the Prompt-Driven Development methodology to systematically refine your idea, conduct necessary research, create a comprehensive design, and develop an actionable implementation plan. The process is designed to be iterative, allowing movement between requirements clarification and research as needed.
 
+Every Markdown file this process writes lands in the target project, so each write is followed by the lint-markdown skill: run it on the file, fix its findings, and continue. It checks the Mermaid diagrams the research and design steps require, and the Markdown structure of the whole document.
+
 ## Parameters
 
 - **rough_idea** (required): The initial concept or idea you want to develop into a detailed design
@@ -41,6 +43,7 @@ Set up a directory structure to organize all artifacts created during the proces
 - You MUST create the following files:
   - {project_dir}/rough-idea.md (containing the provided rough idea)
   - {project_dir}/idea-honing.md (for requirements clarification)
+- Immediately after creating or editing any file under {project_dir}, You MUST run the lint-markdown skill with that file as markdown_path, and fix its findings, because every one of these files is read by a reviewer or another agent and a broken diagram or structure hides its content
 - You MUST create the following subdirectories:
   - {project_dir}/research/ (directory for research notes)
   - {project_dir}/design/ (directory for design documents)
@@ -110,6 +113,7 @@ Conduct research on relevant technologies, libraries, or existing code that coul
 - You MUST document research findings in separate markdown files in the {project_dir}/research/ directory
 - You SHOULD organize research by topic (e.g., {project_dir}/research/existing-code.md, {project_dir}/research/technologies.md)
 - You MUST include mermaid diagrams when documenting system architectures, data flows, or component relationships in research
+- Immediately after you create or edit each research file, You MUST run the lint-markdown skill with that file as markdown_path, and fix its findings before moving on, because a research diagram that fails to parse is worse than none: it silently drops the finding it was meant to convey
 - You MUST include links to relevant references and sources when research is based on external materials (websites, documentation, articles, etc.)
 - You MAY use any available tools to gather information, such as code search, web/documentation readers, and file readers
 - You MUST ask the user whether other available search tools should also be used.
@@ -165,6 +169,7 @@ Develop a comprehensive design document based on the requirements and research.
   - Key constraints and limitations identified during research
 - You SHOULD include diagrams or visual representations when appropriate using mermaid syntax
 - You MUST generate mermaid diagrams for architectural overviews, data flow, and component relationships
+- Immediately after you create or edit the detailed design, You MUST run the lint-markdown skill with {project_dir}/design/detailed-design.md as markdown_path, and fix every finding before presenting the design, because the design is the artifact reviewers judge and a malformed diagram or heading makes it look unfinished
 - You MUST ensure the design addresses all requirements identified during the clarification process
 - You SHOULD highlight design decisions and their rationales, drawing on relevant research findings
 - You MUST review the design with the user and iterate based on feedback
@@ -178,6 +183,7 @@ Create a structured implementation plan with a series of steps for implementing 
 
 **Constraints:**
 - You MUST create an implementation plan at {project_dir}/implementation/plan.md
+- Immediately after you create or edit the implementation plan, You MUST run the lint-markdown skill with {project_dir}/implementation/plan.md as markdown_path, and fix its findings, because the plan's checklist and headings drive step tracking throughout implementation
 - You MUST include a checklist at the beginning of the plan.md file to track implementation progress
 - You MUST include a "## Working agreements" section in the plan, placed after the checklist and before the section for the first step of the plan, because it establishes how execution will proceed before any step is attempted
 - The "## Working agreements" section MUST begin with the following text verbatim:
@@ -220,6 +226,7 @@ Provide a summary of all artifacts created and next steps.
 
 **Constraints:**
 - You MUST create a summary document at {project_dir}/summary.md
+- Immediately after you create or edit the summary, You MUST run the lint-markdown skill with {project_dir}/summary.md as markdown_path, and fix its findings before presenting it, because the summary is the last thing the user reads and it links into every other artifact
 - You MUST list all artifacts created during the process
 - You MUST provide a brief overview of the design and implementation plan
 - You MUST suggest next steps for the user

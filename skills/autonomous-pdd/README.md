@@ -146,10 +146,14 @@ the run ends, push from the host with the printed commands and open the PR.
 
 `assets/Dockerfile` starts from `debian:bookworm-slim`, installs the base
 packages and a fixed unprivileged `agent` user, then installs `uv`, sdkman,
-nvm with the LTS Node line, and opencode. It bakes the three base skills at
+nvm with the LTS Node line, and opencode. It links `node`, `npm`, and `npx`
+from nvm into `/home/agent/.local/bin` so agents can run them without
+sourcing `nvm.sh`. It bakes the base skills (`pdd`, `ponytail-review`,
+`codebase-summary`, and `lint-markdown`, which the other skills require) at
 `/opt/skills` plus `verdict.py` and the `run_manager.py` entrypoint. The Vibe
 CLI is pinned by `ARG VIBE_VERSION` and installed as the last layer; the
-versions stamp at `/opt/harness-versions.txt` records Vibe, opencode, and Node.
+versions stamp at `/opt/harness-versions.txt` records Vibe, opencode, Node,
+and `npx`.
 
 ### Agents
 

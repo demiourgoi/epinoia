@@ -14,11 +14,11 @@ TARGET_DIR ?= $(PWD)
 # TARGET_DIR/.agents/skills/. Every listed directory must exist under
 # skills/, so a rename or a missing skill fails the install with an explicit
 # error instead of shipping a partial set. Adding a skill means adding it here.
-SKILLS := autonomous-pdd codebase-summary edenai-zed-config mistral-vibe-cli \
-	pdd ponytail-review ponytail-review-pdd
+SKILLS := autonomous-pdd codebase-summary edenai-zed-config lint-markdown \
+	mistral-vibe-cli pdd ponytail-review ponytail-review-pdd
 
 # Python scripts covered by the quality gates.
-PYTHON_SCRIPTS := skills/autonomous-pdd/scripts
+PYTHON_SCRIPTS := skills/autonomous-pdd/scripts skills/lint-markdown/scripts
 
 help: ## Show the available targets
 	@echo "Available targets:"
@@ -80,7 +80,7 @@ format: ## Format the Python scripts with ruff
 
 typecheck: ## Type-check the Python scripts with mypy
 	@mkdir -p .local
-	MYPYPATH=$(PYTHON_SCRIPTS) uvx mypy --python-version 3.11 --cache-dir .local/mypy-cache $(PYTHON_SCRIPTS)
+	MYPYPATH=$(subst $(eval) ,:,$(PYTHON_SCRIPTS)) uvx mypy --python-version 3.11 --cache-dir .local/mypy-cache $(PYTHON_SCRIPTS)
 
 # Python quality gates plus the hermetic test suite (no model calls; the uvx
 # tools download on a cold cache).

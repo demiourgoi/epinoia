@@ -1038,7 +1038,7 @@ assert_file_grep 'You MUST NOT ask the user because the run is' \
 
 assert_file_grep 'load the pdd, ponytail-review, and codebase-summary skills' \
     "$GC_RUN/vibe/agents/pdd-manager.toml" "the manager is pointed at the PDD skill"
-assert_file_grep 'load the pdd and codebase-summary skills' \
+assert_file_grep 'load the pdd, codebase-summary, and lint-markdown skills' \
     "$GC_RUN/vibe/agents/pdd-architect.toml" "the architect is pointed at the PDD skill"
 assert_file_grep 'load the pdd and ponytail-review skills' \
     "$GC_RUN/vibe/agents/pdd-reviewer-basic.toml" \
@@ -2433,6 +2433,12 @@ assert_file_grep 'nvm-sh/nvm/v0\.41\.0/install\.sh' "$DOCKERFILE" \
     "installs the pinned nvm version"
 assert_file_grep 'nvm install --lts' "$DOCKERFILE" \
     "installs the LTS Node line"
+assert_file_grep 'NVM_BIN="\$\(nvm which default \| xargs dirname\)"' \
+    "$DOCKERFILE" "links node, npm, and npx outside the nvm shell"
+assert_file_grep 'for t in node npm npx; do ln -sf' "$DOCKERFILE" \
+    "links exactly node, npm, and npx"
+assert_file_grep 'command -v npx >/dev/null; npx --version' "$DOCKERFILE" \
+    "fails the build when npx is not on PATH"
 assert_file_grep '^RUN curl -fsSL https://opencode\.ai/install \| bash$' \
     "$DOCKERFILE" "installs opencode"
 
@@ -2444,6 +2450,8 @@ assert_file_grep '^COPY ponytail-review /opt/skills/ponytail-review$' \
     "$DOCKERFILE" "bakes the ponytail-review skill"
 assert_file_grep '^COPY codebase-summary /opt/skills/codebase-summary$' \
     "$DOCKERFILE" "bakes the codebase-summary skill"
+assert_file_grep '^COPY lint-markdown /opt/skills/lint-markdown$' \
+    "$DOCKERFILE" "bakes the lint-markdown skill"
 assert_file_not_grep 'ponytail-review-pdd' "$DOCKERFILE" \
     "does not bake ponytail-review-pdd"
 assert_file_grep \
@@ -2468,6 +2476,12 @@ assert_file_grep "^RUN bash -c 'set -e; source .*nvm\.sh; nvm use --lts" \
 assert_file_grep 'vibe --version;' "$DOCKERFILE" "records vibe --version"
 assert_file_grep 'opencode --version;' "$DOCKERFILE" "records opencode --version"
 assert_file_grep 'node --version;' "$DOCKERFILE" "records node --version"
+assert_file_grep 'npx --version;' "$DOCKERFILE" "records npx --version"
+assert_line_after 'nvm install --lts' 'for t in node npm npx; do ln -sf' \
+    "$DOCKERFILE" "exposes npx after installing Node"
+assert_line_after 'for t in node npm npx; do ln -sf' \
+    '^COPY lint-markdown /opt/skills/lint-markdown$' "$DOCKERFILE" \
+    "bakes lint-markdown after npx is on PATH"
 assert_line_after 'astral\.sh/uv/install\.sh' \
     'uv tool install --python 3\.14 mistral-vibe' "$DOCKERFILE" \
     "installs Vibe after uv"

@@ -16,7 +16,7 @@ active config is generated into `{checkout_root}.run/vibe/` by
 
 Run this from the epinoia repository checkout: `build_image.py` uses the
 repository's `skills/` directory as its build context and needs the sibling
-`pdd`, `ponytail-review`, and `codebase-summary` skill trees.
+`pdd`, `ponytail-review`, `codebase-summary`, and `lint-markdown` skill trees.
 
 stdout carries the installed paths and the built image tags; errors and hints
 go to stderr.

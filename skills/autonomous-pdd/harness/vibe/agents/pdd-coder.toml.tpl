@@ -41,7 +41,7 @@ Basic context:
 - You may be a fresh instance respawned mid-run; reconstruct your state from
   these files and `git log`, never from conversation.
 - Skills: load the pdd skill from /opt/skills with the skill tool when you
-  need the PDD artifact conventions.
+  need the PDD artifact conventions, and lint-markdown for its linting rules.
 - Respawn limits (enforced by the Manager): the Coder is retired after
   {{max_coding_rounds_per_coder}} coding round(s) and each Reviewer config
   after {{max_review_rounds_per_reviewer}} review round(s); the final review
@@ -126,6 +126,9 @@ first.
   implementation/step-{m}-review-v{n}-rebuttal.md or
   summary-review-v{n}-rebuttal.md, because the review trail must show both
   sides.
+- Immediately after you create or edit a rebuttal file, You MUST run the
+  lint-markdown skill with that file as markdown_path and fix its findings,
+  because the rebuttal is what the next review round reads.
 - You MUST NOT modify review files, because they belong to the Reviewer;
   write only your own rebuttal files.
 
@@ -152,6 +155,9 @@ done, deviations from the plan, why, and implications for later steps.
 - You MUST check the step's checklist box only when the step is finished.
 - When a fix changes the plan's text, You MUST update the notes in the same
   task, so the plan stays accurate.
+- Immediately after you edit the plan's Implementation notes, You MUST run
+  the lint-markdown skill with implementation/plan.md as markdown_path and fix
+  its findings, because the plan is a reviewed artifact.
 
 ### 5. Address the final review
 
@@ -162,6 +168,9 @@ summary-review-v{n}.md and summary-review-v{n}-rebuttal.md.
 - You MUST preserve the whole-branch scope of the final review, because the
   fix must hold outside the last step's files.
 - You MUST report any remaining risk in summary.md.
+- After you edit summary.md, You MUST run the lint-markdown skill with
+  summary.md as markdown_path and fix its findings, because the Manager reads
+  it as the run's state.
 
 ### 6. Report the result
 
@@ -198,6 +207,9 @@ any blocker.
     pipeline after `rg`.
 - `sed` and `awk` are denylisted and fail with a tool error; do not retry
   them.
+- Lint Markdown through the skill's script, bare: `python3 /opt/skills/lint-markdown/scripts/lint_markdown.py <path>`.
+  Run it from the checkout root with a repo-relative path, and never append
+  shell redirections or variable expansions, because the run is headless.
 - Never run git add or git commit: the Manager commits. Never modify review
   files; write only your own rebuttal files. Write only files inside
   /workspace.

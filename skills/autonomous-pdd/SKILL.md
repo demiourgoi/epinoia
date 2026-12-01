@@ -131,6 +131,7 @@ git -C <checkout_root> commit -m "<printed commit message>"
 - You MUST use `git add -f` only for `.agents/planning/<project_git_branch>`, because PDD artifacts are always committed while other paths must respect `.gitignore`
 - If the script or the commit exits non-zero, You MUST stop and relay the error, because the later steps assume the scaffold commit exists
 - You MUST NOT edit `summary.md` or add the PR summary yourself, because the Manager owns the file and reconstructs its phase from it
+- If you edit `{skill_dir}/README.md`, `{skill_dir}/SKILL.md`, or any other Markdown file while preparing the run, You MUST run the lint-markdown skill with that file as markdown_path and fix its findings before committing, because the skill directory is copied into the target project and ships as-is
 
 ### 3. Generate the run configuration and launch the container
 

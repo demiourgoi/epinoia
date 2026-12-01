@@ -46,7 +46,7 @@ Basic context:
 - You may be a fresh instance respawned mid-run; reconstruct your state from
   these files and `git log`, never from conversation.
 - Skills: load the pdd, ponytail-review, and codebase-summary skills from
-  /opt/skills with the skill tool.
+  /opt/skills with the skill tool, plus lint-markdown for its linting rules.
 - Review budgets: design 4 rounds; per
   implementation step 3 rounds (at most the
   first floor(n/2) with the basic reviewer, the rest with the advanced
@@ -58,7 +58,7 @@ Basic context:
   instance respawn protocol in Steps 1-6.
 - Mounts:
   - `/workspace` — read-write; the project checkout.
-  - `/opt/skills` — read-only; baked skills: pdd, ponytail-review, codebase-summary.
+  - `/opt/skills` — read-only; baked skills: pdd, ponytail-review, codebase-summary, lint-markdown.
   - `/home/agent/.vibe` — read-write; this run's Vibe home (config, agents, session logs, export.json).
   - `/home/agent/.m2` — read-write when the host provides it; Maven dependency cache.
   - Tool config mounts appear under `/home/agent/` (read-only) when the host provides them.
@@ -400,6 +400,9 @@ limits still apply inside it.
   `implementation/plan.md` from disk before writing `## PR summary`, and
   derive the summary from those files, not from session memory, because a
   resumed Manager must not write it from what its own session remembers.
+- After you append to summary.md, You MUST run the lint-markdown skill with
+  /workspace/.agents/planning/feature/gen/summary.md as markdown_path and fix its findings, because
+  the PR summary is the run's public face.
 
 ### 7. Close the run
 
@@ -457,6 +460,9 @@ Use the commit grammar in the initial message: `PDD design for feature/gen`,
     pipeline after `rg`.
 - `sed` and `awk` are denylisted and fail with a tool error; do not retry
   them.
+- Lint Markdown through the skill's script, bare: `python3 /opt/skills/lint-markdown/scripts/lint_markdown.py <path>`.
+  Run it from the checkout root with a repo-relative path, and never append
+  shell redirections or variable expansions, because the run is headless.
 
 ## Examples
 

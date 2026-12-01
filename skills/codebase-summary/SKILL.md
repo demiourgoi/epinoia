@@ -59,6 +59,7 @@ Perform comprehensive analysis of the codebase to understand its structure, comp
 - You MUST analyze code patterns and design principles used throughout the codebase
 - You MUST use Mermaid diagrams for all visual representations instead of ASCII art
 - You MUST document basic codebase information in {output_dir}/codebase_info.md
+- Immediately after you create or edit each Markdown file in {output_dir} (codebase_info.md, index.md, and every document in the list below), You MUST run the lint-markdown skill with that file as markdown_path, and fix its findings before moving on, because an unparseable Mermaid diagram or a broken Markdown structure makes the file unusable for the AI assistants that rely on it
 
 ### 3. Generate Documentation Files
 
@@ -83,6 +84,7 @@ Create comprehensive documentation files for different aspects of the system.
 - You MUST ensure each documentation file contains relevant information from the codebase analysis
 - You MUST use Mermaid diagrams for all visual representations throughout the documentation
 - You MUST NOT use ASCII art for any visual elements because Mermaid diagrams render properly in markdown viewers and are easier to maintain
+- Immediately after you create or edit each Markdown file in this step, You MUST run the lint-markdown skill with that file as markdown_path, and fix its findings before moving on, because a diagram that fails to parse or a broken heading structure defeats the purpose of the documentation
 
 ### 4. Review Documentation
 
@@ -92,6 +94,7 @@ Review the documentation for consistency and completeness.
 - If check_consistency is true, you MUST check for inconsistencies across documents
 - If check_completeness is true, you MUST identify areas lacking sufficient detail
 - You MUST document any inconsistencies or gaps found in {output_dir}/review_notes.md
+- Immediately after you create or edit {output_dir}/review_notes.md, You MUST run the lint-markdown skill with that file as markdown_path, and fix its findings before proceeding, because the review notes are handed to a human as-is
 - You MUST specifically identify gaps resulting from language support limitations
 - You SHOULD use insights from the codebase analysis to identify areas needing more detail
 - You MUST provide recommendations for improving documentation quality
@@ -126,6 +129,7 @@ Create consolidated documentation files if requested.
   - Other files: Adapt content based on filename and consolidate_prompt
 - You MUST organize the consolidated content in a coherent structure appropriate for the target audience
 - You MUST include a comprehensive table of contents with descriptive summaries
+- Immediately after you create or edit each consolidated file, You MUST run the lint-markdown skill with that file as markdown_path, and fix its findings before finishing the step, because these files are edited by hand later and a malformed diagram or table of contents makes the edit error-prone
 - You MUST add metadata tags to each section to facilitate targeted information retrieval
 - You MUST include cross-references between related sections
 - You MUST include information from all relevant documentation files

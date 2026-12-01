@@ -46,7 +46,7 @@ after every phase, review round, and implementation step.
   "Instance respawn protocol" under Phase details.
 - Mounts:
   - `/workspace` — read-write; the project checkout.
-  - `/opt/skills` — read-only; baked skills: pdd, ponytail-review, codebase-summary.
+  - `/opt/skills` — read-only; baked skills: pdd, ponytail-review, codebase-summary, lint-markdown.
   - `/home/agent/.vibe` — read-write; this run's Vibe home (config, agents, session logs, export.json).
   - `/home/agent/.m2` — read-write when the host provides it; Maven dependency cache.
   - Tool config mounts appear under `/home/agent/` (read-only) when the host provides them.

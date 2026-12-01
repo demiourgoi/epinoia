@@ -48,7 +48,8 @@ Basic context:
   after {{max_review_rounds_per_reviewer}} review round(s); the final review
   starts with a fresh Coder and Reviewer.
 - Skills: load the pdd and ponytail-review skills from /opt/skills with the
-  skill tool and follow their processes.
+  skill tool and follow their processes; load lint-markdown for its linting
+  rules.
 - Mounts:
 {{mounts}}
 
@@ -184,6 +185,9 @@ output format.
   parts: what this is, the problem, the fix, and what happens if skipped.
 - You MUST end with `Verdict: Ship.`, `Verdict: fix <numbers>`, or, when
   there are no findings, `Looks good. Ship.`
+- Immediately after you write the review file, You MUST run the lint-markdown
+  skill with that file as markdown_path and fix its findings, because
+  `verdict.py` and the next round both read the file.
 
 ### 6. Report the result
 

@@ -1,7 +1,7 @@
 # Reproducible image for unattended Prompt-Driven Development runs (R5).
 #
-# Build context: the repository's skills/ directory, so the three base skills
-# and this skill's baked scripts are reachable:
+# Build context: the repository's skills/ directory, so the base skills,
+# lint-markdown, and this skill's baked scripts are reachable:
 #   docker build -f skills/autonomous-pdd/assets/Dockerfile \
 #       -t autonomous-pdd:v0.1.0 -t autonomous-pdd:latest skills/
 # scripts/build_image.py passes exactly these arguments.
@@ -54,14 +54,23 @@ RUN curl -s "https://get.sdkman.io" | bash
 RUN curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash \
     && bash -c 'source /home/agent/.nvm/nvm.sh && nvm install --lts && nvm alias default "lts/*"'
 
+# npx (and node/npm) must be callable without sourcing nvm.sh first: agents
+# run `npx` directly through the bash tool, and the PATH above does not include
+# the nvm bin directory. Point the three names at nvm's shims, which resolve
+# the default alias, and fail the build if any is missing. The lint-markdown
+# skill depends on this.
+RUN bash -c 'set -e; source /home/agent/.nvm/nvm.sh; nvm alias default "lts/*" >/dev/null; NVM_BIN="$(nvm which default | xargs dirname)"; mkdir -p /home/agent/.local/bin; for t in node npm npx; do ln -sf "$NVM_BIN/$t" "/home/agent/.local/bin/$t"; done; command -v npx >/dev/null; npx --version'
+
 RUN curl -fsSL https://opencode.ai/install | bash
 
-# The three base skills, read-only; the repo's PDD review-loop skill is
-# deliberately absent. verdict.py is the approval parser the Manager runs;
-# run_manager.py is the ENTRYPOINT.
+# The base skills, read-only; the repo's PDD review-loop skill is
+# deliberately absent. lint-markdown is baked because pdd and
+# codebase-summary require it. verdict.py is the approval parser the Manager
+# runs; run_manager.py is the ENTRYPOINT.
 COPY pdd /opt/skills/pdd
 COPY ponytail-review /opt/skills/ponytail-review
 COPY codebase-summary /opt/skills/codebase-summary
+COPY lint-markdown /opt/skills/lint-markdown
 COPY autonomous-pdd/scripts/verdict.py /opt/skills/verdict.py
 COPY autonomous-pdd/scripts/run_manager.py /opt/skills/run_manager.py
 
@@ -70,7 +79,7 @@ ARG VIBE_VERSION=3.1.5
 RUN uv tool install --python 3.14 mistral-vibe==${VIBE_VERSION}
 
 # Validates the pin and records the frozen tool versions for post-mortems.
-RUN bash -c 'set -e; source /home/agent/.nvm/nvm.sh; nvm use --lts >/dev/null; { vibe --version; opencode --version; node --version; } > /opt/harness-versions.txt'
+RUN bash -c 'set -e; source /home/agent/.nvm/nvm.sh; nvm use --lts >/dev/null; { vibe --version; opencode --version; node --version; npx --version; } > /opt/harness-versions.txt'
 
 WORKDIR /workspace
 

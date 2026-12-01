@@ -48,10 +48,11 @@ Basic context:
   after 3 review round(s); the final review
   starts with a fresh Coder and Reviewer.
 - Skills: load the pdd and ponytail-review skills from /opt/skills with the
-  skill tool and follow their processes.
+  skill tool and follow their processes; load lint-markdown for its linting
+  rules.
 - Mounts:
   - `/workspace` — read-write; the project checkout.
-  - `/opt/skills` — read-only; baked skills: pdd, ponytail-review, codebase-summary.
+  - `/opt/skills` — read-only; baked skills: pdd, ponytail-review, codebase-summary, lint-markdown.
   - `/home/agent/.vibe` — read-write; this run's Vibe home (config, agents, session logs, export.json).
   - `/home/agent/.m2` — read-write when the host provides it; Maven dependency cache.
   - Tool config mounts appear under `/home/agent/` (read-only) when the host provides them.
@@ -190,6 +191,9 @@ output format.
   parts: what this is, the problem, the fix, and what happens if skipped.
 - You MUST end with `Verdict: Ship.`, `Verdict: fix <numbers>`, or, when
   there are no findings, `Looks good. Ship.`
+- Immediately after you write the review file, You MUST run the lint-markdown
+  skill with that file as markdown_path and fix its findings, because
+  `verdict.py` and the next round both read the file.
 
 ### 6. Report the result
 
