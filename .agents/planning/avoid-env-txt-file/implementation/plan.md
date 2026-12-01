@@ -543,8 +543,9 @@ and the documents were then rewritten until the group passed.
   `chat.mistral.ai/code/extensions` assertions became a loop over `SKILL.md`,
   `README.md` and `references/references.md` that asserts `~/.mistral_key`,
   `chmod 600`, the key page and **Advanced** in each, and that none of them
-  mentions `env.txt`, `mistral.env`, `--env-file`, `source ~/.mistral*` or
-  `git work tree`. Two further loops assert the name-only
+  mentions `env.txt`, `mistral.env`, `--env-file`, `source ~/.mistral*` or the
+  wrapper-work-tree refusal (narrowed in review round 1, see below). Two
+  further loops assert the name-only
   `--env MISTRAL_API_KEY` sentence in the SOP and the manual and the honest
   residuals (`docker inspect`, `/proc/self/environ`, Vibe's `DEBUG logs`) in
   both. The old `git work tree` and `off disk` assertions are gone; the two
@@ -619,6 +620,42 @@ Implications for later steps: no skill document mentions `env.txt`,
 repo-truth edits (`AGENTS.md` point 15, `tests/README.md`, `.agents/summary/*`)
 are the only remaining stale statements; nothing in Step 4 constrains them
 beyond the same facts.
+
+Review round 1 (fix round) — all four findings accepted, none rejected:
+
+1. Must fix: the documents extended R7's "never contains the key" to the whole
+   run directory ("`~/.mistral_key` is its only home, so there is nothing to
+   clean up", "the directory holds no secret at all", "no cleanup is needed"),
+   while the paragraph above them said Vibe's DEBUG logs in the mounted
+   `{checkout_root}.run/vibe/` home may capture the request headers — and R7
+   explicitly excludes that home from the absolute claim. The claim is now
+   scoped to the code ("no script in this skill writes the key into the docker
+   argv or into a file in the run directory"; "the layout holds no key file"),
+   R7's own wording is used for the on-disk statement ("`~/.mistral_key` is the
+   only intentional on-disk copy"), and both documents now say to delete
+   `{checkout_root}.run/` (or at least its `vibe/` session logs) "before you
+   share or archive a run". The `docker inspect` / `/proc/self/environ` /
+   "not unreadable inside the container" sentences are untouched, as R8 needs.
+   The honest wording is pinned so it cannot silently re-inflate:
+   `only intentional on-disk copy` and `before you share or archive` are
+   asserted, and `holds no secret`, `nothing to clean up`, `no cleanup is
+   needed` are forbidden, in SKILL.md and README.md.
+2. Should fix: `assert_file_not_grep 'export MISTRAL_API_KEY'` joined the
+   per-document loop, because the old SKILL.md example opened with exactly that
+   line and only `source ~/.mistral` was guarded before.
+3. Nice to have: the over-broad `git work tree` ban became `is not ignored
+   there|does not ignore it` plus `move the checkout outside any`, so a future
+   sentence about a checkout inside another work tree (now supported) is
+   allowed while the deleted refusal text still cannot come back. `.gitignore`
+   alone could not be used: SKILL.md step 2 legitimately mentions it.
+4. Nice to have: the two per-README `chat.mistral.ai/code/extensions` and
+   `Advanced` assertions were dropped; the loop covers all three documents and
+   is stricter (literal `**Advanced**`).
+
+Suite after the round: `test-autonomous-pdd.sh: 767 tests, 0 failures` (753
+before; net +14 = +3 export guards, +3 from splitting the work-tree guard, +10
+honesty guards, −2 duplicates), other suites unchanged, `validate-skill.py`
+0 errors / 0 warnings, SKILL.md 374 lines, ruff check/format and mypy clean.
 
 Step 5: repo truth contracts and the full gate run
 

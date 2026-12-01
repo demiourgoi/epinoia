@@ -2572,10 +2572,6 @@ assert_eq "$SCRIPT_VERSION" "$SKILL_VERSION" \
     "the skill metadata version matches build_image.py VERSION"
 assert_eq "0.1.0" "$SCRIPT_VERSION" "the image version is pinned to 0.1.0"
 
-assert_file_grep 'chat\.mistral\.ai/code/extensions' "$SKILL_DIR/README.md" \
-    "the manual documents where to get the API key"
-assert_file_grep 'Advanced' "$SKILL_DIR/README.md" \
-    "the manual names the Advanced button"
 assert_file_not_grep 'never exists inside the container' "$SKILL_DIR/README.md" \
     "the manual does not repeat the overstated key-file claim"
 assert_file_not_grep 'stays out of `docker inspect`' "$SKILL_DIR/README.md" \
@@ -2583,7 +2579,7 @@ assert_file_not_grep 'stays out of `docker inspect`' "$SKILL_DIR/README.md" \
 
 # R10: every skill document tells the operator story the code implements — a
 # raw key in ~/.mistral_key (mode 600, nothing sourced or exported) — and no
-# document may still describe the removed env.txt/-~/.mistral.env flow (R3, R7).
+# document may still describe the removed env.txt/~/.mistral.env flow (R3, R7).
 for DOC in SKILL.md README.md references/references.md; do
     assert_file_grep '~/\.mistral_key' "$SKILL_DIR/$DOC" \
         "$DOC names ~/.mistral_key"
@@ -2601,8 +2597,14 @@ for DOC in SKILL.md README.md references/references.md; do
         "$DOC mentions no --env-file transport"
     assert_file_not_grep 'source ~/\.mistral' "$SKILL_DIR/$DOC" \
         "$DOC tells no one to source the key"
-    assert_file_not_grep 'git work tree' "$SKILL_DIR/$DOC" \
-        "$DOC keeps no wrapper-work-tree refusal"
+    assert_file_not_grep 'export MISTRAL_API_KEY' "$SKILL_DIR/$DOC" \
+        "$DOC tells no one to export the key"
+    # The wrapper-work-tree refusal is gone; the phrase itself is what must not
+    # return, because a checkout inside another work tree is now supported.
+    assert_file_not_grep 'is not ignored there|does not ignore it' \
+        "$SKILL_DIR/$DOC" "$DOC keeps no wrapper-work-tree refusal"
+    assert_file_not_grep 'move the checkout outside any' "$SKILL_DIR/$DOC" \
+        "$DOC keeps no move-the-checkout remedy"
 done
 assert_file_grep '\-\-env MISTRAL_API_KEY' "$SKILL_DIR/SKILL.md" \
     "the SOP documents the name-only passthrough"
@@ -2615,6 +2617,19 @@ for DOC in SKILL.md README.md; do
         "$DOC keeps the /proc exposure honest"
     assert_file_grep 'DEBUG logs' "$SKILL_DIR/$DOC" \
         "$DOC names Vibe's DEBUG logs as the residual"
+    # R7/R8: the honest scope. The docs may not extend the absolute claim to
+    # the whole run directory (Vibe's own DEBUG logs there may hold the key),
+    # and they must say what to do about it before sharing a run.
+    assert_file_grep 'only intentional on-disk copy' "$SKILL_DIR/$DOC" \
+        "$DOC scopes the on-disk claim to the one intentional copy"
+    assert_file_grep 'before you share or archive' "$SKILL_DIR/$DOC" \
+        "$DOC says what to do with a run directory before sharing it"
+    assert_file_not_grep 'holds no secret' "$SKILL_DIR/$DOC" \
+        "$DOC does not call the run directory secret-free"
+    assert_file_not_grep 'nothing to clean up' "$SKILL_DIR/$DOC" \
+        "$DOC does not promise there is nothing left on disk"
+    assert_file_not_grep 'no cleanup is needed' "$SKILL_DIR/$DOC" \
+        "$DOC does not promise no cleanup after a run"
 done
 
 group "setup.py: local install"

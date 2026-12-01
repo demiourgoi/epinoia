@@ -228,18 +228,21 @@ Your host user keeps access to those paths.
 `launch_container.py` reads the raw key from `~/.mistral_key` (mode 600) into
 its own process, and the `docker run` argv carries `--env MISTRAL_API_KEY` (the
 name only), so the docker client resolves the value from the launcher's
-environment. The key therefore never enters the argv, the run directory, or the
-live-mounted checkout, and it is never a file inside the container. It is still
-a container process environment variable (Vibe needs it to call the API), so it
-is visible in `docker inspect .Config.Env` to anyone with Docker access, a shell
-command inside the container can read `/proc/self/environ`, and Vibe's
+environment. No script in this skill writes the key into the docker argv or
+into a file in the run directory, and the launcher mounts no key file, so the
+key is never a file inside the container. It is still a container process
+environment variable (Vibe needs it to call the API), so it is visible in
+`docker inspect .Config.Env` to anyone with Docker access, a shell command
+inside the container can read `/proc/self/environ`, and Vibe's
 DEBUG logs in the mounted run home may capture the request headers. Agent
 instructions keep it out of commits; they are not a cryptographic boundary.
 
-Nothing in this skill writes the key to disk: `~/.mistral_key` is its only
-home, so there is nothing to clean up after a run. Rotating the key is an edit
-of that file — no run-directory regeneration is needed, because the launcher
-reads it at every launch.
+`~/.mistral_key` is the only intentional on-disk copy of the key, which is why
+rotating it is an edit of that file: no run-directory regeneration is needed,
+because the launcher reads it at every launch. The run directory is not
+secret-free, though — its mounted `vibe/` home is where Vibe writes — so
+before you share or archive a run, delete `{checkout_root}.run/`, or at least
+its `vibe/` session logs.
 
 ### Run directory
 
@@ -247,8 +250,10 @@ reads it at every launch.
 `vibe/` subtree (config, agent files, Manager prompt, session logs, and
 `export.json`) is mounted at `/home/agent/.vibe`. The host-only `params.json`
 sits beside it, unmounted, so the parameter record cannot leak into the agents'
-commits, and the directory holds no secret at all: the key reaches the
-container as `--env MISTRAL_API_KEY` from the launcher's environment.
+commits. The layout holds no key file: the key reaches the container as
+`--env MISTRAL_API_KEY` from the launcher's environment, and its only
+intentional source on disk is `~/.mistral_key` — see the DEBUG-log residual
+above.
 
 ## How-to
 

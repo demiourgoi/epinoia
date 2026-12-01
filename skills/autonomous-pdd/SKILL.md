@@ -174,7 +174,8 @@ The launcher verifies the image, the generated run directory, the
 `~/.mistral_key` file (raw key, mode 600), the mounts, and the git identity;
 it sanitizes the container name from the branch and starts the container
 detached, passing the key by name as `--env MISTRAL_API_KEY` so the value never
-enters the docker argv or the run directory. Its stdout is the operator report.
+enters the docker argv and no script writes it into a file in the run
+directory. Its stdout is the operator report.
 
 **Constraints:**
 - You MUST pass the same branch, budgets, respawn limits, and read-only mount paths to both scripts, because the launcher refuses a run directory generated with different parameters
@@ -253,17 +254,20 @@ missing or drifted run directory (`params.json`, `vibe/`), re-run
 The launcher reads the raw key from `~/.mistral_key` (mode 600, outside every
 checkout and run directory) into its own process and passes the variable by
 name: the `docker run` argv carries `--env MISTRAL_API_KEY` with no value, and
-the docker client resolves the value from the launcher's environment. The key
-therefore never enters the docker argv, the run directory, or the live-mounted
-checkout, and it is never a file inside the container. It is still a container
-process environment variable, because Vibe must call the API; it is visible in
-`docker inspect .Config.Env` to anyone with Docker access (who could equally
-`docker exec env`), a shell command inside the container can read
-`/proc/self/environ`, and Vibe's DEBUG logs in the mounted run home may capture
-the request headers. Agent instructions keep it out of commits; they are not a
-cryptographic boundary. Do not describe the key as unreadable inside the
-container. Rotating the key is an edit of `~/.mistral_key`; no regeneration and
-no cleanup is needed.
+the docker client resolves the value from the launcher's environment. No script
+in this skill writes the key into the docker argv or into a file in the run
+directory, and the launcher mounts no key file, so the key is never a file
+inside the container. It is still a container process environment variable,
+because Vibe must call the API; it is visible in `docker inspect .Config.Env`
+to anyone with Docker access (who could equally `docker exec env`), a shell
+command inside the container can read `/proc/self/environ`, and Vibe's
+DEBUG logs in the mounted run home may capture the request headers. Agent
+instructions keep it out of commits; they are not a cryptographic boundary. Do
+not describe the key as unreadable inside the container. `~/.mistral_key` is
+the only intentional on-disk copy of the key, so rotating it is an edit of that
+file and no regeneration is needed; the run directory is not secret-free,
+though, so before you share or archive a run, delete it (or at least its
+`vibe/` session logs).
 
 ### The host checkout is live
 

@@ -390,3 +390,36 @@ suite's doc guards pin them (R7, R8, R10).
 - For Step 5: only repo-level truth files remain stale (`AGENTS.md` point 15,
   `tests/README.md`, `.agents/summary/*`); no skill document mentions the old
   flow any more.
+
+### Implementation step 4 — review round 1 (fix round done; all findings accepted)
+
+Task: fix-and-rebuttal round for `implementation/step-4-review-v1.md` (one must
+fix, one should fix, two nice to have). Rebuttal:
+`implementation/step-4-review-v1-rebuttal.md`.
+
+- Finding 1 (must fix, the docs promised the run directory can never hold the
+  key): accepted. Both documents scoped the claim to the code ("no script in
+  this skill writes the key into the docker argv or into a file in the run
+  directory"; "the layout holds no key file"), adopted R7's "only intentional
+  on-disk copy" wording for `~/.mistral_key`, and replaced "nothing to clean
+  up"/"no cleanup is needed" with "the run directory is not secret-free … so
+  before you share or archive a run, delete `{checkout_root}.run/`, or at least
+  its `vibe/` session logs". The `docker inspect` / `/proc/self/environ` /
+  not-unreadable sentences are unchanged (R8).
+- The honest wording is now pinned by guards: `only intentional on-disk copy`
+  and `before you share or archive` are asserted, `holds no secret`, `nothing
+  to clean up` and `no cleanup is needed` are forbidden, in SKILL.md and
+  README.md — so a future edit cannot overstate it again.
+- Finding 2 (should fix, no guard against the old `export MISTRAL_API_KEY=…`
+  example): accepted; that not-grep joined the per-document loop.
+- Finding 3 (nice, `git work tree` ban too broad): accepted; narrowed to
+  `is not ignored there|does not ignore it` plus `move the checkout outside
+  any`, since a checkout inside another work tree is supported now.
+- Finding 4 (nice, duplicate README assertions): accepted; the two per-README
+  checks were dropped because the loop covers all three documents more
+  strictly.
+- Results: `/workspace/tests/run.sh` → `test-autonomous-pdd.sh: 767 tests, 0
+  failures` (753 before, net +14); `test-validate-skill.sh` 31/0,
+  `test-compute-diff.sh` 33/0, `test-run-review.sh` 87/0, `test-install.sh`
+  54/42 (absent `make`); `validate-skill.py` 0 errors / 0 warnings, SKILL.md
+  374 lines; ruff check/format and mypy clean (no Python changed).
