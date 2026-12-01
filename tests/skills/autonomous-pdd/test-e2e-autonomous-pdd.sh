@@ -17,14 +17,10 @@ set -u
 E2E_TIMEOUT_SECS="${E2E_TIMEOUT_SECS:-3600}"
 E2E_KEEP_CONTAINER="${E2E_KEEP_CONTAINER:-1}"
 E2E_NAME=""
-E2E_RUN=""
 
 cleanup() {
     if [[ -n "$E2E_NAME" && "$E2E_KEEP_CONTAINER" != "1" ]]; then
         docker rm -f "$E2E_NAME" >/dev/null 2>&1 || true
-    fi
-    if [[ -n "$E2E_RUN" ]]; then
-        rm -f "$E2E_RUN/env.txt"
     fi
 }
 trap 'cleanup; rm -f "$OUT_FILE" "$ERR_FILE"' EXIT
@@ -111,7 +107,7 @@ git -C "$E2E_SOURCE" commit -qm "e2e fixture"
 
 # -u MISTRAL_API_KEY: the key comes from the key file only, so an exported
 # variable left over from the old workflow can neither satisfy the launch nor
-# make the generator write an env.txt; the suite tests the documented path.
+# stand in for the file; the suite tests the documented path.
 E2E_ENV=(env -u MISTRAL_API_KEY HOME="$E2E_HOME" XDG_CONFIG_HOME="$E2E_HOME/.config" \
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$E2E_IDENTITY")
 

@@ -835,6 +835,19 @@ assert_err_grep "unknown option" "names the unknown scaffold option"
 
 # --- gen_container_config.py -------------------------------------------------
 
+# assert_no_key_under <dir> <value> <desc>: the key value must appear in no
+# file under <dir>. R3/R7: the generator never writes the key at all, not even
+# into the host-only run directory.
+assert_no_key_under() {
+    local dir="$1" value="$2" desc="$3" hit
+    hit="$(grep -rlF -- "$value" "$dir" 2>/dev/null | head -n 1)"
+    if [[ -n "$hit" ]]; then
+        fail "$desc ($hit)"
+    else
+        ok "$desc"
+    fi
+}
+
 group "gen_container_config.py: run directory layout"
 
 GC_DIR="$WORK_DIR/gen-config"
@@ -856,11 +869,12 @@ assert_exists "$GC_RUN/vibe/manager-prompt.md" "writes the manager prompt"
 for AGENT in pdd-manager pdd-architect pdd-reviewer-basic pdd-reviewer-advanced pdd-coder; do
     assert_exists "$GC_RUN/vibe/agents/$AGENT.toml" "writes the $AGENT agent"
 done
-assert_exists "$GC_RUN/env.txt" "writes env.txt as an unmounted sibling"
+assert_missing "$GC_RUN/env.txt" "writes no env.txt beside the run"
 assert_missing "$GC_RUN/vibe/env.txt" "never puts env.txt inside the mounted subtree"
-assert_mode 600 "$GC_RUN/env.txt" "env.txt is mode 600"
-assert_file_grep '^MISTRAL_API_KEY=fixture-key-123$' "$GC_RUN/env.txt" \
-    "env.txt carries the key"
+assert_no_key_under "$GC_RUN" "fixture-key-123" \
+    "the key value appears nowhere under the run directory"
+assert_err_not_grep 'env\.txt' "says nothing about env.txt for a fresh run directory"
+assert_err_not_grep 'MISTRAL_API_KEY' "never reads the key, even when it is exported"
 assert_exists "$GC_RUN/params.json" "writes the parameter record"
 assert_missing "$GC_RUN/vibe/params.json" \
     "keeps the parameter record outside the mounted subtree"
@@ -874,6 +888,9 @@ assert_file_grep '"max_review_rounds_per_reviewer": 3' "$GC_RUN/params.json" \
     "records the default reviewer-round limit"
 assert_file_grep '"/deps/alpha"' "$GC_RUN/params.json" \
     "records the read-only mount paths"
+GC_ENTRIES="$(ls -A "$GC_RUN" | sort | tr '\n' ' ')"
+assert_eq "params.json vibe " "$GC_ENTRIES" \
+    "the run directory holds only params.json and vibe/"
 
 group "gen_container_config.py: golden files"
 
@@ -1452,29 +1469,54 @@ assert_not_grep '--add-dir /ro/' "prints no add-dir grants"
 assert_file_grep 'No `/ro/\*` read-only reference mounts' \
     "$GC_PLAIN_RUN/vibe/manager-prompt.md" "the agent context says there are no mounts"
 
-group "gen_container_config.py: env.txt only with MISTRAL_API_KEY"
+group "gen_container_config.py: the generator never touches the key"
 
 GC_NOKEY="$GC_DIR/nokey-checkout"
 GC_NOKEY_RUN="${GC_NOKEY}.run"
 mkdir -p "$GC_NOKEY/.agents/planning/main"
+# R3: the key travels as --env MISTRAL_API_KEY, so an exported key changes
+# nothing here — no key file, no key value anywhere, no warning about it.
 run_split env MISTRAL_API_KEY="secret-value" "$GEN_CONFIG" \
     --checkout-root "$GC_NOKEY" \
     --project-git-branch main
 assert_rc 0 "the keyed fixture exits 0"
-assert_exists "$GC_NOKEY_RUN/env.txt" "writes env.txt when the key is set"
-if grep -rq 'secret-value' "$GC_NOKEY_RUN/vibe"; then
-    fail "the key never appears in the mounted vibe subtree"
-else
-    ok "the key never appears in the mounted vibe subtree"
-fi
-run_split env -u MISTRAL_API_KEY "$GEN_CONFIG" \
+assert_missing "$GC_NOKEY_RUN/env.txt" "writes no env.txt even with the key set"
+assert_missing "$GC_NOKEY_RUN/vibe/env.txt" \
+    "writes no env.txt inside the mounted subtree"
+assert_no_key_under "$GC_NOKEY_RUN" "secret-value" \
+    "the key value appears nowhere under the run directory"
+assert_err_not_grep 'MISTRAL_API_KEY' "reads no key and warns about none"
+assert_err_not_grep 'env\.txt' "mentions no env.txt for a fresh run directory"
+
+# A stale env.txt from an older version is removed on regeneration with a
+# stderr note, so no copy of the key survives beside the checkout (R6).
+printf 'MISTRAL_API_KEY=stale-key\n' > "$GC_NOKEY_RUN/env.txt"
+run_split env MISTRAL_API_KEY="secret-value" "$GEN_CONFIG" \
     --checkout-root "$GC_NOKEY" \
     --project-git-branch main
-assert_rc 0 "the generator still succeeds without the key"
-assert_err_grep 'MISTRAL_API_KEY is not set' "warns that the key is missing"
-assert_missing "$GC_NOKEY_RUN/env.txt" "removes a stale env.txt"
+assert_rc 0 "regenerating over a stale env.txt exits 0"
+assert_missing "$GC_NOKEY_RUN/env.txt" "removes the stale env.txt"
+assert_err_grep 'removed stale .*env\.txt' "notes the removal on stderr"
+assert_err_grep '~/.mistral_key' "says where the key comes from now"
+assert_no_key_under "$GC_NOKEY_RUN" "stale-key" \
+    "the stale key value is gone from the run directory"
 
-group "gen_container_config.py: env.txt placement in a wrapper work tree"
+# An unremovable leftover only warns: regeneration must never be blocked. The
+# fixture is a directory in place of the file, so unlink() fails for every
+# user (a read-only run directory cannot model EACCES when the suite runs as
+# root).
+mkdir "$GC_NOKEY_RUN/env.txt"
+run_split env MISTRAL_API_KEY="secret-value" "$GEN_CONFIG" \
+    --checkout-root "$GC_NOKEY" \
+    --project-git-branch main
+assert_rc 0 "an unremovable env.txt does not block regeneration"
+assert_exists "$GC_NOKEY_RUN/env.txt" "leaves what it cannot remove"
+assert_err_grep 'cannot remove the stale .*env\.txt' "warns about the leftover"
+rmdir "$GC_NOKEY_RUN/env.txt"
+
+assert_exists "$GC_NOKEY_RUN/params.json" "still writes the parameter record"
+
+group "gen_container_config.py: a wrapper git work tree is not special"
 
 GC_WRAPPER="$GC_DIR/wrapper-repo"
 GC_WRAPPER_CHECKOUT="$GC_WRAPPER/checkouts/wrap"
@@ -1485,31 +1527,39 @@ git clone --no-local "$GC_WRAPPER" "$GC_WRAPPER_CHECKOUT" >/dev/null 2>&1
 git -C "$GC_WRAPPER_CHECKOUT" checkout -q -b feature/wrap
 mkdir -p "$GC_WRAPPER_CHECKOUT/.agents/planning/feature/wrap"
 
+# R3: the placement guard is gone. The run directory holds no secret, so a
+# checkout inside another repository's work tree is an ordinary checkout,
+# with and without an ignored *.run/.
 run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
     --checkout-root "$GC_WRAPPER_CHECKOUT" \
     --project-git-branch feature/wrap
-assert_rc 2 "an unignored env.txt inside a wrapper repo exits 2"
-assert_err_grep 'is not ignored there' "explains the unignored env.txt"
-assert_err_grep "add '\*\.run/' or 'env\.txt'" "names the gitignore remedy"
-assert_missing "$GC_WRAPPER_RUN/env.txt" "writes no key into the wrapper work tree"
+assert_rc 0 "a checkout inside a wrapper work tree exits 0"
+assert_exists "$GC_WRAPPER_RUN/params.json" "writes the parameter record"
+assert_missing "$GC_WRAPPER_RUN/env.txt" \
+    "writes no key file into the wrapper work tree"
+assert_no_key_under "$GC_WRAPPER" "fixture-key-123" \
+    "the key value appears nowhere in the wrapper work tree"
+assert_err_not_grep 'is not ignored there' \
+    "no longer refuses the wrapper placement"
+assert_err_not_grep '\.gitignore' "no longer asks for a .gitignore entry"
 
 printf 'MISTRAL_API_KEY=stale\n' > "$GC_WRAPPER_RUN/env.txt"
-run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+run_split "$GEN_CONFIG" \
     --checkout-root "$GC_WRAPPER_CHECKOUT" \
     --project-git-branch feature/wrap
-assert_rc 2 "a repeated unsafe placement exits 2"
-assert_missing "$GC_WRAPPER_RUN/env.txt" \
-    "removes a stale key from the unsafe work tree"
+assert_rc 0 "regenerating over a planted env.txt in a wrapper repo exits 0"
+assert_missing "$GC_WRAPPER_RUN/env.txt" "removes the planted env.txt"
+assert_err_grep 'removed stale .*env\.txt' "notes the removal on stderr"
 
 printf '*.run/\n' > "$GC_WRAPPER/.gitignore"
-run_split env MISTRAL_API_KEY="fixture-key-123" "$GEN_CONFIG" \
+run_split "$GEN_CONFIG" \
     --checkout-root "$GC_WRAPPER_CHECKOUT" \
     --project-git-branch feature/wrap
-assert_rc 0 "an ignored run directory exits 0"
-assert_exists "$GC_WRAPPER_RUN/env.txt" \
-    "writes env.txt when the wrapper repo ignores it"
-assert_mode 600 "$GC_WRAPPER_RUN/env.txt" \
-    "the ignored env.txt stays mode 600"
+assert_rc 0 "an ignored run directory still exits 0"
+assert_exists "$GC_WRAPPER_RUN/params.json" "writes the parameter record there too"
+assert_missing "$GC_WRAPPER_RUN/env.txt" "writes no key file when *.run/ is ignored"
+assert_no_key_under "$GC_WRAPPER_RUN" "fixture-key" \
+    "no key value in the ignored run directory either"
 
 group "gen_container_config.py: guards"
 
@@ -1525,21 +1575,21 @@ run_split "$GEN_CONFIG" --checkout-root "$GC_DIR/does-not-exist" --project-git-b
 assert_rc 2 "a missing checkout directory exits 2"
 assert_err_grep 'not a directory' "explains the missing checkout directory"
 
-run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
+run_split "$GEN_CONFIG" \
     --checkout-root "$GC_CHECKOUT" \
     --project-git-branch main \
     --harness opencode
 assert_rc 2 "an unsupported harness exits 2"
 assert_err_grep "unsupported harness: opencode" "names the unsupported harness"
 
-run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
+run_split "$GEN_CONFIG" \
     --checkout-root "$GC_CHECKOUT" \
     --project-git-branch main \
     --read-only-mount-paths "/"
 assert_rc 2 "the root path as a read-only mount exits 2"
 assert_err_grep 'invalid read_only_mount_paths entry' "names the invalid mount path"
 
-run_split env MISTRAL_API_KEY=x "$GEN_CONFIG" \
+run_split "$GEN_CONFIG" \
     --checkout-root "$GC_CHECKOUT" \
     --project-git-branch main \
     --max-final-review-rounds 0
@@ -1643,7 +1693,7 @@ git clone --no-local "$LAUNCH_SRC" "$LAUNCH_CHECKOUT" >/dev/null 2>&1
 git -C "$LAUNCH_CHECKOUT" checkout -q feature/login
 mkdir -p "$LAUNCH_CHECKOUT/.agents/planning/feature/login"
 
-run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
+run_split "$GEN_CONFIG" \
     --checkout-root "$LAUNCH_CHECKOUT" \
     --project-git-branch feature/login \
     --max-design-review-rounds 4 \
@@ -1806,7 +1856,7 @@ LAUNCH_PLUS="$LAUNCH_DIR/plus-checkout"
 git clone --no-local "$LAUNCH_SRC" "$LAUNCH_PLUS" >/dev/null 2>&1
 git -C "$LAUNCH_PLUS" checkout -q -b 'feature+login'
 mkdir -p "$LAUNCH_PLUS/.agents/planning/feature+login"
-run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
+run_split "$GEN_CONFIG" \
     --checkout-root "$LAUNCH_PLUS" \
     --project-git-branch 'feature+login'
 assert_rc 0 "the plus-branch fixture's run directory generates"
@@ -1824,7 +1874,7 @@ LAUNCH_SHORT="$LAUNCH_DIR/short-checkout"
 git clone --no-local "$LAUNCH_SRC" "$LAUNCH_SHORT" >/dev/null 2>&1
 git -C "$LAUNCH_SHORT" checkout -q -b 'a'
 mkdir -p "$LAUNCH_SHORT/.agents/planning/a"
-run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
+run_split "$GEN_CONFIG" \
     --checkout-root "$LAUNCH_SHORT" \
     --project-git-branch a
 assert_rc 0 "the short-branch fixture's run directory generates"
@@ -2021,7 +2071,7 @@ assert_file_not_grep '^run ' "$LAUNCH_LOG" "does not start without the generated
 # Generate a matching run directory for a read-only path that does not exist,
 # then launch with the same parameters: the mount check must fire, not the
 # parameter-drift check.
-run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
+run_split "$GEN_CONFIG" \
     --checkout-root "$LAUNCH_BARE" --project-git-branch feature/login \
     --read-only-mount-paths "$LAUNCH_DIR/no-such-mount"
 assert_rc 0 "the missing-mount fixture's run directory generates"
@@ -2201,7 +2251,7 @@ LAUNCH_REMOTE="$LAUNCH_DIR/remote-checkout"
 git clone --no-local "file://$LAUNCH_SRC" "$LAUNCH_REMOTE" >/dev/null 2>&1
 git -C "$LAUNCH_REMOTE" checkout -q feature/login
 mkdir -p "$LAUNCH_REMOTE/.agents/planning/feature/login"
-run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
+run_split "$GEN_CONFIG" \
     --checkout-root "$LAUNCH_REMOTE" \
     --project-git-branch feature/login
 assert_rc 0 "the remote-clone fixture's run directory generates"
@@ -2221,7 +2271,7 @@ git -C "$LAUNCH_NOSRC" branch feature/nosrc
 git clone --no-local "$LAUNCH_NOSRC" "$LAUNCH_NOSRC_CHECKOUT" >/dev/null 2>&1
 git -C "$LAUNCH_NOSRC_CHECKOUT" checkout -q feature/nosrc
 mkdir -p "$LAUNCH_NOSRC_CHECKOUT/.agents/planning/feature/nosrc"
-run_split env MISTRAL_API_KEY="fixture-key" "$GEN_CONFIG" \
+run_split "$GEN_CONFIG" \
     --checkout-root "$LAUNCH_NOSRC_CHECKOUT" \
     --project-git-branch feature/nosrc
 assert_rc 0 "the no-origin fixture's run directory generates"

@@ -9,7 +9,7 @@ and `tests/skills/autonomous-pdd/`.
 
 - [x] Step 1: launcher reads and validates `~/.mistral_key` (K1–K7), hermetic failure-matrix tests
 - [x] Step 2: launcher passes `--env MISTRAL_API_KEY`, drops the env.txt requirement, unlinks stale env.txt; happy-path and e2e prerequisite tests
-- [ ] Step 3: generator stops writing `env.txt` (deletes the write path, the wrapper guard, and `import subprocess`); generator and e2e env.txt test groups rewritten
+- [x] Step 3: generator stops writing `env.txt` (deletes the write path, the wrapper guard, and `import subprocess`); generator and e2e env.txt test groups rewritten
 - [ ] Step 4: skill documentation (SKILL.md, README.md, references/references.md) plus the suite's doc-guard assertions
 - [ ] Step 5: repo truth contracts (AGENTS.md, tests/README.md, `.agents/summary/*.md`) and the full gate run
 
@@ -404,7 +404,92 @@ secret; a pre-existing `env.txt` is removed on regeneration.
 
 #### Implementation notes
 
-(to be filled when the step completes)
+Implemented test-first: the three generator groups were rewritten and run
+against the unchanged generator first. Sixteen assertions went red — a written
+`env.txt` beside the run, the key value inside the run directory, the run
+directory holding a third entry, no removal or stderr note on regeneration, no
+warning for an unremovable leftover, and the wrapper work tree still exiting 2
+— and the writer, the placement guard and its git helper were then deleted
+until every group passed.
+
+- `skills/autonomous-pdd/scripts/gen_container_config.py`:
+  `write_env_file`, `write_private_file`, `check_env_placement` and `run_git`
+  are deleted together with `import subprocess` (no other user in the module;
+  the other scripts keep their own `run_git`). The new
+  `remove_stale_env_file(run_dir)` unlinks a leftover `run_dir/env.txt` right
+  after the run directory exists and before any file is written, so a
+  regeneration that fails later still leaves no key copy behind. It is silent
+  when the file is absent (`FileNotFoundError`), prints `removed stale …; the
+  API key now comes from ~/.mistral_key only` on success (the launcher's
+  wording) and only warns (`warning: cannot remove the stale …`) on `OSError`,
+  so a leftover never blocks a regeneration (R3, R6). The module docstring now
+  states that the generator never reads `MISTRAL_API_KEY` and writes no key
+  file. `params.json`, the env-var table and the exit-code classes 0/2/3 are
+  untouched; the generator no longer has a wrapper-work-tree exit 2 at all.
+- `tests/skills/autonomous-pdd/test-autonomous-pdd.sh`: a test-local helper
+  `assert_no_key_under <dir> <value>` (recursive `grep -rlF`, no new
+  dependency). The layout group asserts no `env.txt` beside the run and none
+  under `vibe/`, the key value nowhere under the run directory, no
+  `env.txt`/`MISTRAL_API_KEY` on stderr, and — a stronger form of "the run
+  directory contains only `vibe/` and `params.json`" — that `ls -A` lists
+  exactly those two entries. "env.txt only with MISTRAL_API_KEY" became "the
+  generator never touches the key": with `MISTRAL_API_KEY=secret-value` there
+  is no key file and the value appears nowhere under the run directory; a
+  planted `env.txt` is removed on regeneration with the stderr note; a
+  *directory* in place of the file is the `OSError` model (warn, exit 0,
+  leftover kept), the same trick as Step 2's launcher case. "env.txt placement
+  in a wrapper work tree" became "a wrapper git work tree is not special":
+  exit 0, `params.json` written, no key file, the key value nowhere under the
+  wrapper tree, and neither "is not ignored there" nor a `.gitignore` remedy; a
+  planted `env.txt` is removed on the next run; with `*.run/` ignored the
+  result is identical.
+- `tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh`: the cleanup
+  `rm -f "$E2E_RUN/env.txt"` and the then-unused `E2E_RUN=""` initialisation
+  are gone, and the `-u MISTRAL_API_KEY` comment no longer mentions a
+  generator-written `env.txt`. The two `assert_missing "$E2E_RUN/env.txt"`
+  assertions (step 3a and after the launch) stay: with the writer deleted they
+  are the plain contract, not a race with the generator.
+
+Deviations and judgement calls:
+
+1. The removal is a named function (`remove_stale_env_file`) rather than
+   inline `main()` code: it keeps the `FileNotFoundError`/`OSError` split
+   readable and reuses the launcher's two messages verbatim; the plan fixed
+   only the behaviour.
+2. The plan asked to drop the "now-meaningless `env MISTRAL_API_KEY=…`"
+   wrappers. They are gone from the guards group (3) and from all six
+   launch-fixture generator calls, but kept on the two generator runs whose
+   *point* is that an exported key changes nothing (the layout group and the
+   new "never touches the key" group) — dropping those would delete the
+   evidence for R3.
+3. The `ls -A` entry-list assertion is added on top of the per-file checks
+   because `assert_missing` can only catch the paths someone thought of.
+4. Environment limits: `make` is not installed, so the gates ran through
+   `uvx` (see Step 1's notes); `uvx reuse lint` still fails on the unannotated
+   planning artifacts (pre-existing, Step 5 open item). The e2e suite was
+   **not** run — Docker, a real key and model tokens — and `bash -n` is denied
+   here, so its edits were verified by reading: an operator sees a `cleanup()`
+   that only removes the container and two absence checks on
+   `$E2E_RUN/env.txt`.
+
+Results: `/workspace/tests/run.sh` → `test-autonomous-pdd.sh: 723 tests, 0
+failures` (708 before; +15 assertions across the three generator groups),
+`test-validate-skill.sh` 31/0, `test-compute-diff.sh` 33/0,
+`test-run-review.sh` 87/0, `tests/test-install.sh` still failing only for the
+missing `make` (42 × rc=127); `uvx ruff check` "All checks passed!", `uvx ruff
+format --check` "10 files already formatted", `uvx mypy --python-version 3.11`
+"Success: no issues found in 10 source files". Golden fixtures and
+`params.json` are byte-identical, as designed.
+
+Implications for later steps: no code path in this repository writes the key
+to disk any more, so Step 4 must delete every `env.txt`, `~/.mistral.env` and
+wrapper-repository statement from `SKILL.md`, `README.md` and
+`references/references.md` and can then assert
+`assert_file_not_grep 'env\.txt'` on all three, as the design's Testing
+Strategy requires. Step 5's repo-truth files still describe `env.txt` today
+(`AGENTS.md` point 15 describes the mode-600 file and the generator's wrapper
+guard) and must be rewritten there; the launcher's own stale-file removal
+(Step 2) remains the only `env.txt` code in the repository.
 
 Step 4: skill documentation and the suite's doc guards
 

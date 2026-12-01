@@ -300,3 +300,48 @@ fix, one should fix, two nice to have). Rebuttal:
   with the symlink wording. The same Testing Strategy already asks for
   `assert_missing "$E2E_RUN/env.txt"` after step 3a (`:375`), which this round
   implemented.
+
+### Implementation step 3 (completed)
+
+Task: `gen_container_config.py` stops touching the key entirely (R3, R6, R9).
+
+- `skills/autonomous-pdd/scripts/gen_container_config.py`: `write_env_file`,
+  `write_private_file`, `check_env_placement`, the private `run_git`, the
+  wrapper-work-tree exit 2 and `import subprocess` are deleted; a new
+  `remove_stale_env_file(run_dir)` unlinks a leftover `run_dir/env.txt` right
+  after the run directory exists (silent when absent, `removed stale …` note on
+  success, warn-and-continue on `OSError`), using the launcher's wording. The
+  module docstring no longer mentions writing a key file; `params.json`, the
+  env-var table and exit codes 0/2/3 are unchanged.
+- `tests/skills/autonomous-pdd/test-autonomous-pdd.sh`: new helper
+  `assert_no_key_under`; layout group asserts no `env.txt`, no key value under
+  the run directory, quiet stderr and exactly `params.json`+`vibe/`;
+  "env.txt only with MISTRAL_API_KEY" became "the generator never touches the
+  key" (no file with the key exported, stale file removed with a note,
+  directory-modelled `OSError` warns and still exits 0); the wrapper group
+  became "a wrapper git work tree is not special" (exit 0, `params.json`, no
+  key file, no key value anywhere in the wrapper tree, same with `*.run/`
+  ignored). The meaningless `env MISTRAL_API_KEY=…` wrappers are gone from the
+  guards group and the six launch-fixture generator calls.
+- `tests/skills/autonomous-pdd/test-e2e-autonomous-pdd.sh` (**not run here**):
+  cleanup no longer deletes `$E2E_RUN/env.txt`, the unused `E2E_RUN=""` init is
+  gone, and the `-u MISTRAL_API_KEY` comment no longer mentions a
+  generator-written file; the two `assert_missing "$E2E_RUN/env.txt"` checks
+  stay as the contract.
+- Results: `/workspace/tests/run.sh` → `test-autonomous-pdd.sh: 723 tests, 0
+  failures` (708 before, +15); the other hermetic suites are green and
+  `test-install.sh` still fails only because `make` is absent (42 × rc=127);
+  ruff check / ruff format / mypy clean. The e2e suite was verified by reading
+  (Docker, real key, tokens; `bash -n` denied here).
+- Judgement calls: the removal is a named function rather than inline `main()`
+  code (readability, shared wording with the launcher); the two generator runs
+  whose point is that an exported key changes nothing keep their
+  `env MISTRAL_API_KEY=…` prefix, everything else dropped it; the `ls -A`
+  entry-list assertion backs the design's "only `vibe/` and `params.json`" with
+  more than per-path checks.
+- For Step 4/5: no code path writes the key to disk any more, so the docs may
+  now claim it — `SKILL.md`, `README.md` and `references/references.md` must
+  lose every `env.txt` / `~/.mistral.env` / wrapper-repository statement (doc
+  guards can then assert `assert_file_not_grep 'env\.txt'`), and `AGENTS.md`
+  point 15 (repo truth) still describes the old file and wrapper guard. The
+  only `env.txt` code left is the launcher's Step 2 stale-file removal.
