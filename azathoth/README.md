@@ -131,10 +131,12 @@ Azathoth defaults to `vibe-acp`, the ACP agent server installed by the
 
 ### Recommended: a tools-disabled Vibe agent (server side)
 
-The proxy already disables every tool channel from the client side. For
-defense in depth, also run the agent server on a Vibe agent profile with all
-built-in tools disabled. Create `.vibe/agents/azathoth.toml` in the
-directory where you start azathoth:
+The proxy already disables every tool channel from the client side, but the
+agent still *sees* the tool catalog and may waste turns attempting tools
+that will be denied. Give it a Vibe agent profile with **no tools at all**:
+the model's context then contains no tools, so it behaves like a plain chat
+model. Create `.vibe/agents/azathoth.toml` in the directory where you start
+azathoth:
 
 ```toml
 # A Vibe agent that cannot use any tool: pure conversation.
