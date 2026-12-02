@@ -48,6 +48,8 @@ path = [
     ".agents/planning/azathoth/research/openai-chat-completions.md",
     ".agents/planning/azathoth/research/project-conventions.md",
     ".agents/planning/azathoth/research/vibe-acp-agent-server.md",
+    ".agents/planning/azathoth/research/lumo-tamer-comparison.md",
+    ".agents/planning/azathoth/research/vibe-cli-mistral-api-billing.md",
     ".agents/planning/azathoth/design/detailed-design.md",
     ".agents/planning/azathoth/design/review-round1.md",
     ".agents/planning/azathoth/design/review-round2.md",
