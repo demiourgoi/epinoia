@@ -52,6 +52,7 @@ path = [
     ".agents/planning/azathoth/research/vibe-cli-mistral-api-billing.md",
     ".agents/planning/azathoth/research/vibe-fork-openai-server-tos.md",
     ".agents/planning/azathoth/research/vibe-prompt-caching-advantage.md",
+    ".agents/planning/azathoth/research/fork-affinity-and-upstream-pr.md",
     ".agents/planning/azathoth/design/detailed-design.md",
     ".agents/planning/azathoth/design/review-round1.md",
     ".agents/planning/azathoth/design/review-round2.md",
