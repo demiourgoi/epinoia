@@ -73,3 +73,59 @@ No change: the current design (OpenAI ↔ azathoth ↔ ACP ↔ `vibe-acp`) is
 both the supported and the billing-equivalent path. A future
 `AZATHOTH_ACP_COMMAND` pointing at a CLI-fork build remains possible
 without any azathoth changes.
+
+## Addendum — the subscription case (Vibe allowance vs API credit)
+
+Further findings from the same source tree, after the goal was clarified:
+the user's Mistral subscription grants a large monthly **Vibe Code
+allowance** usable from the Vibe CLI, and a small separate API credit for
+other tools. The relevant mechanics:
+
+- **The Vibe Code budget is a first-class, metered quantity.**
+  `vibe/app_server/_billing.py` reads the public billing API:
+  `/v1/billing/subscription` (plan name, `vibe_payg_enabled` — pay-as-you-go
+  past the allowance) and `/v1/billing/budget` (`vibe_budget`:
+  `initial_budget`, `usage_percentage`, `reset_at`, org-scoped via the
+  `see_org_inference_usage` permission). The `vibe` TUI's account view
+  displays this budget.
+- **The model names select Vibe-served models.** The default catalogue is
+  `mistral-large-4-0` and `mistral-vibe-cli-latest` (alias
+  `mistral-medium-3.5`); `allowed_models = ["mistral-vibe-cli-*"]` patterns
+  show these are the canonical API names of the Vibe-served models
+  (documented in the bundled Vibe skill).
+- **The credential selects the billing bucket.** Signed-in sessions (the
+  OIDC token from console/chat.mistral.ai in the OS keyring) draw the Vibe
+  Code allowance; an ordinary `MISTRAL_API_KEY` draws La Plateforme API
+  credit. Entrypoints are "cli" | "acp" | "desktop" | "programmatic"
+  (`vibe/utils/__init__.py`); `vibe-acp` reports `agent_entrypoint: "acp"`.
+
+## Consequence for azathoth — revised conclusion
+
+No fork is needed, and nothing has to be spoofed: **azathoth via `vibe-acp`
+is the desired proxy.** Requests routed
+`opencode/Zed -> azathoth (OpenAI API, localhost) -> vibe-acp -> Mistral`
+are made by the genuine Vibe runtime: the same signed-in session
+credential, the same `mistral-vibe-cli-*` models, the same
+`call_source: vibe_code` attribution that Mistral's marts and the Vibe Code
+budget meter on. Using Vibe from other editors through `vibe-acp` is
+Mistral's own documented flow ("Use Vibe in other IDEs", which covers Zed),
+so it is intended to consume the Vibe allowance — unlike pointing opencode
+at `api.mistral.ai` with an API key, which draws the small API credit.
+
+Operationally this requires:
+
+1. Sign in with the subscription account (run `vibe` and sign in, not just
+   `MISTRAL_API_KEY`) so `vibe-acp` shares the session credential.
+2. Request Vibe-served models (e.g. `mistral-vibe-cli-latest`); azathoth
+   selects the agent's advertised `model` option, and unknown names fail
+   rather than silently rerouting.
+
+Verification to run when credentials are available: send a few completions
+through azathoth and watch the Vibe budget usage percentage in the `vibe`
+TUI account view (or `billing/budget`) — it should move, confirming the
+requests draw the Vibe allowance. Residual risk: if Mistral's metering ever
+distinguished `agent_entrypoint == "cli"` strictly (no evidence in the
+client; they built `acp` for exactly this IDE use case), the observed
+budget draw would not move — that experiment settles it either way. Do
+not hand-stamp attribution metadata on non-vibe traffic: that would be
+metering spoofing, against the terms of service, and unnecessary here.

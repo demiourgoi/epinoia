@@ -152,6 +152,95 @@ pick the agent profile in the config when both are available), or simply
 start azathoth in a directory whose `.vibe/` configuration only defines this
 agent.
 
+
+## Using the Vibe allowance with opencode and Zed
+
+The Mistral subscription's monthly **Vibe Code allowance** applies to
+requests made through the Vibe runtime; a plain `MISTRAL_API_KEY` against
+`api.mistral.ai` draws the (much smaller) API credit instead. Azathoth lets
+OpenAI-speaking editors consume the Vibe allowance: the requests are
+performed by `vibe-acp` — the genuine Vibe agent server — with your signed-in
+Vibe session credential, so Mistral meters them as Vibe usage.
+
+Prerequisites: run `vibe` once and **sign in with your Mistral account**
+(the subscription must be on that account; an API key alone bills as API
+credit).
+
+### opencode
+
+In `opencode.json`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.schema.json",
+  "provider": {
+    "azathoth": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Azathoth (Vibe)",
+      "options": {
+        "baseURL": "http://127.0.0.1:8000/v1",
+        "apiKey": "not-needed"
+      },
+      "models": {
+        "mistral-vibe-cli-latest": {},
+        "mistral-large-4-0": {}
+      }
+    }
+  }
+}
+```
+
+Then pick the `azathoth` provider in opencode. Model names are the
+Vibe-served ones (`mistral-vibe-cli-latest` alias `mistral-medium-3.5`,
+`mistral-large-4-0`); other names fail rather than rerouting.
+
+### Zed
+
+Zed can use azathoth as an OpenAI-compatible assistant provider
+(`~/.config/zed/settings.json`):
+
+```json
+{
+  "language_models": {
+    "openai_compatible": {
+      "azathoth": {
+        "api_url": "http://127.0.0.1:8000/v1",
+        "available_models": [
+          {
+            "name": "mistral-vibe-cli-latest",
+            "display_name": "Vibe Medium 3.5",
+            "max_tokens": 262144,
+            "capabilities": { "tools": true }
+          },
+          {
+            "name": "mistral-large-4-0",
+            "display_name": "Mistral Large 4",
+            "max_tokens": 1048576,
+            "capabilities": { "tools": true }
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
+(Select the provider under Assistant settings; the API key field can be any
+placeholder since azathoth is localhost-only. Note that azathoth disables
+agent-side tools, so the editor's own tool-use requests are rejected with a
+`400` — see [Tools-disabled agent](#vibe-cli-as-the-acp-agent-server).)
+
+Zed can also use Vibe **directly** via its ACP support, without azathoth:
+point Zed's ACP agent at the `vibe-acp` executable — but then no OpenAI
+translation is involved and azathoth is not needed for Zed specifically.
+
+### Verifying the billing bucket
+
+After routing a few requests through azathoth, open the `vibe` TUI's
+account view (or check the Vibe budget endpoint) and confirm the Vibe
+budget usage percentage moves — that proves the requests draw the Vibe
+allowance and not the API credit.
+
 ## Development
 
 ```bash
