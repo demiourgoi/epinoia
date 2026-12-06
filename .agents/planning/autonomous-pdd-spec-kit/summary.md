@@ -1,0 +1,135 @@
+# Summary: the autonomous-pdd-spec-kit agent skill
+
+## Status
+
+Implementation complete; the review rounds are run, with the process
+deviations recorded here rather than hidden.
+
+**Review rounds (post-hoc):** the ponytail-review rounds were run by the
+implementing agent against the finished prototype, not by an independent
+reviewer instance during development. Design review round 1
+(`design/detailed-design-review-v1.md`) found eight real findings —
+including a Dockerfile user-ordering bug that would have failed a clean
+image build, an opencode-config replacement that dropped the integration's
+own keys, a non-idempotent git-exclude append, a missing `specify` guard,
+and a verdict-token false-ship hole — all accepted and fixed in the
+rebuttal; round 2 ships. Per-step code reviews exist for all eight
+implementation steps (`implementation/step-N-review-v1.md`), all shipping,
+with the findings cross-referenced to design round 1. Round 2 records the
+residual: the verdict rules are prompt-level enforcement, not a parser.
+
+**Gates:** `make lint` and `make typecheck` clean after the fixes, the
+hermetic suite at 95 checks / 0 failures, `validate-skill.py` at 0 errors /
+0 warnings, and spec-kit's `validate_workflow` accepting
+`workflow/workflow.yml` with zero errors (run against
+`github/spec-kit@main`'s engine source). The full `tests/run.sh` is green
+except the pre-existing opencode-dependent ponytail suite, which fails
+identically on `main` in the development environment.
+
+**Not done, as explicit follow-ups:**
+
+- The live unattended E2E run was **not** executed: the rough idea's
+  success criteria (one full run on a real repo with commits per phase and
+  bounded rounds across vibe and opencode; an interrupt/resume cycle; the
+  gate variant) are unverified against a real container, image build, and
+  Mistral API key. The round-1 finding 1 fix (the image build) is verified
+  against the Dockerfile's layer semantics, not a real build.
+- The planning artifacts in this directory were reconstructed after the
+  implementation was written against the source design note, not produced
+  step by step as the work progressed; `idea-honing.md` Q10 states this.
+
+## Artifacts created (planning phase)
+
+- `rough-idea.md` — the goal, ported from the source design note
+  `autonomous-pdd-on-spec-kit.md` (Google Drive folder `Mistral/spec-kit`),
+  with the stays/changes split, the eight requirements, and the success
+  criteria.
+- `idea-honing.md` — ten answered questions (Q1–Q10); the answers not
+  decided by the source note are marked **assumption**.
+- `research/spec-kit-workflows.md` — the workflow engine's model, step
+  types, expression language, integration dispatch, and the
+  current-project command semantics, verified against the engine source.
+- `research/baseline-skill.md` — what the `autonomous-pdd` baseline
+  contributes verbatim, what is deliberately dropped, and what changes
+  mechanism.
+- `design/detailed-design.md` — the component layout, the workflow design
+  (steps, loop mechanics, commit grammar), the container design, and the
+  requirements traceability table, with its status note stating that the
+  design review rounds were not run.
+- `implementation/plan.md` — 8 steps, all complete, each with its
+  "Implementation notes" recording the deviations (the persona-guard
+  ordering, the `impl-review-phase` guard, the git_identity copy, the
+  runs-directory run-id derivation, the per-directory mypy target, and the
+  test-stub fixes).
+- This summary.
+
+## Overview of the design
+
+The host-side SOP, trust boundary, and artifacts-on-disk contract stay as
+in `autonomous-pdd`; SOP step 1 runs the sibling skill's
+`create_project.py` unchanged. The in-container Manager agent session is
+replaced by the `autonomous-pdd-spec-kit` spec-kit workflow: coding steps
+dispatch to `vibe`, adversarial review steps to `opencode` (model from the
+`reviewer_model` input), and the engine owns sequencing, persisted run
+state, checkpoints, and resume. Three `do-while` review loops (design,
+per-step code review inside the implementation loop, final review) branch
+on captured `VERDICT: READY`/`VERDICT: BLOCKED` replies with safe-biased
+conditions — a truncated or timed-out capture can never read as READY —
+and their round numbers are derived from the review artifacts on disk, so
+the `max_*_review_rounds` caps hold across resumes; an exhausted budget
+records open findings in a `PDD summary update` note and proceeds. Every
+step is a fresh CLI invocation, so the baseline's respawn limits
+disappear. The image builds `FROM autonomous-pdd:latest` plus a pinned
+`specify-cli` and a build-time spec-kit template project, so runs make no
+catalog calls; the entrypoint copies the template into the checkout,
+writes the baked harness tool policies, keeps `.specify/`, `.vibe/`, and
+`.opencode/` out of commits via `.git/info/exclude`, and starts or resumes
+the workflow run. See `design/detailed-design.md` for the full design and
+`skills/autonomous-pdd-spec-kit/README.md` for the shipped manual,
+including the "Known divergences from autonomous-pdd" section.
+
+## PR summary
+
+Add a new distributable skill, `skills/autonomous-pdd-spec-kit/`, that runs
+Prompt-Driven Development fully unattended with a spec-kit workflow engine
+as the orchestrator — a port of `autonomous-pdd` per the
+`autonomous-pdd-on-spec-kit` design note.
+
+What it adds:
+
+- `workflow/workflow.yml`: the PDD phases as prompt steps with per-step
+  integration dispatch — intake/design/coding on `vibe`, adversarial
+  reviews on `opencode` — three bounded review loops with machine-readable
+  `VERDICT:` replies and safe-biased conditions, per-step code review
+  inside the implementation loop, an optional headless-resumable human
+  gate before the final review, and a PR-summary step. Validated with
+  spec-kit's own `validate_workflow` (zero errors).
+- `personas/` (architect, coder, reviewer) and the scaffold-generated
+  `run-context.md`: the unattended preamble, artifact layout, commit
+  grammar with its idempotent exact-message check (absorbing the engine's
+  at-least-once resume), and verdict contract; no state passes in-context,
+  and every step is a fresh CLI instance.
+- `scripts/`: the host-side SOP (scaffold, generator, launcher) mirroring
+  the baseline's guards and key-by-name contract, plus the
+  `run_workflow.py` container entrypoint that prepares the checkout
+  (template copy, baked Vibe/opencode tool policies, local-only git
+  excludes) and starts or resumes the workflow run.
+- `assets/Dockerfile`: `FROM autonomous-pdd:latest`, a pinned
+  `specify-cli` (`ARG SPECIFY_CLI_VERSION`), and a build-time spec-kit
+  template project (`specify init --integration vibe`, opencode with
+  `--configure-ignore-file`, `workflow add --dev`) — no catalogs at run
+  time.
+- A 95-check hermetic test suite, Makefile/`test-install`/`REUSE.toml`
+  wiring, and knowledge-base updates (`AGENTS.md`,
+  `.agents/summary/*`, and this PDD project).
+
+Trust boundary unchanged: git stays local-only inside the container, the
+push stays on the host, and the Mistral key reaches the container only as
+`--env MISTRAL_API_KEY` (name only), read from a mode-600
+`~/.mistral_key`.
+
+Known gaps, recorded in the README and this summary: the review rounds
+were run post-hoc by the implementing agent (not independent reviewer
+instances), and the live unattended E2E run (full run, interrupt/resume,
+gate variant) has not been executed — both are follow-ups before this
+skill should be trusted for real work.
