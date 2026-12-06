@@ -56,6 +56,9 @@ INPUT_ENV = {
     "max_final_review_rounds": "PDD_MAX_FINAL_REVIEW_ROUNDS",
     "reviewer_model": "PDD_REVIEWER_MODEL",
     "enable_final_gate": "PDD_ENABLE_FINAL_GATE",
+    # Forwarded only when non-empty: an unset verdict keeps the gate paused
+    # for an interactive resume, exactly like an omitted --input.
+    "final_gate_verdict": "PDD_FINAL_GATE_VERDICT",
 }
 
 

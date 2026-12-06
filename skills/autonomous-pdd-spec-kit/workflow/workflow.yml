@@ -169,8 +169,10 @@ steps:
   - id: design-budget-note
     type: if
     condition: >-
-      {{ steps.design-verdict.output.exit_code == 0
-      and (steps.design-verdict.output.stdout | contains('VERDICT: BLOCKED')) }}
+      {{ not (steps.design-verdict.output.exit_code == 0
+      and (steps.design-verdict.output.stdout | contains('VERDICT: READY'))
+      and not steps.design-verdict.output.stdout_truncated
+      and not steps.design-verdict.output.timed_out) }}
     then:
       - id: design-budget-note-shell
         type: shell
@@ -179,7 +181,7 @@ steps:
           SUMMARY: "{{ inputs.project_dir }}/summary.md"
         run: >-
           printf '\n## PDD summary update\n\n- The design review budget was
-          exhausted with open findings; see the latest review file in
+          exhausted without a clean approval; see the latest review file in
           design/. The run proceeded to the next phase.\n' >> "$SUMMARY"
 
   # -- Phase 4: implementation with per-step code review -------------------
@@ -216,8 +218,9 @@ steps:
           (one step was completed and committed) or
           DONE
           (no unchecked steps remain and nothing was changed). The word
-          DONE must appear exactly once in your reply and only as that
-          final line; never use it in prose, or the loop could stop early.
+          The words STEP and DONE must each appear exactly once in your
+          reply and only as that final line; never use them in prose, or
+          the loop could stop early or review a step twice.
 
       # The code-review loop runs only when the coder actually completed a
       # step; on DONE the review steps never execute and nothing references
@@ -324,8 +327,10 @@ steps:
           - id: impl-budget-note
             type: if
             condition: >-
-              {{ steps.impl-review-verdict.output.exit_code == 0
-              and (steps.impl-review-verdict.output.stdout | contains('VERDICT: BLOCKED')) }}
+              {{ not (steps.impl-review-verdict.output.exit_code == 0
+              and (steps.impl-review-verdict.output.stdout | contains('VERDICT: READY'))
+              and not steps.impl-review-verdict.output.stdout_truncated
+              and not steps.impl-review-verdict.output.timed_out) }}
             then:
               - id: impl-budget-note-shell
                 type: shell
@@ -334,8 +339,8 @@ steps:
                   SUMMARY: "{{ inputs.project_dir }}/summary.md"
                 run: >-
                   printf '\n## PDD summary update\n\n- A code review budget
-                  was exhausted with open findings; see the latest review
-                  file in implementation/. The run proceeded to the next
+                  was exhausted without a clean approval; see the latest
+                  review file in implementation/. The run proceeded to the next
                   step or phase.\n' >> "$SUMMARY"
 
   # -- Phase 5: optional human gate before the final review ---------------
@@ -347,9 +352,10 @@ steps:
         type: gate
         verdict_input: final_gate_verdict
         message: >-
-          Approve the implementation before the final review. Resume
-          headless with: specify workflow resume <run_id> --input
-          final_gate_verdict=approve
+          Approve the implementation before the final review. The run is
+          paused and the container has stopped: approve by re-running the
+          launcher with the same parameters plus --final-gate-verdict
+          approve, which resumes this run and forwards the verdict.
         options: [approve, reject]
         on_reject: abort
 
@@ -433,8 +439,10 @@ steps:
   - id: final-budget-note
     type: if
     condition: >-
-      {{ steps.final-verdict.output.exit_code == 0
-      and (steps.final-verdict.output.stdout | contains('VERDICT: BLOCKED')) }}
+      {{ not (steps.final-verdict.output.exit_code == 0
+      and (steps.final-verdict.output.stdout | contains('VERDICT: READY'))
+      and not steps.final-verdict.output.stdout_truncated
+      and not steps.final-verdict.output.timed_out) }}
     then:
       - id: final-budget-note-shell
         type: shell
@@ -443,8 +451,8 @@ steps:
           SUMMARY: "{{ inputs.project_dir }}/summary.md"
         run: >-
           printf '\n## PDD summary update\n\n- The final review budget was
-          exhausted with open findings; see the latest final review file in
-          implementation/. The run proceeded to the PR summary.\n' >>
+          exhausted without a clean approval; see the latest final review
+          file in implementation/. The run proceeded to the PR summary.\n' >>
           "$SUMMARY"
 
   # -- Phase 7: PR summary --------------------------------------------------

@@ -71,7 +71,8 @@ gen_container_config.py --checkout-root DIR --project-git-branch BRANCH
 launch_container.py --checkout-root DIR --project-git-branch BRANCH
     [--project-git-repo REPO] [--max-design-review-rounds N]
     [--max-impl-step-review-rounds N] [--max-final-review-rounds N]
-    [--reviewer-model MODEL] [--enable-final-gate] [--read-only-mount-paths CSV]
+    [--reviewer-model MODEL] [--enable-final-gate]
+    [--final-gate-verdict VERDICT] [--read-only-mount-paths CSV]
     [--tools-mount-paths CSV] [--git-user-name NAME] [--git-user-email EMAIL]
 run_workflow.py
 ```
@@ -82,7 +83,7 @@ run_workflow.py
 | `build_image.py` | Builds with `skills/` as the Docker context and `assets/Dockerfile` as the recipe, `FROM autonomous-pdd:latest`; tags `autonomous-pdd-spec-kit:v{VERSION}` and `autonomous-pdd-spec-kit:latest`. Exits 3 when the base image is missing, naming the sibling skill's `setup.py`. |
 | `scaffold_pdd.py` | Creates the same PDD tree as the sibling's scaffold plus the `run-context.md` step contract; `summary.md` records the spec-kit parameter set (budgets, reviewer model, gate flag; no harness or respawn parameters). Prints the initial commit message. |
 | `gen_container_config.py` | Writes only `{checkout_root}.run/params.json` and prints the env-var table; removes a stale `env.txt` or sibling-skill `vibe/` tree. The workflow, personas, and harness configs are baked into the image. |
-| `launch_container.py` | Same verification, drift-guard, mount, and key-by-name contract as the sibling's launcher, against the `autonomous-pdd-spec-kit` image; the report adds the workflow status/resume hints. |
+| `launch_container.py` | Same verification, drift-guard, mount, and key-by-name contract as the sibling's launcher, against the `autonomous-pdd-spec-kit` image; the report adds the workflow status/resume hints. `--final-gate-verdict` (default empty) forwards a gate approval on a re-launch; it is deliberately not part of `params.json` or the drift guard, because an approval does not change what the run does. |
 | `run_workflow.py` | Baked container entrypoint. Copies the template `.specify/` into the checkout when missing, writes `.vibe/config.toml` and `.opencode/opencode.json` from the baked harness configs, appends `.specify/`, `.vibe/`, and `.opencode/` to `.git/info/exclude`, then runs `specify workflow run autonomous-pdd-spec-kit --input …` or resumes the saved run id (persisted under `.specify/`) when its status is paused or failed. |
 
 SOP step 1 runs the sibling skill's `create_project.py` unchanged; its
@@ -314,4 +315,5 @@ Vibe prefixes MCP tools with the server name (`aletheia_edit`), so the built-ins
 | `VIBE_VERSION` | Docker build arg pinning the Vibe CLI |
 | `SPECIFY_CLI_VERSION` | Docker build arg pinning `specify-cli` in the autonomous-pdd-spec-kit image |
 | `PDD_REVIEWER_MODEL`, `PDD_ENABLE_FINAL_GATE` | autonomous-pdd-spec-kit workflow inputs (opencode reviewer model; optional pre-final-review human gate) |
+| `PDD_FINAL_GATE_VERDICT` | autonomous-pdd-spec-kit gate approval, set by `launch_container.py` from `--final-gate-verdict` and forwarded by the entrypoint only when non-empty (a gate pause stops the container, so approval travels through the resume path) |
 | `E2E_TIMEOUT_SECS`, `E2E_KEEP_CONTAINER` | autonomous-pdd live suite wall-clock bound and container cleanup |

@@ -42,6 +42,7 @@ sys.dont_write_bytecode = True
 from git_identity import resolve_git_identity  # noqa: E402
 from run_config import (  # noqa: E402
     CONTAINER_CHECKOUT,
+    positive_int,
     DEFAULT_IMAGE,
     WORKFLOW_ID,
     map_read_only_mounts,
@@ -73,18 +74,6 @@ def die(status: int, message: str) -> None:
     sys.exit(status)
 
 
-def positive_int(value: str) -> int:
-    try:
-        number = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(
-            f"expected a positive integer, got: {value}"
-        ) from exc
-    if number < 1:
-        raise argparse.ArgumentTypeError(f"expected a positive integer, got: {value}")
-    return number
-
-
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog=PROG,
@@ -101,6 +90,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-final-review-rounds", type=positive_int, default=3)
     parser.add_argument("--reviewer-model", default="mistral/mistral-large-latest")
     parser.add_argument("--enable-final-gate", action="store_true")
+    parser.add_argument(
+        "--final-gate-verdict",
+        default="",
+        help=(
+            "verdict for the final gate on a re-launch (approve), forwarded "
+            "to the resumed run; empty keeps a paused gate waiting"
+        ),
+    )
     parser.add_argument("--read-only-mount-paths", default="")
     parser.add_argument("--tools-mount-paths", default="")
     parser.add_argument("--git-user-name", default="")
@@ -479,6 +476,7 @@ def main(argv: list[str]) -> int:
         args.max_final_review_rounds,
         args.reviewer_model,
         args.enable_final_gate,
+        args.final_gate_verdict,
         read_only_pairs,
     )
     env_values.extend(identity_env(checkout_root, args))

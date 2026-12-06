@@ -255,9 +255,11 @@ sibling skill's design.
 
 Pass `--enable-final-gate` to `scaffold_pdd.py`,
 `gen_container_config.py`, and `launch_container.py`. The workflow pauses
-before the final review; approve headless with
-`specify workflow resume <run_id> --input final_gate_verdict=approve`
-(the gate message names the run id). A rejection aborts the run.
+before the final review, and the pause stops the container, so approval
+happens by re-running `launch_container.py` with the same parameters plus
+`--final-gate-verdict approve`: the entrypoint resumes the paused run and
+forwards the verdict (the gate message names the run id for inspection).
+A rejection aborts the run.
 
 ### Inspect a run from inside the container
 

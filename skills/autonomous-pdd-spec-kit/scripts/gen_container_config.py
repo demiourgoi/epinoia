@@ -35,6 +35,7 @@ sys.dont_write_bytecode = True
 
 from run_config import (  # noqa: E402
     DEFAULT_REVIEWER_MODEL,
+    positive_int,
     project_dir_for,
     run_dir_for,
     split_csv,
@@ -49,18 +50,6 @@ STALE_RUN_ENTRIES = ("env.txt", "vibe")
 def die(status: int, message: str) -> NoReturn:
     print(f"{PROG}: {message}", file=sys.stderr)
     sys.exit(status)
-
-
-def positive_int(value: str) -> int:
-    try:
-        number = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(
-            f"expected a positive integer, got: {value}"
-        ) from exc
-    if number < 1:
-        raise argparse.ArgumentTypeError(f"expected a positive integer, got: {value}")
-    return number
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -146,6 +135,7 @@ def env_var_table(
         f"| `PDD_MAX_FINAL_REVIEW_ROUNDS` | `{args.max_final_review_rounds}` | Final review budget |",
         f"| `PDD_REVIEWER_MODEL` | `{args.reviewer_model}` | opencode model for the review steps |",
         f"| `PDD_ENABLE_FINAL_GATE` | `{'true' if args.enable_final_gate else 'false'}` | Human gate before the final review |",
+        "| `PDD_FINAL_GATE_VERDICT` | set by `launch_container.py` from `--final-gate-verdict` (empty by default) | Gate approval forwarded on a re-launch; not a run parameter, so it is absent from `params.json` |",
         "| `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | set by `launch_container.py` from `git_user_name` / `git_user_email` only when the checkout has no identity | Commit identity fallback |",
     ]
     return "\n".join(lines)

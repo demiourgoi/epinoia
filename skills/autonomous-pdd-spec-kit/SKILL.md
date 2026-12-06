@@ -59,7 +59,7 @@ and relays their results; it does not reimplement them in prose.
 - **max_impl_step_review_rounds** (optional, default: 5): maximum code review rounds per implementation step.
 - **max_final_review_rounds** (optional, default: 3): maximum final review rounds.
 - **reviewer_model** (optional, default: "mistral/mistral-large-latest"): opencode model for every review step, forwarded per step with `-m`. It must be a model the Mistral API key can serve.
-- **enable_final_gate** (optional, default: false): when true, the workflow pauses at a human approval gate before the final review; approve headless with `specify workflow resume <run_id> --input final_gate_verdict=approve`.
+- **enable_final_gate** (optional, default: false): when true, the workflow pauses at a human approval gate before the final review. The gate stops the container, so approval happens by re-running `launch_container.py` with the same parameters plus `--final-gate-verdict approve`: the entrypoint resumes the paused run and forwards the verdict.
 - **checkout_root** (optional, default: `../{repo}-checkouts/{branch}` as a sibling of the source repository): root directory of the local project checkout. Required when `project_git_repo` is a remote URL.
 - **untracked_include** (optional, default: empty): comma-separated ignored paths to copy from the source working copy in addition to its untracked files (for example `.local/`).
 - **untracked_exclude** (optional, default: empty): comma-separated untracked paths to exclude from that copy.
@@ -209,7 +209,7 @@ progress is visible from the first message.
 - You MUST NOT push the branch, because publishing is a host-side step for the operator after the run
 - You MUST NOT start or drive the workflow manually, because the baked entrypoint owns its lifecycle
 - You SHOULD point the operator at `## PR summary` in `{checkout_root}/.agents/planning/{project_git_branch}/summary.md` as the completion signal
-- When `enable_final_gate` is true, You MUST tell the operator the headless approval command from the gate message (`specify workflow resume <run_id> --input final_gate_verdict=approve`)
+- When `enable_final_gate` is true, You MUST tell the operator that approving means re-running `launch_container.py` with the same parameters plus `--final-gate-verdict approve` (the gate pauses the run and stops the container, so approval travels through the resume path, not `docker exec`)
 
 ## Pitfalls
 
@@ -391,11 +391,12 @@ guard exists so an unattended run cannot use two parameter sets.
 ### The run is waiting at the final gate
 
 When `enable_final_gate` is true and the container log shows the gate
-message, approve from inside the container:
-`docker exec -it <container> specify workflow resume <run_id> --input
-final_gate_verdict=approve` (the gate message names the run id), or wait
-and re-launch: the entrypoint resumes the paused run. A rejection aborts
-the run by design.
+message, the run is paused and the container has stopped: approve by
+re-running `launch_container.py` with the same parameters plus
+`--final-gate-verdict approve`. The entrypoint resumes the paused run and
+forwards the verdict; the gate message names the run id for inspection
+(`specify workflow status` inside a new container, or the run state under
+`.specify/workflows/runs/`). A rejection aborts the run by design.
 
 ### The reviewer model is rejected by opencode
 

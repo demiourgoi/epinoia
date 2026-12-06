@@ -118,6 +118,35 @@ else
     fail "the final gate is input-driven and aborts on reject"
 fi
 
+# A budget exhausted by a timeout must be recorded: each budget note fires on
+# the exact inverse of the loop's clean-exit condition, not only on an
+# explicit BLOCKED verdict.
+for NOTE in design-budget-note impl-budget-note final-budget-note; do
+    if awk -v id="$NOTE" '
+        $0 ~ "^[ ]*- id: "id"$" { inside = 1; captured = "" }
+        inside && /- id: .*-shell$/ { print captured; exit }
+        inside { captured = captured $0 }
+    ' "$WORKFLOW_YML" | grep -q "VERDICT: READY" &&
+        awk -v id="$NOTE" '
+            $0 ~ "^[ ]*- id: "id"$" { inside = 1; captured = "" }
+            inside && /- id: .*-shell$/ { print captured; exit }
+            inside { captured = captured $0 }
+        ' "$WORKFLOW_YML" | grep -q "timed_out"; then
+        ok "$NOTE records a timeout-exhausted budget too"
+    else
+        fail "$NOTE records a timeout-exhausted budget too"
+    fi
+done
+
+# The implementation-step prompt pins both reply tokens, so a DONE reply
+# that mentions STEP in prose cannot trigger a phantom review round.
+if grep -q "The words STEP and DONE must each appear exactly once" \
+    "$WORKFLOW_YML"; then
+    ok "the impl-step prompt pins STEP and DONE to the final line"
+else
+    fail "the impl-step prompt pins STEP and DONE to the final line"
+fi
+
 group "scaffold: guards"
 
 new_repo "$FIXTURES/source"
@@ -276,6 +305,16 @@ else
     fail "the container runs as the invoking host user"
 fi
 
+run_in "$FIXTURES/source" python3 "$LAUNCH" \
+    --checkout-root "$FIXTURES/source" --project-git-branch feature/login \
+    --project-git-repo "$FIXTURES/source" --final-gate-verdict approve
+assert_rc 0 "launch with a gate verdict exits 0"
+if grep -q 'PDD_FINAL_GATE_VERDICT=approve' "$WORK_DIR/docker.log"; then
+    ok "--final-gate-verdict reaches the container environment"
+else
+    fail "--final-gate-verdict reaches the container environment"
+fi
+
 group "build_image: guards"
 
 # Without docker on PATH the build refuses before doing anything.
@@ -322,7 +361,8 @@ stub_specify
 run env PDD_CHECKOUT="$ENTRY" PDD_HARNESS_DIR="$WORK_DIR/harness" \
     PDD_SPECIFY_TEMPLATE="$TEMPLATE" \
     PDD_MAX_DESIGN_REVIEW_ROUNDS=4 PDD_REVIEWER_MODEL=mistral/some-model \
-    PDD_ENABLE_FINAL_GATE=true python3 "$RUN_WORKFLOW"
+    PDD_ENABLE_FINAL_GATE=true PDD_FINAL_GATE_VERDICT=approve \
+    python3 "$RUN_WORKFLOW"
 assert_rc 0 "a fresh start exits 0"
 if [[ -f "$ENTRY/.specify/marker" ]]; then
     ok "the template .specify is copied into the checkout"
@@ -344,10 +384,23 @@ for EXCLUDED in .specify/ .vibe/ .opencode/; do
 done
 if grep -q 'workflow run autonomous-pdd-spec-kit' "$WORK_DIR/specify.log" && \
     grep -q 'max_design_review_rounds=4' "$WORK_DIR/specify.log" && \
-    grep -q 'enable_final_gate=true' "$WORK_DIR/specify.log"; then
-    ok "a fresh start runs the workflow with the env inputs"
+    grep -q 'enable_final_gate=true' "$WORK_DIR/specify.log" && \
+    grep -q 'final_gate_verdict=approve' "$WORK_DIR/specify.log"; then
+    ok "a fresh start runs the workflow with the env inputs, gate verdict included"
 else
-    fail "a fresh start runs the workflow with the env inputs"
+    fail "a fresh start runs the workflow with the env inputs, gate verdict included"
+fi
+
+# An unset gate verdict is not forwarded: an empty env keeps a paused gate
+# waiting instead of approving it silently.
+: > "$WORK_DIR/specify.log"
+run env PDD_CHECKOUT="$ENTRY" PDD_HARNESS_DIR="$WORK_DIR/harness" \
+    PDD_SPECIFY_TEMPLATE="$TEMPLATE" python3 "$RUN_WORKFLOW"
+assert_rc 0 "a start without a gate verdict exits 0"
+if grep -q 'final_gate_verdict=' "$WORK_DIR/specify.log"; then
+    fail "an unset gate verdict is not forwarded"
+else
+    ok "an unset gate verdict is not forwarded"
 fi
 
 # A resumed run whose status is PAUSED must resume, not start a new run.

@@ -5,9 +5,18 @@
 Implementation complete; the review rounds are run, with the process
 deviations recorded here rather than hidden.
 
-**Review rounds (post-hoc):** the ponytail-review rounds were run by the
-implementing agent against the finished prototype, not by an independent
-reviewer instance during development. Design review round 1
+**Review rounds:** design review rounds 1-2 and the per-step reviews were
+run post-hoc by the implementing agent; a third round — an independent PR
+review by juanrh (`summary-review-v1.md`) — found four more findings: the
+headless gate-approval path was impossible as documented (the gate pause
+stops the container, and the resume path never forwarded the verdict), a
+timeout-exhausted budget was recorded nowhere, a DONE reply mentioning
+"STEP" in prose could trigger a phantom review round, and the
+`positive_int` helper was triplicated. The first three are fixed, the
+fourth is fixed for `positive_int` and declined for
+`normalize_checkout_root` (it exits through each script's own `die()`;
+the sibling skill keeps it local per script for the same reason); see
+`summary-review-v1-rebuttal.md`. Design review round 1
 (`design/detailed-design-review-v1.md`) found eight real findings —
 including a Dockerfile user-ordering bug that would have failed a clean
 image build, an opencode-config replacement that dropped the integration's
@@ -19,7 +28,7 @@ with the findings cross-referenced to design round 1. Round 2 records the
 residual: the verdict rules are prompt-level enforcement, not a parser.
 
 **Gates:** `make lint` and `make typecheck` clean after the fixes, the
-hermetic suite at 95 checks / 0 failures, `validate-skill.py` at 0 errors /
+hermetic suite at 103 checks / 0 failures, `validate-skill.py` at 0 errors /
 0 warnings, and spec-kit's `validate_workflow` accepting
 `workflow/workflow.yml` with zero errors (run against
 `github/spec-kit@main`'s engine source). The full `tests/run.sh` is green

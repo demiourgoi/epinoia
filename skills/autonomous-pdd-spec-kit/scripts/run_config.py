@@ -10,6 +10,7 @@ bytecode writes first to keep the installed skill tree clean.
 
 from __future__ import annotations
 
+import argparse
 import os
 from pathlib import Path
 
@@ -72,12 +73,18 @@ def run_env(
     max_final_review_rounds: int,
     reviewer_model: str,
     enable_final_gate: bool,
+    final_gate_verdict: str,
     mounts: list[tuple[str, str]],
 ) -> list[tuple[str, str]]:
     """The env-var contract read by the baked entrypoint, in a stable order.
 
     Only values the launcher derives from parameters or the checkout need to
     travel as env vars; the entrypoint knows the baked image paths itself.
+    `final_gate_verdict` is the one input that is not a run parameter: it
+    is an approval for a gate the previous launch reached, so it travels on
+    a re-launch and is deliberately absent from `params.json` and the drift
+    guard (an approval never changes what the run does, only that it may
+    continue).
     """
     return [
         ("PDD_PROJECT_DIR", project_dir_for(branch)),
@@ -89,4 +96,18 @@ def run_env(
         ("PDD_MAX_FINAL_REVIEW_ROUNDS", str(max_final_review_rounds)),
         ("PDD_REVIEWER_MODEL", reviewer_model),
         ("PDD_ENABLE_FINAL_GATE", "true" if enable_final_gate else "false"),
+        ("PDD_FINAL_GATE_VERDICT", final_gate_verdict),
     ]
+
+
+def positive_int(value: str) -> int:
+    """The argparse type shared by the host scripts' budget options."""
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"expected a positive integer, got: {value}"
+        ) from exc
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"expected a positive integer, got: {value}")
+    return number

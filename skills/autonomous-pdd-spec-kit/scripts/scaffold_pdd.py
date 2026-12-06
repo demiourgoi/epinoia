@@ -28,7 +28,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-from run_config import CONTAINER_CHECKOUT  # noqa: E402
+from run_config import CONTAINER_CHECKOUT, positive_int  # noqa: E402
 
 PROG = "scaffold_pdd.py"
 
@@ -51,18 +51,6 @@ def run_git(
         errors="surrogateescape",
         check=False,
     )
-
-
-def positive_int(value: str) -> int:
-    try:
-        number = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(
-            f"expected a positive integer, got: {value}"
-        ) from exc
-    if number < 1:
-        raise argparse.ArgumentTypeError(f"expected a positive integer, got: {value}")
-    return number
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
