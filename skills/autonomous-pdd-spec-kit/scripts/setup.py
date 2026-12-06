@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -102,18 +103,12 @@ def check_sibling(skills_root: Path) -> None:
             f"this skill requires the sibling {SIBLING_NAME} skill at {sibling} "
             "(SOP step 1 runs its create_project.py, and the image builds FROM "
             f"its base image); install it first, for example: python3 "
-            f"{shlex_quote(sibling_scripts_setup(skills_root))}",
+            f"{shlex.quote(str(sibling_scripts_setup(skills_root)))}",
         )
 
 
 def sibling_scripts_setup(skills_root: Path) -> Path:
     return skills_root / SIBLING_NAME / "scripts" / "setup.py"
-
-
-def shlex_quote(path: Path) -> str:
-    import shlex
-
-    return shlex.quote(str(path))
 
 
 def copy_tree(source: Path, destination: Path) -> None:

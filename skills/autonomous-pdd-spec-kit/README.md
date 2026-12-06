@@ -235,8 +235,11 @@ sibling skill's design.
 - The workflow definition was validated with spec-kit's own
   `validate_workflow` (and `max_iterations` accepts only literal ints,
   hence the generous safety caps with the real budgets in the conditions),
-  but a full unattended end-to-end run against a live repo — the rough
-  idea's success criterion — has not yet been executed and recorded.
+  and the shipped prototype went through post-hoc ponytail review rounds
+  (design review rounds 1-2 and per-step code reviews, in this repo's
+  `.agents/planning/autonomous-pdd-spec-kit/`), but a full unattended
+  end-to-end run against a live repo — the rough idea's success criterion —
+  has not yet been executed and recorded.
 
 ## How-to
 

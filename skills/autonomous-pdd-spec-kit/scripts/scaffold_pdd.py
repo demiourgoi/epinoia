@@ -26,6 +26,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+
+from run_config import CONTAINER_CHECKOUT  # noqa: E402
+
 PROG = "scaffold_pdd.py"
 
 PERSONAS = ("architect", "coder", "reviewer")
@@ -101,7 +105,7 @@ def render_summary(args: argparse.Namespace, project_git_repo: str) -> str:
         ("project_git_repo", project_git_repo),
         ("rough_idea_path", args.rough_idea_path),
         ("project_git_branch", args.project_git_branch),
-        ("orchestrator", "spec-kit workflow " + "autonomous-pdd-spec-kit"),
+        ("orchestrator", "spec-kit workflow autonomous-pdd-spec-kit"),
         ("max_design_review_rounds", str(args.max_design_review_rounds)),
         ("max_impl_step_review_rounds", str(args.max_impl_step_review_rounds)),
         ("max_final_review_rounds", str(args.max_final_review_rounds)),
@@ -286,7 +290,7 @@ def main(argv: list[str]) -> int:
             )
 
     container_project_dir = (
-        Path("/workspace/.agents/planning") / args.project_git_branch
+        Path(CONTAINER_CHECKOUT, ".agents", "planning") / args.project_git_branch
     )
     try:
         for name in ("research", "design", "implementation"):

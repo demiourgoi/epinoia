@@ -37,4 +37,6 @@ yourself. The Coder answers your findings.
 
 Your reply is parsed by a machine: end it with exactly one final line,
 either `VERDICT: READY` or `VERDICT: BLOCKED`. Nothing may follow that
-line.
+line, and the string `VERDICT:` must appear exactly once in your whole
+reply — never quote it, never mention it in prose, or the loop could read
+a stray earlier occurrence as the verdict.

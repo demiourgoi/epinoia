@@ -39,8 +39,12 @@ COPY autonomous-pdd-spec-kit/assets/opencode.json /opt/harness/opencode.json
 # the ignore-file fix so its glob tool sees `.specify/**`. The workflow is
 # installed from the baked package, never from a catalog. The integration and
 # workflow commands act on the current project, so each RUN cds into the
-# template first.
+# template first. /opt is root-owned in the base image, so the template
+# directory is created as root and handed to the unprivileged agent user
+# before the agent-owned specify steps run.
+USER root
 RUN mkdir -p /opt/specify-template && chown agent:agent /opt/specify-template
+USER agent
 RUN specify init /opt/specify-template --integration vibe
 RUN cd /opt/specify-template \
       && specify integration install opencode \

@@ -14,7 +14,6 @@ import os
 from pathlib import Path
 
 CONTAINER_CHECKOUT = "/workspace"
-CONTAINER_SKILLS = "/opt/skills"
 CONTAINER_PERSONAS = "/opt/skills/autonomous-pdd-spec-kit/personas"
 CONTAINER_SPECIFY_TEMPLATE = "/opt/specify-template"
 CONTAINER_HARNESS = "/opt/harness"

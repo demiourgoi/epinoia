@@ -29,6 +29,7 @@ before exec exit 3; the specify CLI's exit code propagates.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -73,14 +74,36 @@ def copy_template(checkout: Path) -> None:
 
 
 def write_harness_configs(checkout: Path) -> None:
-    """Install the baked Vibe tool policy and opencode reviewer permissions."""
-    pairs = (
-        (f"{HARNESS_DIR}/vibe-config.toml", checkout / ".vibe" / "config.toml"),
-        (f"{HARNESS_DIR}/opencode.json", checkout / ".opencode" / "opencode.json"),
+    """Install the baked Vibe tool policy and opencode reviewer permissions.
+
+    The Vibe policy is ours alone (the template holds no Vibe config), but
+    the opencode.json written by `specify init` carries the integration's
+    own keys (for example the events plugin wiring), so the baked reviewer
+    permissions are merged over it instead of replacing it.
+    """
+    (checkout / ".vibe").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(
+        f"{HARNESS_DIR}/vibe-config.toml", checkout / ".vibe" / "config.toml"
     )
-    for source, target in pairs:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
+
+    opencode_path = checkout / ".opencode" / "opencode.json"
+    opencode_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        existing = json.loads(opencode_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        existing = {}
+    try:
+        baked = json.loads(
+            Path(f"{HARNESS_DIR}/opencode.json").read_text(encoding="utf-8")
+        )
+    except (OSError, json.JSONDecodeError) as exc:
+        raise OSError(f"cannot read the baked opencode config: {exc}") from exc
+    if not isinstance(existing, dict):
+        existing = {}
+    existing.update(baked)
+    opencode_path.write_text(
+        json.dumps(existing, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
 
 def exclude_from_commits(checkout: Path) -> None:
@@ -91,18 +114,17 @@ def exclude_from_commits(checkout: Path) -> None:
     """
     exclude = checkout / ".git" / "info" / "exclude"
     exclude.parent.mkdir(parents=True, exist_ok=True)
-    existing = ""
+    existing_lines: list[str] = []
     if exclude.is_file():
-        existing = exclude.read_text(encoding="utf-8", errors="surrogateescape")
-    missing = [
-        line
-        for line in EXCLUDED_PATHS
-        if f"\n{line}" not in f"\n{existing}" and existing.strip() != line
-    ]
+        existing_lines = exclude.read_text(
+            encoding="utf-8", errors="surrogateescape"
+        ).split("\n")
+    stripped = {line.strip() for line in existing_lines}
+    missing = [line for line in EXCLUDED_PATHS if line not in stripped]
     if not missing:
         return
     with exclude.open("a", encoding="utf-8") as handle:
-        if existing and not existing.endswith("\n"):
+        if existing_lines and existing_lines[-1] != "":
             handle.write("\n")
         handle.write("\n# autonomous-pdd-spec-kit run infrastructure (local only)\n")
         for line in missing:
@@ -170,6 +192,8 @@ def main() -> int:
     checkout = Path(os.environ.get("PDD_CHECKOUT") or CONTAINER_CHECKOUT)
     if not checkout.is_dir():
         return die(3, f"PDD_CHECKOUT is not a directory: {checkout}")
+    if shutil.which("specify") is None:
+        return die(3, "specify is not installed on PATH; rebuild the image")
 
     try:
         copy_template(checkout)

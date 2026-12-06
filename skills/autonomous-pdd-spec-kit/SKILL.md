@@ -293,7 +293,7 @@ Parameters:
 Commands (abridged; pass every supplied parameter as shown in the Steps):
 
 ```bash
-python3 .agents/skills/autonomous-pdd/scripts/create_project.py \
+python3 {autonomous_pdd_skill_dir}/scripts/create_project.py \
   --project-git-repo /home/me/work/widget \
   --project-git-branch feature/login
 # stdout: /home/me/work/widget-checkouts/feature/login

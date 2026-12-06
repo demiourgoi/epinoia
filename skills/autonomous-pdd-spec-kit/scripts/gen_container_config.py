@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 from typing import NoReturn
@@ -99,8 +100,6 @@ def remove_stale_entries(run_dir: Path) -> None:
     failed unlink only warns, because regeneration must never be blocked by
     a stale artefact.
     """
-    import shutil
-
     for name in STALE_RUN_ENTRIES:
         path = run_dir / name
         try:

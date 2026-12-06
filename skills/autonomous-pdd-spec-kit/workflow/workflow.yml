@@ -136,6 +136,8 @@ steps:
           VERDICT: READY
           or
           VERDICT: BLOCKED
+          The string VERDICT: must appear exactly once in your reply and
+          only as that final line; never quote it or mention it in prose.
 
       - id: design-fix
         type: if
@@ -213,7 +215,9 @@ steps:
           STEP
           (one step was completed and committed) or
           DONE
-          (no unchecked steps remain and nothing was changed).
+          (no unchecked steps remain and nothing was changed). The word
+          DONE must appear exactly once in your reply and only as that
+          final line; never use it in prose, or the loop could stop early.
 
       # The code-review loop runs only when the coder actually completed a
       # step; on DONE the review steps never execute and nothing references
@@ -285,6 +289,8 @@ steps:
                   VERDICT: READY
                   or
                   VERDICT: BLOCKED
+                  The string VERDICT: must appear exactly once in your reply and
+                  only as that final line; never quote it or mention it in prose.
 
               - id: impl-review-fix
                 type: if
@@ -394,6 +400,8 @@ steps:
           VERDICT: READY
           or
           VERDICT: BLOCKED
+          The string VERDICT: must appear exactly once in your reply and
+          only as that final line; never quote it or mention it in prose.
 
       - id: final-fix
         type: if
