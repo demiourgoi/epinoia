@@ -5,7 +5,7 @@
 ## Identity
 
 - **Name**: epinoia
-- **Purpose**: Internal development tools for demiourgoi. Ships reusable agent skills and agent configurations, orchestrates read-only reviews of Prompt-Driven Development (PDD) artifacts, runs PDD fully unattended in a Docker container (`autonomous-pdd`), and includes **aletheia**, a Python MCP server that gives terminal coding agents Zed-style asynchronous change review.
+- **Purpose**: Internal development tools for demiourgoi. Ships reusable agent skills and agent configurations, orchestrates read-only reviews of Prompt-Driven Development (PDD) artifacts, runs PDD fully unattended in a Docker container (`autonomous-pdd`) or on a spec-kit workflow (`autonomous-pdd-spec-kit`), and includes **aletheia**, a Python MCP server that gives terminal coding agents Zed-style asynchronous change review.
 - **Kind**: Markdown skills, shell scripts, Python scripts, agent/config files, a Docker image recipe, and one installable Python package (`aletheia/`) with a bundled React web GUI. The skills have no application binary or service; `autonomous-pdd` builds and runs a container image; aletheia runs as an MCP stdio server with a loopback review web server.
 - **License**: Original content is MIT. Bundled third-party content keeps its upstream license (Apache-2.0, MIT, or CC-BY-4.0). See `THIRD-PARTY-NOTICES.md` and `REUSE.toml`.
 
@@ -13,11 +13,12 @@
 
 | Area | Technology |
 | --- | --- |
-| Executable logic | Bash (`set -euo pipefail`) for `ponytail-review-pdd`; Python 3.11+ standard library for `autonomous-pdd`; Python 3.14 for aletheia |
+| Executable logic | Bash (`set -euo pipefail`) for `ponytail-review-pdd`; Python 3.11+ standard library for `autonomous-pdd` and `autonomous-pdd-spec-kit`; Python 3.14 for aletheia |
 | Skill format | Agent Skills: a directory with `SKILL.md` (YAML frontmatter + SOP body) and optional `scripts/`, `references/`, `assets/`, `harness/` |
 | opencode | Markdown agent definitions with YAML frontmatter; JSON configuration (`opencode.json`) |
 | Mistral Vibe | TOML model configuration (`config.toml`) and agent definitions (`agents/*.toml`) |
 | autonomous-pdd runtime | Docker (`debian:bookworm-slim`), Mistral Vibe CLI pinned by Dockerfile `ARG`, opencode, uv, sdkman, nvm/Node |
+| autonomous-pdd-spec-kit runtime | The autonomous-pdd image plus `specify-cli` pinned by Dockerfile `ARG` and a build-time spec-kit template project |
 | aletheia runtime | Python 3.14 (pinned), `uv`/`uvx`, FastMCP (stdio), an in-process loopback HTTP review server |
 | aletheia GUI | Vite + React + TypeScript, CodeMirror 6 merge view, bundled as `aletheia/webui/dist` |
 | Task automation | Root `Makefile`: `install`, `test`, `test-e2e`, `lint`, `format`, `typecheck`, `help`; aletheia: `install`, `webui`, `check`, `test` |
@@ -26,7 +27,7 @@
 | Auxiliary tooling | `uvx` (`reuse`, `strands-agents-sops`, `skills-ref`, `ruff`, `mypy`), `git`, `opencode`, `docker`, `ripgrep` |
 | Documentation | Markdown, rendered by the consuming agent/editor; Mermaid for diagrams |
 
-The only Python in the skills trees is `skills/autonomous-pdd/scripts/` (standard library only, Python 3.11+); aletheia is a separate Python package with its own `pyproject.toml` and `uv.lock` under `aletheia/`.
+The only Python in the skills trees is `skills/autonomous-pdd/scripts/` and `skills/autonomous-pdd-spec-kit/scripts/` (standard library only, Python 3.11+); aletheia is a separate Python package with its own `pyproject.toml` and `uv.lock` under `aletheia/`.
 
 ## Directory map
 

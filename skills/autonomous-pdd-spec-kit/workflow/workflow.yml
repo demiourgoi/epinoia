@@ -1,0 +1,489 @@
+schema_version: "1.0"
+
+workflow:
+  id: "autonomous-pdd-spec-kit"
+  name: "Unattended PDD"
+  version: "0.1.0"
+  author: "demiourgoi"
+  description: >-
+    Runs the Prompt-Driven Development process fully unattended: intake,
+    design, bounded adversarial review loops, implementation with per-step
+    code review, an optional human gate, a bounded final review, and a PR
+    summary. Coding steps run on the vibe integration, review steps on
+    opencode, so coder and reviewer failure modes stay uncorrelated.
+
+# Advisory pre-condition only (the engine does not enforce it); the image
+# installs both integrations before the run.
+requires:
+  integrations:
+    any:
+      - "vibe"
+      - "opencode"
+
+inputs:
+  project_dir:
+    type: string
+    required: true
+    prompt: "Absolute PDD project directory (.agents/planning/<branch>)"
+  branch:
+    type: string
+    required: true
+    prompt: "Branch (also the PDD project name)"
+  max_design_review_rounds:
+    type: string
+    default: "5"
+  max_impl_step_review_rounds:
+    type: string
+    default: "5"
+  max_final_review_rounds:
+    type: string
+    default: "3"
+  reviewer_model:
+    type: string
+    default: "mistral/zai-glm-5-3#max"
+  enable_final_gate:
+    type: string
+    default: "false"
+  final_gate_verdict:
+    type: string
+    default: ""
+
+steps:
+  # -- Phase 1: intake (codebase summary, idea honing, research) ----------
+  - id: architect-intake
+    type: prompt
+    integration: vibe
+    timeout: 7200
+    prompt: |
+      You are one step of a fully unattended workflow; no human will answer
+      questions. Read /opt/skills/autonomous-pdd-spec-kit/personas/architect.md
+      and follow it. Then read {{ inputs.project_dir }}/run-context.md fully:
+      it is the contract for this run (parameters, artifact layout, commit
+      grammar, verdicts).
+
+      Task: produce the intake artifacts for the PDD project at
+      {{ inputs.project_dir }} — the codebase summary, idea honing, and
+      research — following the pdd skill's process for those phases, and
+      commit them with the message "PDD intake for {{ inputs.branch }}"
+      (skip the commit if git log already contains that exact message).
+
+      End your reply with exactly one final line: DONE
+
+  # -- Phase 2: design and implementation plan ----------------------------
+  - id: architect-design
+    type: prompt
+    integration: vibe
+    timeout: 7200
+    prompt: |
+      You are one step of a fully unattended workflow; no human will answer
+      questions. Read /opt/skills/autonomous-pdd-spec-kit/personas/architect.md
+      and follow it. Then read {{ inputs.project_dir }}/run-context.md fully.
+
+      Task: write the detailed design at
+      {{ inputs.project_dir }}/design/detailed-design.md and the
+      implementation plan with one "- [ ]" checkbox per step at
+      {{ inputs.project_dir }}/implementation/plan.md, following the pdd
+      skill's process, and commit them with the message
+      "PDD design for {{ inputs.branch }}" (skip the commit if git log
+      already contains that exact message).
+
+      End your reply with exactly one final line: DONE
+
+  # -- Phase 3: bounded design review loop --------------------------------
+  - id: design-review
+    type: do-while
+    # Continue while the last verdict was not a clean READY and another round
+    # fits inside the budget. The round number is derived from the artifacts
+    # on disk, so the cap holds across resumes too.
+    condition: >-
+      {{ not (steps.design-verdict.output.exit_code == 0
+      and (steps.design-verdict.output.stdout | contains('VERDICT: READY'))
+      and not steps.design-verdict.output.stdout_truncated
+      and not steps.design-verdict.output.timed_out)
+      and steps.design-round.output.data.round < inputs.max_design_review_rounds }}
+    max_iterations: 25
+    steps:
+      - id: design-round
+        type: shell
+        strict: true
+        env:
+          DESIGN_DIR: "{{ inputs.project_dir }}/design"
+        run: >-
+          n=$(ls "$DESIGN_DIR" 2>/dev/null | grep -c
+          "^detailed-design-review-v[0-9]*\.md$" || true);
+          printf '{"round": %s}\n' "$((n + 1))"
+        output_format: json
+
+      - id: design-verdict
+        type: prompt
+        integration: opencode
+        model: "{{ inputs.reviewer_model }}"
+        capture: true
+        capture_max_bytes: 65536
+        timeout: 3600
+        prompt: |
+          You are one step of a fully unattended workflow; no human will answer
+          questions. Read /opt/skills/autonomous-pdd-spec-kit/personas/reviewer.md
+          and follow it. Then read {{ inputs.project_dir }}/run-context.md fully.
+
+          Task: adversarially review the detailed design at
+          {{ inputs.project_dir }}/design/detailed-design.md (design review
+          round {{ steps.design-round.output.data.round }}). Before writing,
+          read every earlier detailed-design-review-v*.md file and its
+          Rebuttal section: you are a fresh instance, those files are your
+          memory of the earlier rounds, and a finding already rebutted with
+          evidence must not be repeated. Write your review
+          to {{ inputs.project_dir }}/design/detailed-design-review-v{{ steps.design-round.output.data.round }}.md.
+          Do not modify any other file and do not commit.
+
+          End your reply with exactly one final line, either
+          VERDICT: READY
+          or
+          VERDICT: BLOCKED
+          The string VERDICT: must appear exactly once in your reply and
+          only as that final line; never quote it or mention it in prose.
+
+      - id: design-fix
+        type: if
+        condition: >-
+          {{ not (steps.design-verdict.output.exit_code == 0
+          and (steps.design-verdict.output.stdout | contains('VERDICT: READY'))
+          and not steps.design-verdict.output.stdout_truncated
+          and not steps.design-verdict.output.timed_out) }}
+        then:
+          - id: design-rebuttal
+            type: prompt
+            integration: vibe
+            timeout: 7200
+            prompt: |
+              You are one step of a fully unattended workflow; no human will
+              answer questions. Read
+              /opt/skills/autonomous-pdd-spec-kit/personas/coder.md and follow
+              it. Then read {{ inputs.project_dir }}/run-context.md fully.
+
+              Task: address every finding of the design review at
+              {{ inputs.project_dir }}/design/detailed-design-review-v{{ steps.design-round.output.data.round }}.md:
+              write your rebuttal in the review file's "## Rebuttal" section,
+              apply the accepted changes to the design and plan, and commit
+              with the message "PDD design review round {{ steps.design-round.output.data.round }}"
+              (skip the commit if git log already contains that exact message).
+
+              End your reply with exactly one final line: DONE
+
+  - id: design-budget-note
+    type: if
+    condition: >-
+      {{ not (steps.design-verdict.output.exit_code == 0
+      and (steps.design-verdict.output.stdout | contains('VERDICT: READY'))
+      and not steps.design-verdict.output.stdout_truncated
+      and not steps.design-verdict.output.timed_out) }}
+    then:
+      - id: design-budget-note-shell
+        type: shell
+        strict: true
+        env:
+          SUMMARY: "{{ inputs.project_dir }}/summary.md"
+        run: >-
+          printf '\n## PDD summary update\n\n- The design review budget was
+          exhausted without a clean approval; see the latest review file in
+          design/. The run proceeded to the next phase.\n' >> "$SUMMARY"
+
+  # -- Phase 4: implementation with per-step code review -------------------
+  - id: implement
+    type: do-while
+    # Continue until the coder reports a clean DONE (no unchecked plan steps).
+    condition: >-
+      {{ not ((steps.impl-step.output.stdout | contains('DONE'))
+      and not steps.impl-step.output.stdout_truncated
+      and not steps.impl-step.output.timed_out) }}
+    max_iterations: 50
+    steps:
+      - id: impl-step
+        type: prompt
+        integration: vibe
+        capture: true
+        capture_max_bytes: 65536
+        timeout: 7200
+        prompt: |
+          You are one step of a fully unattended workflow; no human will
+          answer questions. Read
+          /opt/skills/autonomous-pdd-spec-kit/personas/coder.md and follow it.
+          Then read {{ inputs.project_dir }}/run-context.md fully.
+
+          Task: implement exactly the next unchecked step of the plan at
+          {{ inputs.project_dir }}/implementation/plan.md (the first "- [ ]"
+          checkbox), mark its checkbox done, and commit with the message
+          "PDD implementation step <N>: <title>" using that step's number and
+          title (skip the commit if git log already contains that exact
+          message). If no unchecked step remains, change nothing.
+
+          End your reply with exactly one final line, either
+          STEP
+          (one step was completed and committed) or
+          DONE
+          (no unchecked steps remain and nothing was changed). The word
+          The words STEP and DONE must each appear exactly once in your
+          reply and only as that final line; never use them in prose, or
+          the loop could stop early or review a step twice.
+
+      # The code-review loop runs only when the coder actually completed a
+      # step; on DONE the review steps never execute and nothing references
+      # their outputs.
+      - id: impl-review-phase
+        type: if
+        condition: >-
+          {{ (steps.impl-step.output.stdout | contains('STEP'))
+          and not steps.impl-step.output.stdout_truncated
+          and not steps.impl-step.output.timed_out }}
+        then:
+          - id: impl-reset-review
+            type: shell
+            strict: true
+            env:
+              STATE_DIR: "{{ context.workflow_dir }}/.state"
+            run: 'mkdir -p "$STATE_DIR" && rm -f "$STATE_DIR/impl-review-round"'
+
+          - id: impl-review
+            type: do-while
+            condition: >-
+              {{ not (steps.impl-review-verdict.output.exit_code == 0
+              and (steps.impl-review-verdict.output.stdout | contains('VERDICT: READY'))
+              and not steps.impl-review-verdict.output.stdout_truncated
+              and not steps.impl-review-verdict.output.timed_out)
+              and steps.impl-review-round.output.data.round < inputs.max_impl_step_review_rounds }}
+            max_iterations: 25
+            steps:
+              - id: impl-review-round
+                type: shell
+                strict: true
+                env:
+                  IMPL_DIR: "{{ inputs.project_dir }}/implementation"
+                  STATE_DIR: "{{ context.workflow_dir }}/.state"
+                run: >-
+                  n=$(cat "$STATE_DIR/impl-review-round" 2>/dev/null || echo 0);
+                  n=$((n + 1)); printf '%s' "$n" > "$STATE_DIR/impl-review-round";
+                  k=$(ls "$IMPL_DIR" 2>/dev/null | grep -c "^review-[0-9]*\.md$"
+                  || true);
+                  printf '{"round": %s, "seq": %s}\n' "$n" "$((k + 1))"
+                output_format: json
+
+              - id: impl-review-verdict
+                type: prompt
+                integration: opencode
+                model: "{{ inputs.reviewer_model }}"
+                capture: true
+                capture_max_bytes: 65536
+                timeout: 3600
+                prompt: |
+                  You are one step of a fully unattended workflow; no human
+                  will answer questions. Read
+                  /opt/skills/autonomous-pdd-spec-kit/personas/reviewer.md
+                  and follow it. Then read
+                  {{ inputs.project_dir }}/run-context.md fully.
+
+                  Task: adversarially review the code committed for the
+                  implementation step you find in the plan at
+                  {{ inputs.project_dir }}/implementation/plan.md (code
+                  review round
+                  {{ steps.impl-review-round.output.data.round }} for that
+                  step): use git log and git diff to inspect the commits
+                  since the last code review artifact (or since the design
+                  commit for the first one). Before writing, read every
+                  earlier review-*.md file for this step and its Rebuttal
+                  section: you are a fresh instance, those files are your
+                  memory of the earlier rounds, and a finding already
+                  rebutted with evidence must not be repeated. Write your
+                  review to
+                  {{ inputs.project_dir }}/implementation/review-{{ steps.impl-review-round.output.data.seq }}.md.
+                  Do not modify any other file and do not commit.
+
+                  End your reply with exactly one final line, either
+                  VERDICT: READY
+                  or
+                  VERDICT: BLOCKED
+                  The string VERDICT: must appear exactly once in your reply and
+                  only as that final line; never quote it or mention it in prose.
+
+              - id: impl-review-fix
+                type: if
+                condition: >-
+                  {{ not (steps.impl-review-verdict.output.exit_code == 0
+                  and (steps.impl-review-verdict.output.stdout | contains('VERDICT: READY'))
+                  and not steps.impl-review-verdict.output.stdout_truncated
+                  and not steps.impl-review-verdict.output.timed_out) }}
+                then:
+                  - id: impl-review-rebuttal
+                    type: prompt
+                    integration: vibe
+                    timeout: 7200
+                    prompt: |
+                      You are one step of a fully unattended workflow; no
+                      human will answer questions. Read
+                      /opt/skills/autonomous-pdd-spec-kit/personas/coder.md
+                      and follow it. Then read
+                      {{ inputs.project_dir }}/run-context.md fully.
+
+                      Task: address every finding of the code review at
+                      {{ inputs.project_dir }}/implementation/review-{{ steps.impl-review-round.output.data.seq }}.md:
+                      write your rebuttal in the review file's "## Rebuttal"
+                      section, apply the accepted fixes, and commit with the
+                      message "PDD code review {{ steps.impl-review-round.output.data.seq }}"
+                      (skip the commit if git log already contains that exact
+                      message).
+
+                      End your reply with exactly one final line: DONE
+
+          - id: impl-budget-note
+            type: if
+            condition: >-
+              {{ not (steps.impl-review-verdict.output.exit_code == 0
+              and (steps.impl-review-verdict.output.stdout | contains('VERDICT: READY'))
+              and not steps.impl-review-verdict.output.stdout_truncated
+              and not steps.impl-review-verdict.output.timed_out) }}
+            then:
+              - id: impl-budget-note-shell
+                type: shell
+                strict: true
+                env:
+                  SUMMARY: "{{ inputs.project_dir }}/summary.md"
+                run: >-
+                  printf '\n## PDD summary update\n\n- A code review budget
+                  was exhausted without a clean approval; see the latest
+                  review file in implementation/. The run proceeded to the next
+                  step or phase.\n' >> "$SUMMARY"
+
+  # -- Phase 5: optional human gate before the final review ---------------
+  - id: final-gate
+    type: if
+    condition: "{{ inputs.enable_final_gate == 'true' }}"
+    then:
+      - id: final-approval
+        type: gate
+        verdict_input: final_gate_verdict
+        message: >-
+          Approve the implementation before the final review. The run is
+          paused and the container has stopped: approve by re-running the
+          launcher with the same parameters plus --final-gate-verdict
+          approve, which resumes this run and forwards the verdict.
+        options: [approve, reject]
+        on_reject: abort
+
+  # -- Phase 6: bounded final review loop ----------------------------------
+  - id: final-review
+    type: do-while
+    condition: >-
+      {{ not (steps.final-verdict.output.exit_code == 0
+      and (steps.final-verdict.output.stdout | contains('VERDICT: READY'))
+      and not steps.final-verdict.output.stdout_truncated
+      and not steps.final-verdict.output.timed_out)
+      and steps.final-round.output.data.round < inputs.max_final_review_rounds }}
+    max_iterations: 10
+    steps:
+      - id: final-round
+        type: shell
+        strict: true
+        env:
+          IMPL_DIR: "{{ inputs.project_dir }}/implementation"
+        run: >-
+          n=$(ls "$IMPL_DIR" 2>/dev/null | grep -c
+          "^final-review-v[0-9]*\.md$" || true);
+          printf '{"round": %s}\n' "$((n + 1))"
+        output_format: json
+
+      - id: final-verdict
+        type: prompt
+        integration: opencode
+        model: "{{ inputs.reviewer_model }}"
+        capture: true
+        capture_max_bytes: 65536
+        timeout: 3600
+        prompt: |
+          You are one step of a fully unattended workflow; no human will
+          answer questions. Read
+          /opt/skills/autonomous-pdd-spec-kit/personas/reviewer.md and follow
+          it. Then read {{ inputs.project_dir }}/run-context.md fully.
+
+          Task: perform the final review (round
+          {{ steps.final-round.output.data.round }}) of the whole change on
+          this branch: the artifacts under {{ inputs.project_dir }} and the
+          full diff against the branch point (git log, git diff). Before
+          writing, read every earlier final-review-v*.md file and its
+          Rebuttal section, plus the earlier design and code review files
+          and their rebuttals: you are a fresh instance, those files are
+          your memory of the run's review trail, and a finding already
+          rebutted with evidence must not be repeated. Write your
+          review to
+          {{ inputs.project_dir }}/implementation/final-review-v{{ steps.final-round.output.data.round }}.md.
+          Do not modify any other file and do not commit.
+
+          End your reply with exactly one final line, either
+          VERDICT: READY
+          or
+          VERDICT: BLOCKED
+          The string VERDICT: must appear exactly once in your reply and
+          only as that final line; never quote it or mention it in prose.
+
+      - id: final-fix
+        type: if
+        condition: >-
+          {{ not (steps.final-verdict.output.exit_code == 0
+          and (steps.final-verdict.output.stdout | contains('VERDICT: READY'))
+          and not steps.final-verdict.output.stdout_truncated
+          and not steps.final-verdict.output.timed_out) }}
+        then:
+          - id: final-rebuttal
+            type: prompt
+            integration: vibe
+            timeout: 7200
+            prompt: |
+              You are one step of a fully unattended workflow; no human will
+              answer questions. Read
+              /opt/skills/autonomous-pdd-spec-kit/personas/coder.md and follow
+              it. Then read {{ inputs.project_dir }}/run-context.md fully.
+
+              Task: address every finding of the final review at
+              {{ inputs.project_dir }}/implementation/final-review-v{{ steps.final-round.output.data.round }}.md:
+              write your rebuttal in the review file's "## Rebuttal" section,
+              apply the accepted fixes, and commit with the message
+              "PDD final review round {{ steps.final-round.output.data.round }}"
+              (skip the commit if git log already contains that exact message).
+
+              End your reply with exactly one final line: DONE
+
+  - id: final-budget-note
+    type: if
+    condition: >-
+      {{ not (steps.final-verdict.output.exit_code == 0
+      and (steps.final-verdict.output.stdout | contains('VERDICT: READY'))
+      and not steps.final-verdict.output.stdout_truncated
+      and not steps.final-verdict.output.timed_out) }}
+    then:
+      - id: final-budget-note-shell
+        type: shell
+        strict: true
+        env:
+          SUMMARY: "{{ inputs.project_dir }}/summary.md"
+        run: >-
+          printf '\n## PDD summary update\n\n- The final review budget was
+          exhausted without a clean approval; see the latest final review
+          file in implementation/. The run proceeded to the PR summary.\n' >>
+          "$SUMMARY"
+
+  # -- Phase 7: PR summary --------------------------------------------------
+  - id: pr-summary
+    type: prompt
+    integration: vibe
+    timeout: 7200
+    prompt: |
+      You are one step of a fully unattended workflow; no human will answer
+      questions. Read /opt/skills/autonomous-pdd-spec-kit/personas/architect.md
+      and follow it. Then read {{ inputs.project_dir }}/run-context.md fully.
+
+      Task: append a "## PR summary" section to
+      {{ inputs.project_dir }}/summary.md (never rewrite existing sections):
+      a concise pull-request description of the whole change — what, why,
+      how, artifacts, review rounds, and residual findings — then commit
+      every remaining artifact with the message "PDD PR summary" (skip the
+      commit if git log already contains that exact message).
+
+      End your reply with exactly one final line: DONE

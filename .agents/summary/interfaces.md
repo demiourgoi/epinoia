@@ -47,6 +47,51 @@ verdict.py <review-file>
 | `run_manager.py` | Container entrypoint. Reads `PDD_CHECKOUT` (default `/workspace`) and `PDD_RO_PATHS`, changes to the checkout, and execs `vibe --agent pdd-manager --trust --output streaming --add-dir /opt/skills … --output-dir /home/agent/.vibe --prompt-file /home/agent/.vibe/manager-prompt.md --max-turns 400`. Exit 3 before exec; Vibe's exit codes propagate. |
 | `verdict.py` | Prints exactly `ship` or `fix` on stdout and exits 0; exits 1 when the review has no parseable signal; exits 2 on a usage error. |
 
+### `skills/autonomous-pdd-spec-kit/scripts/*.py`
+
+The same stdout/stderr discipline and exit-code convention as the sibling
+skill's scripts (0 success, 2 bad parameters or a failed guard, 3 a missing
+tool, an incomplete installation, an unusable `~/.mistral_key`, or a failed
+external command).
+
+```text
+setup.py [-g] [TARGET_DIR]
+build_image.py
+scaffold_pdd.py --checkout-root DIR --project-git-branch BRANCH
+    --rough-idea-path FILE [--project-git-repo REPO]
+    [--max-design-review-rounds N] [--max-impl-step-review-rounds N]
+    [--max-final-review-rounds N] [--reviewer-model MODEL]
+    [--coder-model MODEL] [--coder-thinking LEVEL] [--enable-final-gate]
+    [--untracked-include CSV] [--untracked-exclude CSV]
+    [--read-only-mount-paths CSV] [--tools-mount-paths CSV]
+    [--git-user-name NAME] [--git-user-email EMAIL]
+gen_container_config.py --checkout-root DIR --project-git-branch BRANCH
+    [--max-design-review-rounds N] [--max-impl-step-review-rounds N]
+    [--max-final-review-rounds N] [--reviewer-model MODEL]
+    [--coder-model MODEL] [--coder-thinking LEVEL] [--enable-final-gate]
+    [--read-only-mount-paths CSV]
+launch_container.py --checkout-root DIR --project-git-branch BRANCH
+    [--project-git-repo REPO] [--max-design-review-rounds N]
+    [--max-impl-step-review-rounds N] [--max-final-review-rounds N]
+    [--reviewer-model MODEL]
+    [--coder-model MODEL] [--coder-thinking LEVEL] [--enable-final-gate]
+    [--final-gate-verdict VERDICT] [--read-only-mount-paths CSV]
+    [--tools-mount-paths CSV] [--git-user-name NAME] [--git-user-email EMAIL]
+run_workflow.py
+```
+
+| Script | Contract |
+| --- | --- |
+| `setup.py` | Installs the skill to `TARGET_DIR/.agents/skills/autonomous-pdd-spec-kit/` (or `~/.agents/skills/…` with `-g`) after verifying the sibling `autonomous-pdd` skill, then calls `build_image.py`. |
+| `build_image.py` | Builds with `skills/` as the Docker context and `assets/Dockerfile` as the recipe, `FROM autonomous-pdd:latest`; tags `autonomous-pdd-spec-kit:v{VERSION}` and `autonomous-pdd-spec-kit:latest`. Exits 3 when the base image is missing, naming the sibling skill's `setup.py`. |
+| `scaffold_pdd.py` | Creates the same PDD tree as the sibling's scaffold plus the `run-context.md` step contract; `summary.md` records the spec-kit parameter set (budgets, reviewer model, gate flag; no harness or respawn parameters). Prints the initial commit message. |
+| `gen_container_config.py` | Writes only `{checkout_root}.run/params.json` and prints the env-var table; removes a stale `env.txt` or sibling-skill `vibe/` tree. The workflow, personas, and harness configs are baked into the image. |
+| `launch_container.py` | Same verification, drift-guard, mount, and key-by-name contract as the sibling's launcher, against the `autonomous-pdd-spec-kit` image; the report adds the workflow status/resume hints. The stale-layout cleanup (`env.txt`, sibling `vibe/`) runs on launch as well as on regeneration, so a launcher-only resume cannot leave a pre-`avoid-env-txt-file` key copy beside the checkout. `--final-gate-verdict` (default empty) forwards a gate approval on a re-launch; it is deliberately not part of `params.json` or the drift guard, because an approval does not change what the run does. |
+| `run_workflow.py` | Baked container entrypoint. Copies the template `.specify/` into the checkout when missing, writes `.vibe/config.toml` and `.opencode/opencode.json` from the baked harness configs, appends `.specify/`, `.vibe/`, and `.opencode/` to `.git/info/exclude`, then runs `specify workflow run autonomous-pdd-spec-kit --input …` or resumes the saved run id (persisted under `.specify/`) when its status is paused or failed. |
+
+SOP step 1 runs the sibling skill's `create_project.py` unchanged; its
+contract is the previous section's.
+
 ### `skills/ponytail-review-pdd/scripts/run-review.sh`
 
 The main review orchestration entry point. It validates the request, computes the diff for code subjects, selects the next review revision, builds the prompt, and launches opencode.
@@ -267,8 +312,13 @@ Vibe prefixes MCP tools with the server name (`aletheia_edit`), so the built-ins
 | `MISTRAL_API_KEY` | `launch_container.py` (loads it from `~/.mistral_key`, then passes only the name; `gen_container_config.py` never reads it). The autonomous-pdd e2e suite unsets any ambient value and reads that key file instead |
 | `PDD_PROJECT_DIR`, `PDD_CHECKOUT`, `PDD_BRANCH` | Container session paths |
 | `PDD_RO_PATHS` | Comma-separated read-only reference directories; each becomes an `--add-dir` grant |
-| `PDD_MAX_DESIGN_REVIEW_ROUNDS`, `PDD_MAX_IMPL_STEP_REVIEW_ROUNDS`, `PDD_MAX_FINAL_REVIEW_ROUNDS` | Review budgets passed to the Manager |
+| `PDD_MAX_DESIGN_REVIEW_ROUNDS`, `PDD_MAX_IMPL_STEP_REVIEW_ROUNDS`, `PDD_MAX_FINAL_REVIEW_ROUNDS` | Review budgets passed to the Manager (autonomous-pdd) or to the workflow inputs (autonomous-pdd-spec-kit) |
 | `PDD_MAX_CODING_ROUNDS_PER_CODER`, `PDD_MAX_REVIEW_ROUNDS_PER_REVIEWER` | Instance respawn limits passed to the Manager (rounds one Coder or Reviewer instance serves before it is retired; the basic and advanced reviewers count separately) |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | Commit identity fallback set by `launch_container.py` |
 | `VIBE_VERSION` | Docker build arg pinning the Vibe CLI |
+| `SPECIFY_CLI_VERSION` | Docker build arg pinning `specify-cli` in the autonomous-pdd-spec-kit image |
+| `PDD_REVIEWER_MODEL`, `PDD_ENABLE_FINAL_GATE` | autonomous-pdd-spec-kit workflow inputs (opencode reviewer model with its `#<effort>` suffix; optional pre-final-review human gate) |
+| `PDD_VIBE_MODEL`, `PDD_VIBE_THINKING` | The coding steps' Vibe active model and thinking level |
+| `VIBE_ACTIVE_MODEL`, `SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS` | Set inside the container by `run_workflow.py` from the `PDD_VIBE_*` values; the vibe adapter drops per-step models, so `VIBE_ACTIVE_MODEL` selects the model and `--thinking <level>` rides the extra-args channel into every `vibe -p` |
+| `PDD_FINAL_GATE_VERDICT` | autonomous-pdd-spec-kit gate approval, set by `launch_container.py` from `--final-gate-verdict` and forwarded by the entrypoint only when non-empty (a gate pause stops the container, so approval travels through the resume path) |
 | `E2E_TIMEOUT_SECS`, `E2E_KEEP_CONTAINER` | autonomous-pdd live suite wall-clock bound and container cleanup |

@@ -7,10 +7,10 @@
 | Dependency | Required by | Notes |
 | --- | --- | --- |
 | `bash` | `ponytail-review-pdd` scripts, Makefile recipes, test suites | Scripts use `set -euo pipefail`, arrays, process substitution, and `[[ ]]` |
-| `python3` 3.11+ | `autonomous-pdd` host scripts | Standard library only; no third-party packages |
+| `python3` 3.11+ | `autonomous-pdd` and `autonomous-pdd-spec-kit` host scripts | Standard library only; no third-party packages |
 | `git` | `make install`, `compute-diff.sh`, `run-review.sh`, `autonomous-pdd` scripts, tests | The installer resolves the target's git root; the reviewer runs at it; `autonomous-pdd` clones and commits |
 | `make` | `make install`, `make test`, `make test-e2e`, `make lint`, `make format`, `make typecheck` | Thin wrappers over the shell and `uvx` entry points |
-| `docker` | `autonomous-pdd` image build, launcher, and live e2e suite | The daemon must be reachable; the image is `autonomous-pdd:latest` |
+| `docker` | `autonomous-pdd` image build, launcher, and live e2e suite; `autonomous-pdd-spec-kit` build and launcher | The daemon must be reachable; the base image is `autonomous-pdd:latest`, the workflow image `autonomous-pdd-spec-kit:latest` |
 | `ripgrep` (`rg`) | `autonomous-pdd` container agents and the host prerequisite check | Vibe exposes no `grep` tool; the agents search with `rg` |
 | `opencode` | `run-review.sh`, e2e suites | Must be authenticated for the selected model's provider |
 | `uvx` | `validate-skill.py`, `update-third-party-notices`, `bin/agent-sop-to-skill.sh`, Python quality gates, aletheia (`uvx --from aletheia aletheia`) | Downloads `reuse`, `skills-ref`, `strands-agents-sops`, `ruff`, and `mypy` on first use |
@@ -34,6 +34,8 @@
 | autonomous-pdd Manager/Coder | `deepseek-v4-1-flash-1017`, `thinking = "max"` | `skills/autonomous-pdd/harness/vibe/config.toml.tpl` |
 | autonomous-pdd Architect/basic reviewer | `mistral-large-4-0` (`high` for the Architect, `max` for the basic reviewer) | Same template |
 | autonomous-pdd advanced reviewer | `zai-glm-5-3`, `thinking = "max"`, 1M context | Same template |
+| autonomous-pdd-spec-kit reviewer | `mistral/zai-glm-5-3#max` | The workflow's `reviewer_model` input (`--reviewer-model`), forwarded per step to opencode; the `#max` suffix sets the effort, matching the repo's opencode reviewer |
+| autonomous-pdd-spec-kit coder/architect | `deepseek-v4-1-flash-1017`, thinking `max` | `coder_model`/`coder_thinking` (`--coder-model`/`--coder-thinking`), applied to every vibe step via `VIBE_ACTIVE_MODEL` and `--thinking`; the adapter drops per-step models, so one model and thinking level cover all coding steps |
 
 The opencode default is deliberately not hardcoded in `run-review.sh`: the script parses the agent's `model:` line, so the agent configuration and the orchestrator cannot drift apart. The Vibe agents use aliases for the same reason; rename the preset alias and update `active_model`.
 
@@ -46,17 +48,23 @@ The `autonomous-pdd` image starts from `debian:bookworm-slim` and installs, at b
 - the `pdd`, `ponytail-review`, and `codebase-summary` skills at `/opt/skills`, plus `verdict.py` and `run_manager.py`;
 - the Mistral Vibe CLI, pinned by `ARG VIBE_VERSION` (currently `3.1.5`) and installed as the last layer.
 
+The `autonomous-pdd-spec-kit` image starts `FROM autonomous-pdd:latest` and adds, at build time:
+
+- the `specify-cli`, pinned by `ARG SPECIFY_CLI_VERSION` (currently `0.15.1`);
+- the workflow package, personas, entrypoint, and harness configs from `skills/autonomous-pdd-spec-kit/`;
+- a template spec-kit project at `/opt/specify-template` (`specify init --integration vibe`, the opencode integration with `--configure-ignore-file`, and the workflow installed from the baked package with `--dev`), so the run makes no catalog calls.
+
 The image records the frozen tool versions at `/opt/harness-versions.txt`. These tools are installed at build time under their own licenses and are not redistributed in this repository.
 
 ## Python and package tooling
 
-- The only Python in the skills trees is `skills/autonomous-pdd/scripts/` (standard library only, Python 3.11+). aletheia is a separate package rooted at `aletheia/` with its own `pyproject.toml` and `uv.lock` (Python 3.14 pinned).
+- The only Python in the skills trees is `skills/autonomous-pdd/scripts/` and `skills/autonomous-pdd-spec-kit/scripts/` (standard library only, Python 3.11+). aletheia is a separate package rooted at `aletheia/` with its own `pyproject.toml` and `uv.lock` (Python 3.14 pinned).
 - aletheia runtime dependencies: `fastmcp` (MCP stdio server), `pydantic`; dev/test: `ruff`, `mypy`, `pytest`. The GUI is prebuilt (`uv make webui`, Node/npm + Vite) and committed under `aletheia/webui/dist`.
 - `uvx` runs ephemeral tools elsewhere; nothing else is installed into the repository.
 - `uvx reuse lint` is the compliance gate.
 - `uvx --from skills-ref agentskills validate` is the authoritative Agent Skills check.
 - `uvx strands-agents-sops skills` converts legacy SOP files.
-- `uvx ruff` and `uvx mypy` are the Python quality gates for the autonomous-pdd scripts.
+- `uvx ruff` and `uvx mypy` are the Python quality gates for the skills' Python scripts (mypy runs once per scripts directory, because the two unattended skills share module names).
 
 ## Third-party content inventory
 

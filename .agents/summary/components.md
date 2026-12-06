@@ -7,6 +7,7 @@
 | Component | Responsibility | Key files |
 | --- | --- | --- |
 | `autonomous-pdd` skill | Runs PDD unattended in a Docker container with a Vibe Manager/subagent topology | `skills/autonomous-pdd/SKILL.md`, `README.md`, `scripts/*.py`, `assets/Dockerfile`, `harness/vibe/` |
+| `autonomous-pdd-spec-kit` skill | Runs PDD unattended with a spec-kit workflow engine as the orchestrator (coder on Vibe, reviewer on opencode) | `skills/autonomous-pdd-spec-kit/SKILL.md`, `workflow/workflow.yml`, `personas/`, `scripts/*.py`, `assets/Dockerfile` |
 | `ponytail-review-pdd` skill | Orchestrates a read-only review of a PDD artifact | `skills/ponytail-review-pdd/SKILL.md`, `scripts/run-review.sh`, `scripts/compute-diff.sh` |
 | `pdd` skill | Guides a project from rough idea to requirements, research, detailed design, and implementation plan | `skills/pdd/SKILL.md` |
 | `codebase-summary` skill | Generates this knowledge base and a consolidated `AGENTS.md` | `skills/codebase-summary/SKILL.md` |
@@ -21,7 +22,7 @@
 | Installer | Copies skills and agent configs into a target project | `Makefile` (`install` target) |
 | Test harness | Discovers and runs shell suites; provides assertions and fixtures | `tests/run.sh`, `tests/lib.sh`, `tests/skills/*/lib.sh` |
 | Test suites | Verify install placement, diff computation, orchestrator behavior, autonomous-pdd scripts, and live sessions | `tests/test-install.sh`, `tests/skills/*/test-*.sh` |
-| Python quality gates | Lint, format-check, and type-check the autonomous-pdd scripts | `Makefile` (`lint`, `format`, `typecheck`), `uvx ruff`, `uvx mypy` |
+| Python quality gates | Lint, format-check, and type-check the skills' Python scripts (one mypy run per scripts directory) | `Makefile` (`lint`, `format`, `typecheck`), `uvx ruff`, `uvx mypy` |
 | CI workflow | Runs the Python gates, hermetic suites, and aletheia tests | `.github/workflows/tests.yml` |
 | aletheia MCP server | Baseline-aware change review for terminal coding agents (stdio MCP + loopback web GUI) | `aletheia/src/aletheia_mcp/`, `aletheia/webui/`, `aletheia/tests/` |
 | Compliance artifacts | Record licenses, provenance, and per-file SPDX metadata | `LICENSES/`, `LICENSE`, `REUSE.toml`, `THIRD-PARTY-NOTICES.md` |
@@ -56,6 +57,32 @@ The generated agent topology:
 | `pdd-coder` | subagent | Implements steps and review fixes/rebuttals | `coder` |
 
 The effective tool policy is one global `[tools.*]` block in the generated `config.toml`; the agent files carry no per-agent tool blocks because Vibe 3.1.5 ignores agent-file allow/deny lists and an agent-level `permission` can only narrow the session's. `git push`, branch creation, and remote operations are denylisted for everyone.
+
+### `autonomous-pdd-spec-kit`
+
+The workflow-engine variant of `autonomous-pdd`: the same host-side SOP,
+trust boundary, and artifacts-on-disk contract, with the in-container Manager
+session replaced by a spec-kit workflow. It depends on the sibling
+`autonomous-pdd` skill (SOP step 1 runs its `create_project.py`, and the
+image builds `FROM autonomous-pdd:latest`).
+
+| Part | Responsibility | Key files |
+| --- | --- | --- |
+| SOP | Host-side steps, parameters, pitfalls, examples, troubleshooting | `SKILL.md`, `README.md` |
+| Scaffold | Create the PDD tree, `summary.md`, and the `run-context.md` step contract | `scripts/scaffold_pdd.py` |
+| Run configuration | Write the host-only `params.json` parameter record | `scripts/gen_container_config.py`, `scripts/run_config.py` |
+| Launch | Verify image/key/parameters, build mounts, start the container, print the report | `scripts/launch_container.py`, `scripts/git_identity.py` |
+| Image | `FROM autonomous-pdd:latest` plus pinned `specify-cli`, baked workflow/personas/entrypoint, and a build-time spec-kit template project | `assets/Dockerfile`, `scripts/build_image.py`, `scripts/setup.py` |
+| Entrypoint | Copy the template, write the harness configs, exclude run infrastructure from commits, start or resume the workflow run | `scripts/run_workflow.py` |
+| Workflow | Intake, design, bounded design-review loop, implementation with per-step code review, optional gate, bounded final review, PR summary | `workflow/workflow.yml` |
+| Personas | Architect, Coder, Reviewer instructions read by the step prompts | `personas/*.md` |
+| Harness configs | Baked Vibe tool policy and opencode reviewer permissions, copied into the checkout by the entrypoint | `assets/vibe-config.toml`, `assets/opencode.json` |
+
+Coding steps dispatch to the `vibe` integration, review steps to
+`opencode` with the `reviewer_model` input; review verdicts are captured
+(`VERDICT: READY`/`VERDICT: BLOCKED`) and the loops branch on them with
+truncation guards, bounded by the `max_*_review_rounds` inputs compared
+against round numbers derived from the artifacts on disk.
 
 ### `ponytail-review-pdd`
 

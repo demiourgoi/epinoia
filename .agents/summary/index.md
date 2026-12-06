@@ -60,11 +60,13 @@ graph TB
 | What is the aletheia MCP server, and how do agents review changes with it? | `codebase_info.md`, `components.md`, `workflows.md` (section 8) |
 | How does the aletheia `edit` tool create files, and which built-in tools does it replace? | `interfaces.md`, `components.md` |
 | How does `autonomous-pdd` run PDD unattended? | `codebase_info.md`, `architecture.md`, `workflows.md` (section 9) |
+| How does `autonomous-pdd-spec-kit` run PDD on a spec-kit workflow? | `workflows.md` (section 10), `components.md`, `interfaces.md` |
 | How does `autonomous-pdd` keep subagent contexts bounded? | `workflows.md` (section 9.3), `components.md`, `architecture.md` |
 | What does each `autonomous-pdd` script accept and print? | `interfaces.md` |
 | What is in `{checkout_root}.run/`, and which parts are mounted? | `data_models.md`, `interfaces.md` |
 | How does the Manager decide a review is approved? | `data_models.md` (verdict grammar), `interfaces.md` (`verdict.py`) |
 | How do I resume an interrupted autonomous-pdd run? | `workflows.md` (section 9.4), `skills/autonomous-pdd/SKILL.md` |
+| How do I resume an interrupted autonomous-pdd-spec-kit run, and where does the workflow keep its state? | `workflows.md` (section 10), `skills/autonomous-pdd-spec-kit/SKILL.md` |
 | How do I record third-party content? | `workflows.md` (section 5), `.agents/skills/update-third-party-notices/SKILL.md` |
 | Which tests cover a change, and what is missing? | `review_notes.md` |
 | What external tools or licenses are involved? | `dependencies.md` |
