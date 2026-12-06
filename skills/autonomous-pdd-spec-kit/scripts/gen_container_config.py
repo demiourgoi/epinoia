@@ -26,7 +26,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import sys
 from pathlib import Path
 from typing import NoReturn
@@ -35,11 +34,12 @@ sys.dont_write_bytecode = True
 
 from run_config import (  # noqa: E402
     DEFAULT_REVIEWER_MODEL,
+    map_read_only_mounts,
     positive_int,
     project_dir_for,
+    remove_stale_entries,
     run_dir_for,
     split_csv,
-    map_read_only_mounts,
 )
 
 PROG = "gen_container_config.py"
@@ -79,32 +79,8 @@ def normalize_checkout_root(raw: str) -> Path:
     return Path(os.path.abspath(raw))
 
 
-def remove_stale_entries(run_dir: Path) -> None:
-    """Delete artifacts of an older or sibling-skill run layout.
-
-    This skill's run directory holds only `params.json`: the key never lived
-    here, but an `env.txt` from a very old autonomous-pdd version did, and a
-    `vibe/` tree belongs to the autonomous-pdd skill's layout, not this one.
-    Both are unlinked so a shared checkout cannot carry two run layouts; a
-    failed unlink only warns, because regeneration must never be blocked by
-    a stale artefact.
-    """
-    for name in STALE_RUN_ENTRIES:
-        path = run_dir / name
-        try:
-            if path.is_dir():
-                shutil.rmtree(path)
-            else:
-                path.unlink()
-        except FileNotFoundError:
-            continue
-        except OSError as exc:
-            print(
-                f"{PROG}: warning: cannot remove the stale {path} ({exc})",
-                file=sys.stderr,
-            )
-            continue
-        print(f"{PROG}: removed stale {path}", file=sys.stderr)
+def warn(message: str) -> None:
+    print(f"{PROG}: {message}", file=sys.stderr)
 
 
 def env_var_table(
@@ -167,7 +143,7 @@ def main(argv: list[str]) -> int:
     except OSError as exc:
         die(3, f"cannot create the run directory {run_dir}: {exc}")
 
-    remove_stale_entries(run_dir)
+    remove_stale_entries(run_dir, warn)
 
     params = {
         "project_git_branch": branch,

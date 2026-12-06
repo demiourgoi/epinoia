@@ -302,10 +302,20 @@ assert_rc 2 "a missing read-only mount exits 2"
 
 group "launcher: report (docker stubbed)"
 
+# A launcher-only resume must not leave a pre-avoid-env-txt-file key copy
+# lying beside the checkout: the stale-layout cleanup runs on launch too,
+# not only on regeneration.
+mkdir -p "$RUN_DIR/vibe"
+printf 'stale-key\n' > "$RUN_DIR/env.txt"
 run_in "$FIXTURES/source" python3 "$LAUNCH" \
     --checkout-root "$FIXTURES/source" --project-git-branch feature/login \
     --project-git-repo "$FIXTURES/source"
 assert_rc 0 "launch exits 0"
+if [[ ! -e "$RUN_DIR/env.txt" && ! -e "$RUN_DIR/vibe" ]]; then
+    ok "the launcher removes a stale env.txt and sibling vibe/ tree"
+else
+    fail "the launcher removes a stale env.txt and sibling vibe/ tree"
+fi
 assert_out_grep 'Container: feature-login' "the report names the container"
 assert_out_grep 'docker logs -f feature-login' "the report names the follow command"
 assert_out_grep 'autonomous-pdd-spec-kit' \

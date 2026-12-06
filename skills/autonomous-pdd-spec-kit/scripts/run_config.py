@@ -111,3 +111,34 @@ def positive_int(value: str) -> int:
     if number < 1:
         raise argparse.ArgumentTypeError(f"expected a positive integer, got: {value}")
     return number
+
+
+STALE_RUN_ENTRIES = ("env.txt", "vibe")
+
+
+def remove_stale_entries(run_dir: Path, warn) -> None:
+    """Delete artifacts of an older or sibling-skill run layout.
+
+    This skill's run directory holds only `params.json`: the key never
+    lived here, but an `env.txt` from a very old autonomous-pdd version
+    did, and a `vibe/` tree belongs to the sibling skill's layout, not
+    this one. Both are unlinked so a shared checkout cannot carry two run
+    layouts; a failed unlink only warns (`warn` is the caller's stderr
+    printer), because neither regeneration nor a resume launch must ever
+    be blocked by a stale artefact.
+    """
+    import shutil
+
+    for name in STALE_RUN_ENTRIES:
+        path = run_dir / name
+        try:
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            warn(f"cannot remove the stale {path} ({exc})")
+            continue
+        warn(f"removed stale {path}")

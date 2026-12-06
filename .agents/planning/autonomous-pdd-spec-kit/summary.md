@@ -27,6 +27,18 @@ implementation steps (`implementation/step-N-review-v1.md`), all shipping,
 with the findings cross-referenced to design round 1. Round 2 records the
 residual: the verdict rules are prompt-level enforcement, not a parser.
 
+A follow-up comparison against the `avoid-env-txt-file` project
+confirmed this skill inherits its contract wholesale (the mode-600
+`~/.mistral_key` read, `--env MISTRAL_API_KEY` by name only, no key file
+ever written, the corrected container-env-var honesty in the pitfalls)
+and closed the two deltas found: the stale-layout cleanup (`env.txt`,
+sibling `vibe/`) now runs in the launcher as well as the generator — moved
+to `run_config.py` as one shared helper — so a launcher-only resume cannot
+leave a pre-`avoid-env-txt-file` key copy beside the checkout, and the
+launcher docstring's absolute run-directory claim is scoped to what is
+actually true (nothing from the run directory is mounted, so no session
+logs land there; the key is still a container process env var).
+
 A follow-up comparison against the
 `autonomous-pdd-prevent-ctx-window-exhaustion` project closed that
 project's Q5 gap in this skill: the reviewer persona, the three review
@@ -36,7 +48,7 @@ same artifact and its rebuttal — a fresh instance's memory is the file
 trail, so a finding already rebutted with evidence is never re-raised.
 
 **Gates:** `make lint` and `make typecheck` clean after the fixes, the
-hermetic suite at 106 checks / 0 failures, `validate-skill.py` at 0 errors /
+hermetic suite at 107 checks / 0 failures, `validate-skill.py` at 0 errors /
 0 warnings, and spec-kit's `validate_workflow` accepting
 `workflow/workflow.yml` with zero errors (run against
 `github/spec-kit@main`'s engine source). The full `tests/run.sh` is green

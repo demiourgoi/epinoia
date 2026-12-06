@@ -14,7 +14,10 @@ starts (or resumes) the `autonomous-pdd-spec-kit` workflow run.
 
 The Mistral API key is read from `~/.mistral_key` (mode 600) and reaches the
 container as `--env MISTRAL_API_KEY` (name only), so the value never enters
-the docker argv or the run directory.
+the docker argv, and no script writes it to any file; the run directory
+holds only `params.json`. The key is still a container process environment
+variable (visible in `docker inspect .Config.Env` and readable from
+`/proc/self/environ` inside the container), as in the autonomous-pdd skill.
 
 stdout carries the report; docker output, hints and errors go to stderr.
 
@@ -42,10 +45,11 @@ sys.dont_write_bytecode = True
 from git_identity import resolve_git_identity  # noqa: E402
 from run_config import (  # noqa: E402
     CONTAINER_CHECKOUT,
-    positive_int,
     DEFAULT_IMAGE,
     WORKFLOW_ID,
     map_read_only_mounts,
+    positive_int,
+    remove_stale_entries,
     run_dir_for,
     run_env,
     split_csv,
@@ -72,6 +76,10 @@ SCP_URL_RE = re.compile(r"^[^/@:]+@[^/:]+:")
 def die(status: int, message: str) -> None:
     print(f"{PROG}: {message}", file=sys.stderr)
     sys.exit(status)
+
+
+def warn(message: str) -> None:
+    print(f"{PROG}: {message}", file=sys.stderr)
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -460,6 +468,11 @@ def main(argv: list[str]) -> int:
     load_mistral_api_key()
 
     run_dir = run_dir_for(checkout_root)
+    # Stale run-layout artifacts (an `env.txt` from a very old
+    # autonomous-pdd version, a sibling-skill `vibe/` tree) are removed on
+    # launch as well as on regeneration, so a launcher-only resume cannot
+    # leave a pre-avoid-env-txt-file key copy lying beside the checkout.
+    remove_stale_entries(run_dir, warn)
     check_generated_parameters(run_dir, args)
 
     mounts = build_mounts(checkout_root, args)
