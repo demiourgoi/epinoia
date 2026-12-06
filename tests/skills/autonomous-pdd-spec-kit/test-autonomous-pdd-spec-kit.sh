@@ -147,6 +147,25 @@ else
     fail "the impl-step prompt pins STEP and DONE to the final line"
 fi
 
+# Every review prompt and the reviewer persona carry the fresh-instance
+# handover rule: a reviewer writing round N reads all earlier review files
+# for the artifact and their rebuttals first, so findings rebutted with
+# evidence are never re-raised by an amnesiac fresh instance.
+TRAIL_HINTS=$(grep -c "you are a fresh instance" "$WORKFLOW_YML")
+assert_eq 3 "$TRAIL_HINTS" "the three review prompts carry the fresh-instance trail rule"
+if grep -q "review file for the same artifact and its" \
+    "$SKILL_DIR/personas/reviewer.md"; then
+    ok "the reviewer persona carries the fresh-instance trail rule"
+else
+    fail "the reviewer persona carries the fresh-instance trail rule"
+fi
+if grep -q "earlier review file for the same artifact" \
+    "$SCAFFOLD"; then
+    ok "the scaffold's run-context contract carries the trail rule"
+else
+    fail "the scaffold's run-context contract carries the trail rule"
+fi
+
 group "scaffold: guards"
 
 new_repo "$FIXTURES/source"

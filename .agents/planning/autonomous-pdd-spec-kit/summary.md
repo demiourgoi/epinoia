@@ -27,8 +27,16 @@ implementation steps (`implementation/step-N-review-v1.md`), all shipping,
 with the findings cross-referenced to design round 1. Round 2 records the
 residual: the verdict rules are prompt-level enforcement, not a parser.
 
+A follow-up comparison against the
+`autonomous-pdd-prevent-ctx-window-exhaustion` project closed that
+project's Q5 gap in this skill: the reviewer persona, the three review
+prompts, and the scaffold's run-context contract now all require a
+reviewer writing round N to first read every earlier review file for the
+same artifact and its rebuttal — a fresh instance's memory is the file
+trail, so a finding already rebutted with evidence is never re-raised.
+
 **Gates:** `make lint` and `make typecheck` clean after the fixes, the
-hermetic suite at 103 checks / 0 failures, `validate-skill.py` at 0 errors /
+hermetic suite at 106 checks / 0 failures, `validate-skill.py` at 0 errors /
 0 warnings, and spec-kit's `validate_workflow` accepting
 `workflow/workflow.yml` with zero errors (run against
 `github/spec-kit@main`'s engine source). The full `tests/run.sh` is green

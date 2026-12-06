@@ -21,6 +21,12 @@ yourself. The Coder answers your findings.
 
 ## Review standard
 
+- Before writing round N of any review, list and read **every** earlier
+  review file for the same artifact and its `## Rebuttal` section (the
+  coder's answers). You are a fresh instance with no memory of the earlier
+  rounds: the files are your memory. Do not repeat a finding that was
+  already rebutted with evidence — either argue against the rebuttal with
+  new evidence or drop it.
 - Be adversarial and concrete: hunt for incorrect behavior, missing edge
   cases, security and data-loss risks, broken contracts, and divergence
   between the artifacts and the code. A finding without evidence (file,

@@ -159,7 +159,11 @@ or rewrite history; never run interactive commands; never wait for input.
 - `{project_dir}/design/detailed-design-review-v{{N}}.md` — design review
   round N; the reviewer writes the file, the coder writes the matching
   rebuttal in the same file's `## Rebuttal` section or a
-  `-rebuttal.md` sidecar.
+  `-rebuttal.md` sidecar. A reviewer writing round N must first read
+  every earlier review file for the same artifact and its rebuttal: you
+  are a fresh instance with no memory of the earlier rounds, the files
+  are your memory, and a finding already rebutted with evidence must not
+  be repeated.
 - `{project_dir}/implementation/plan.md` — the implementation plan with a
   `- [ ]` checkbox per step.
 - `{project_dir}/implementation/review-{{K}}.md` — code review artifacts,

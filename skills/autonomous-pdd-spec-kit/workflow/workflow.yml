@@ -128,7 +128,11 @@ steps:
 
           Task: adversarially review the detailed design at
           {{ inputs.project_dir }}/design/detailed-design.md (design review
-          round {{ steps.design-round.output.data.round }}). Write your review
+          round {{ steps.design-round.output.data.round }}). Before writing,
+          read every earlier detailed-design-review-v*.md file and its
+          Rebuttal section: you are a fresh instance, those files are your
+          memory of the earlier rounds, and a finding already rebutted with
+          evidence must not be repeated. Write your review
           to {{ inputs.project_dir }}/design/detailed-design-review-v{{ steps.design-round.output.data.round }}.md.
           Do not modify any other file and do not commit.
 
@@ -284,7 +288,12 @@ steps:
                   {{ steps.impl-review-round.output.data.round }} for that
                   step): use git log and git diff to inspect the commits
                   since the last code review artifact (or since the design
-                  commit for the first one). Write your review to
+                  commit for the first one). Before writing, read every
+                  earlier review-*.md file for this step and its Rebuttal
+                  section: you are a fresh instance, those files are your
+                  memory of the earlier rounds, and a finding already
+                  rebutted with evidence must not be repeated. Write your
+                  review to
                   {{ inputs.project_dir }}/implementation/review-{{ steps.impl-review-round.output.data.seq }}.md.
                   Do not modify any other file and do not commit.
 
@@ -397,7 +406,12 @@ steps:
           Task: perform the final review (round
           {{ steps.final-round.output.data.round }}) of the whole change on
           this branch: the artifacts under {{ inputs.project_dir }} and the
-          full diff against the branch point (git log, git diff). Write your
+          full diff against the branch point (git log, git diff). Before
+          writing, read every earlier final-review-v*.md file and its
+          Rebuttal section, plus the earlier design and code review files
+          and their rebuttals: you are a fresh instance, those files are
+          your memory of the run's review trail, and a finding already
+          rebutted with evidence must not be repeated. Write your
           review to
           {{ inputs.project_dir }}/implementation/final-review-v{{ steps.final-round.output.data.round }}.md.
           Do not modify any other file and do not commit.
