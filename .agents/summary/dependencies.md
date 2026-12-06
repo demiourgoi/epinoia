@@ -34,7 +34,8 @@
 | autonomous-pdd Manager/Coder | `deepseek-v4-1-flash-1017`, `thinking = "max"` | `skills/autonomous-pdd/harness/vibe/config.toml.tpl` |
 | autonomous-pdd Architect/basic reviewer | `mistral-large-4-0` (`high` for the Architect, `max` for the basic reviewer) | Same template |
 | autonomous-pdd advanced reviewer | `zai-glm-5-3`, `thinking = "max"`, 1M context | Same template |
-| autonomous-pdd-spec-kit reviewer | `mistral/mistral-large-latest` | The workflow's `reviewer_model` input (`--reviewer-model`), forwarded per step to opencode; the coder steps use Vibe's active model |
+| autonomous-pdd-spec-kit reviewer | `mistral/zai-glm-5-3#max` | The workflow's `reviewer_model` input (`--reviewer-model`), forwarded per step to opencode; the `#max` suffix sets the effort, matching the repo's opencode reviewer |
+| autonomous-pdd-spec-kit coder/architect | `deepseek-v4-1-flash-1017`, thinking `max` | `coder_model`/`coder_thinking` (`--coder-model`/`--coder-thinking`), applied to every vibe step via `VIBE_ACTIVE_MODEL` and `--thinking`; the adapter drops per-step models, so one model and thinking level cover all coding steps |
 
 The opencode default is deliberately not hardcoded in `run-review.sh`: the script parses the agent's `model:` line, so the agent configuration and the orchestrator cannot drift apart. The Vibe agents use aliases for the same reason; rename the preset alias and update `active_model`.
 

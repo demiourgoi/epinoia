@@ -21,7 +21,14 @@ CONTAINER_HARNESS = "/opt/harness"
 DEFAULT_IMAGE = "autonomous-pdd-spec-kit:latest"
 WORKFLOW_ID = "autonomous-pdd-spec-kit"
 RUN_ID_FILE = ".specify/autonomous-pdd-spec-kit-run-id"
-DEFAULT_REVIEWER_MODEL = "mistral/mistral-large-latest"
+DEFAULT_REVIEWER_MODEL = "mistral/zai-glm-5-3#max"
+# The vibe adapter drops the workflow's per-step `model` setting, so the
+# coding steps' model and thinking level travel out of band: the entrypoint
+# exports VIBE_ACTIVE_MODEL and appends --thinking to every `vibe -p` via
+# the adapter's SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS channel. The defaults
+# mirror the baseline's coder/manager preset (deepseek flash, thinking max).
+DEFAULT_VIBE_MODEL = "deepseek-v4-1-flash-1017"
+DEFAULT_VIBE_THINKING = "max"
 
 # The workflow-engine scratch state (loop counters) lives inside the mounted
 # checkout but outside git: the entrypoint excludes `.specify/` from commits
@@ -72,6 +79,8 @@ def run_env(
     max_impl_step_review_rounds: int,
     max_final_review_rounds: int,
     reviewer_model: str,
+    coder_model: str,
+    coder_thinking: str,
     enable_final_gate: bool,
     final_gate_verdict: str,
     mounts: list[tuple[str, str]],
@@ -95,6 +104,8 @@ def run_env(
         ("PDD_MAX_IMPL_STEP_REVIEW_ROUNDS", str(max_impl_step_review_rounds)),
         ("PDD_MAX_FINAL_REVIEW_ROUNDS", str(max_final_review_rounds)),
         ("PDD_REVIEWER_MODEL", reviewer_model),
+        ("PDD_VIBE_MODEL", coder_model),
+        ("PDD_VIBE_THINKING", coder_thinking),
         ("PDD_ENABLE_FINAL_GATE", "true" if enable_final_gate else "false"),
         ("PDD_FINAL_GATE_VERDICT", final_gate_verdict),
     ]

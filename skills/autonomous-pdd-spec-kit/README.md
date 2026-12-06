@@ -94,7 +94,9 @@ newer version do not linger.
 | `max_design_review_rounds` | `5` | Maximum design review rounds |
 | `max_impl_step_review_rounds` | `5` | Maximum code review rounds per implementation step |
 | `max_final_review_rounds` | `3` | Maximum final review rounds |
-| `reviewer_model` | `mistral/mistral-large-latest` | opencode model for every review step (`provider/model`) |
+| `reviewer_model` | `mistral/zai-glm-5-3#max` | opencode model for every review step (`provider/model`, with an optional `#<effort>` suffix for the thinking level; the default matches the repo's own reviewer) |
+| `coder_model` | `deepseek-v4-1-flash-1017` | Vibe active model for every coding step (the vibe adapter ignores the workflow `model` setting; the entrypoint exports `VIBE_ACTIVE_MODEL`) |
+| `coder_thinking` | `max` | Vibe thinking level for every coding step, appended as `--thinking` to each `vibe -p` (dramatic quality impact; the default matches the baseline's coder preset) |
 | `enable_final_gate` | `false` | Pause at a human approval gate before the final review |
 | `checkout_root` | `../{repo}-checkouts/{branch}` | Root directory of the local project checkout |
 | `untracked_include` | empty | Comma-separated ignored paths to copy from the source working copy |
@@ -229,6 +231,20 @@ sibling skill's design.
 - The two-reviewer split (basic/advanced) is collapsed into one reviewer
   persona on a different harness: the adversarial diversity now comes from
   the cross-CLI dispatch, not from two model aliases.
+- **Model selection is per-harness, not per-persona.** The baseline gives
+  each Vibe agent its own `active_model` alias with its own thinking level
+  (architect `mistral-large-4-0`/`high`, coder
+  `deepseek-v4-1-flash-1017`/`max`, reviewers `zai-glm-5-3` and
+  `mistral-large-4-0`/`max`). The spec-kit vibe adapter drops the
+  workflow's per-step `model` setting and provides no per-step flag
+  channel, so this skill sets **one** model (`coder_model`, via
+  `VIBE_ACTIVE_MODEL`) and **one** thinking level (`coder_thinking`, via
+  the adapter's `SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS` → `--thinking`) for
+  every vibe step, and the reviewer's model plus effort via
+  `reviewer_model` (`#max` suffix). Per-persona model splits on Vibe would
+  need an upstream adapter feature (per-step extra args or honoring
+  `--model`); until then the defaults mirror the baseline's dominant
+  choices so the thinking level is never left to Vibe's default.
 - The image layering requires the sibling skill's base image; the two
   skills share the checkout contract by running the same
   `create_project.py`.

@@ -46,6 +46,9 @@ from git_identity import resolve_git_identity  # noqa: E402
 from run_config import (  # noqa: E402
     CONTAINER_CHECKOUT,
     DEFAULT_IMAGE,
+    DEFAULT_REVIEWER_MODEL,
+    DEFAULT_VIBE_MODEL,
+    DEFAULT_VIBE_THINKING,
     WORKFLOW_ID,
     map_read_only_mounts,
     positive_int,
@@ -96,7 +99,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-design-review-rounds", type=positive_int, default=5)
     parser.add_argument("--max-impl-step-review-rounds", type=positive_int, default=5)
     parser.add_argument("--max-final-review-rounds", type=positive_int, default=3)
-    parser.add_argument("--reviewer-model", default="mistral/mistral-large-latest")
+    parser.add_argument("--reviewer-model", default=DEFAULT_REVIEWER_MODEL)
+    parser.add_argument("--coder-model", default=DEFAULT_VIBE_MODEL)
+    parser.add_argument("--coder-thinking", default=DEFAULT_VIBE_THINKING)
     parser.add_argument("--enable-final-gate", action="store_true")
     parser.add_argument(
         "--final-gate-verdict",
@@ -355,6 +360,8 @@ def check_generated_parameters(run_dir: Path, args: argparse.Namespace) -> None:
         "max_impl_step_review_rounds": args.max_impl_step_review_rounds,
         "max_final_review_rounds": args.max_final_review_rounds,
         "reviewer_model": args.reviewer_model,
+        "coder_model": args.coder_model,
+        "coder_thinking": args.coder_thinking,
         "enable_final_gate": args.enable_final_gate,
         "read_only_mount_paths": split_csv(args.read_only_mount_paths),
     }
@@ -488,6 +495,8 @@ def main(argv: list[str]) -> int:
         args.max_impl_step_review_rounds,
         args.max_final_review_rounds,
         args.reviewer_model,
+        args.coder_model,
+        args.coder_thinking,
         args.enable_final_gate,
         args.final_gate_verdict,
         read_only_pairs,

@@ -47,8 +47,28 @@ reviewer writing round N to first read every earlier review file for the
 same artifact and its rebuttal — a fresh instance's memory is the file
 trail, so a finding already rebutted with evidence is never re-raised.
 
+A follow-up model-selection comparison against the baseline closed the
+per-harness parity gap. The baseline sets each Vibe agent's model and
+thinking effort via per-agent `active_model` presets (architect
+`mistral-large-4-0` with `high`, coder `deepseek-v4-1-flash-1017` with
+`max`, reviewers on opencode `mistral/zai-glm-5-3#max`); the spec-kit vibe
+adapter deliberately drops a per-step `model:` setting (it selects its
+model out of band via `VIBE_ACTIVE_MODEL`) and neither integration
+declares `supported_dispatch_settings`, so workflow `reasoning_effort` is
+unusable. Parity is therefore per harness, not per persona: the reviewer
+model stays the `reviewer_model` input (default now
+`mistral/zai-glm-5-3#max`, matching the repo's opencode reviewer), and
+the vibe steps gain `coder_model` (default `deepseek-v4-1-flash-1017`) and
+`coder_thinking` (default `max`), plumbed launcher → env
+(`PDD_VIBE_MODEL`/`PDD_VIBE_THINKING`) → entrypoint
+(`apply_vibe_model_settings()` → `VIBE_ACTIVE_MODEL` and
+`SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS="--thinking <level>"`). The one thing
+that cannot be reproduced — a distinct architect model, since all
+vibe-dispatched steps share one model and thinking level — is recorded as
+a known divergence and an upstream feature request in the README.
+
 **Gates:** `make lint` and `make typecheck` clean after the fixes, the
-hermetic suite at 107 checks / 0 failures, `validate-skill.py` at 0 errors /
+hermetic suite at 112 checks / 0 failures, `validate-skill.py` at 0 errors /
 0 warnings, and spec-kit's `validate_workflow` accepting
 `workflow/workflow.yml` with zero errors (run against
 `github/spec-kit@main`'s engine source). The full `tests/run.sh` is green
@@ -73,7 +93,8 @@ identically on `main` in the development environment.
   `autonomous-pdd-on-spec-kit.md` (Google Drive folder `Mistral/spec-kit`),
   with the stays/changes split, the eight requirements, and the success
   criteria.
-- `idea-honing.md` — ten answered questions (Q1–Q10); the answers not
+- `idea-honing.md` — eleven answered questions (Q1–Q11, the last added
+  post-hoc with the model/thinking parity decision); the answers not
   decided by the source note are marked **assumption**.
 - `research/spec-kit-workflows.md` — the workflow engine's model, step
   types, expression language, integration dispatch, and the
@@ -148,7 +169,7 @@ What it adds:
   template project (`specify init --integration vibe`, opencode with
   `--configure-ignore-file`, `workflow add --dev`) — no catalogs at run
   time.
-- A 95-check hermetic test suite, Makefile/`test-install`/`REUSE.toml`
+- A 112-check hermetic test suite, Makefile/`test-install`/`REUSE.toml`
   wiring, and knowledge-base updates (`AGENTS.md`,
   `.agents/summary/*`, and this PDD project).
 

@@ -40,7 +40,7 @@ inputs:
     default: "3"
   reviewer_model:
     type: string
-    default: "mistral/mistral-large-latest"
+    default: "mistral/zai-glm-5-3#max"
   enable_final_gate:
     type: string
     default: "false"

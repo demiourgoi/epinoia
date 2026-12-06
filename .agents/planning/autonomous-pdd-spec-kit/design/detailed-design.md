@@ -72,8 +72,8 @@ SOP step 1 runs the sibling skill's `create_project.py` unchanged;
 ## Workflow design
 
 The workflow declares `project_dir` and `branch` inputs plus the three
-budgets, `reviewer_model`, `enable_final_gate`, and `final_gate_verdict`.
-Top-level steps:
+budgets, `reviewer_model`, `coder_model`, `coder_thinking`,
+`enable_final_gate`, and `final_gate_verdict`. Top-level steps:
 
 1. `architect-intake` (prompt, vibe): codebase summary, idea honing,
    research; commit `PDD intake for {branch}`.
@@ -95,6 +95,39 @@ Top-level steps:
    `max_final_review_rounds`.
 8. `pr-summary` (prompt, vibe): append `## PR summary`; commit `PDD PR
    summary`.
+
+### Model and thinking-level selection
+
+Per-step model selection is per harness, not per persona, and each channel
+is set the way that harness actually reads it (verified in the spec-kit
+engine source):
+
+- **Review steps (opencode)**: the `reviewer_model` workflow input
+  (default `mistral/zai-glm-5-3#max`, matching the repo's opencode
+  reviewer agent) is forwarded per step with `-m`; the `#<effort>` suffix
+  is opencode's thinking-effort syntax.
+- **Coding steps (vibe)**: the vibe adapter deliberately drops the
+  per-step `model:` setting (it "selects its model out of band via
+  `active_model` in its config (or `VIBE_ACTIVE_MODEL`)"), so the
+  `coder_model` and `coder_thinking` inputs travel out of band: the
+  launcher exports `PDD_VIBE_MODEL`/`PDD_VIBE_THINKING`, and the
+  entrypoint's `apply_vibe_model_settings()` translates them into
+  `VIBE_ACTIVE_MODEL` and appends `--thinking <level>` to
+  `SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS` (the adapter shlex-splits and
+  appends that variable to every `vibe -p` invocation). Unset or empty
+  values leave both channels untouched.
+- Neither integration declares `supported_dispatch_settings`, so the
+  workflow-level `reasoning_effort`/`context_size` settings are rejected
+  by the engine and are not used.
+
+Defaults mirror the baseline's dominant choices (`deepseek-v4-1-flash-1017`
+with thinking `max` for the vibe steps). **Recorded divergence:** the
+baseline's per-agent Vibe presets (architect on `mistral-large-4-0` with
+`high` thinking, coder on `deepseek-v4-1-flash-1017` with `max`) cannot be
+reproduced here — all vibe-dispatched steps share one model and one
+thinking level, because the adapter provides no per-step channel. This is
+documented as an upstream feature request in the README's known
+divergences.
 
 ### Loop mechanics
 

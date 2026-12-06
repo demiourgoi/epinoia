@@ -60,18 +60,21 @@ build_image.py
 scaffold_pdd.py --checkout-root DIR --project-git-branch BRANCH
     --rough-idea-path FILE [--project-git-repo REPO]
     [--max-design-review-rounds N] [--max-impl-step-review-rounds N]
-    [--max-final-review-rounds N] [--reviewer-model MODEL] [--enable-final-gate]
+    [--max-final-review-rounds N] [--reviewer-model MODEL]
+    [--coder-model MODEL] [--coder-thinking LEVEL] [--enable-final-gate]
     [--untracked-include CSV] [--untracked-exclude CSV]
     [--read-only-mount-paths CSV] [--tools-mount-paths CSV]
     [--git-user-name NAME] [--git-user-email EMAIL]
 gen_container_config.py --checkout-root DIR --project-git-branch BRANCH
     [--max-design-review-rounds N] [--max-impl-step-review-rounds N]
-    [--max-final-review-rounds N] [--reviewer-model MODEL] [--enable-final-gate]
+    [--max-final-review-rounds N] [--reviewer-model MODEL]
+    [--coder-model MODEL] [--coder-thinking LEVEL] [--enable-final-gate]
     [--read-only-mount-paths CSV]
 launch_container.py --checkout-root DIR --project-git-branch BRANCH
     [--project-git-repo REPO] [--max-design-review-rounds N]
     [--max-impl-step-review-rounds N] [--max-final-review-rounds N]
-    [--reviewer-model MODEL] [--enable-final-gate]
+    [--reviewer-model MODEL]
+    [--coder-model MODEL] [--coder-thinking LEVEL] [--enable-final-gate]
     [--final-gate-verdict VERDICT] [--read-only-mount-paths CSV]
     [--tools-mount-paths CSV] [--git-user-name NAME] [--git-user-email EMAIL]
 run_workflow.py
@@ -314,6 +317,8 @@ Vibe prefixes MCP tools with the server name (`aletheia_edit`), so the built-ins
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | Commit identity fallback set by `launch_container.py` |
 | `VIBE_VERSION` | Docker build arg pinning the Vibe CLI |
 | `SPECIFY_CLI_VERSION` | Docker build arg pinning `specify-cli` in the autonomous-pdd-spec-kit image |
-| `PDD_REVIEWER_MODEL`, `PDD_ENABLE_FINAL_GATE` | autonomous-pdd-spec-kit workflow inputs (opencode reviewer model; optional pre-final-review human gate) |
+| `PDD_REVIEWER_MODEL`, `PDD_ENABLE_FINAL_GATE` | autonomous-pdd-spec-kit workflow inputs (opencode reviewer model with its `#<effort>` suffix; optional pre-final-review human gate) |
+| `PDD_VIBE_MODEL`, `PDD_VIBE_THINKING` | The coding steps' Vibe active model and thinking level |
+| `VIBE_ACTIVE_MODEL`, `SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS` | Set inside the container by `run_workflow.py` from the `PDD_VIBE_*` values; the vibe adapter drops per-step models, so `VIBE_ACTIVE_MODEL` selects the model and `--thinking <level>` rides the extra-args channel into every `vibe -p` |
 | `PDD_FINAL_GATE_VERDICT` | autonomous-pdd-spec-kit gate approval, set by `launch_container.py` from `--final-gate-verdict` and forwarded by the entrypoint only when non-empty (a gate pause stops the container, so approval travels through the resume path) |
 | `E2E_TIMEOUT_SECS`, `E2E_KEEP_CONTAINER` | autonomous-pdd live suite wall-clock bound and container cleanup |

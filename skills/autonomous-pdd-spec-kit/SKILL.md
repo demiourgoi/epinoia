@@ -58,7 +58,9 @@ and relays their results; it does not reimplement them in prose.
 - **max_design_review_rounds** (optional, default: 5): maximum design review rounds.
 - **max_impl_step_review_rounds** (optional, default: 5): maximum code review rounds per implementation step.
 - **max_final_review_rounds** (optional, default: 3): maximum final review rounds.
-- **reviewer_model** (optional, default: "mistral/mistral-large-latest"): opencode model for every review step, forwarded per step with `-m`. It must be a model the Mistral API key can serve.
+- **reviewer_model** (optional, default: "mistral/zai-glm-5-3#max"): opencode model for every review step, forwarded per step with `-m`; a `#<effort>` suffix sets the thinking level (the repo's own reviewer default, `mistral/zai-glm-5-3#max`, runs the reviewer at max effort). It must be a model the Mistral API key can serve.
+- **coder_model** (optional, default: "deepseek-v4-1-flash-1017"): Vibe active model for every coding step (intake, design, implementation, rebuttals, PR summary). The vibe adapter ignores the workflow `model` setting, so the model travels out of band via `VIBE_ACTIVE_MODEL`, set by the entrypoint from this parameter.
+- **coder_thinking** (optional, default: "max"): Vibe thinking level for every coding step, appended as `--thinking <level>` to each `vibe -p` through the adapter's `SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS` channel. The thinking level has a dramatic effect on quality; the default matches the baseline's coder preset.
 - **enable_final_gate** (optional, default: false): when true, the workflow pauses at a human approval gate before the final review. The gate stops the container, so approval happens by re-running `launch_container.py` with the same parameters plus `--final-gate-verdict approve`: the entrypoint resumes the paused run and forwards the verdict.
 - **checkout_root** (optional, default: `../{repo}-checkouts/{branch}` as a sibling of the source repository): root directory of the local project checkout. Required when `project_git_repo` is a remote URL.
 - **untracked_include** (optional, default: empty): comma-separated ignored paths to copy from the source working copy in addition to its untracked files (for example `.local/`).
@@ -118,6 +120,7 @@ python3 {skill_dir}/scripts/scaffold_pdd.py \
   [--max-impl-step-review-rounds <max_impl_step_review_rounds>] \
   [--max-final-review-rounds <max_final_review_rounds>] \
   [--reviewer-model <reviewer_model>] \
+  [--coder-model <coder_model>] [--coder-thinking <coder_thinking>] \
   [--enable-final-gate] \
   [--untracked-include <untracked_include>] \
   [--untracked-exclude <untracked_exclude>] \
@@ -159,6 +162,7 @@ python3 {skill_dir}/scripts/gen_container_config.py \
   [--max-impl-step-review-rounds <max_impl_step_review_rounds>] \
   [--max-final-review-rounds <max_final_review_rounds>] \
   [--reviewer-model <reviewer_model>] \
+  [--coder-model <coder_model>] [--coder-thinking <coder_thinking>] \
   [--enable-final-gate] \
   [--read-only-mount-paths <read_only_mount_paths>]
 ```
@@ -174,6 +178,7 @@ python3 {skill_dir}/scripts/launch_container.py \
   [--max-impl-step-review-rounds <max_impl_step_review_rounds>] \
   [--max-final-review-rounds <max_final_review_rounds>] \
   [--reviewer-model <reviewer_model>] \
+  [--coder-model <coder_model>] [--coder-thinking <coder_thinking>] \
   [--enable-final-gate] \
   [--read-only-mount-paths <read_only_mount_paths>] \
   [--tools-mount-paths <tools_mount_paths>] \
@@ -401,7 +406,7 @@ forwards the verdict; the gate message names the run id for inspection
 ### The reviewer model is rejected by opencode
 
 `reviewer_model` must be a model the Mistral API key can serve, in
-`provider/model` form (for example `mistral/mistral-large-latest`). Pick
-another model from the Mistral API model list, re-run
-`gen_container_config.py` and the launcher with the same parameters plus
-the new `--reviewer-model`.
+`provider/model` form with an optional `#<effort>` suffix (for example
+`mistral/zai-glm-5-3#max`). Pick another model from the Mistral API model
+list, re-run `gen_container_config.py` and the launcher with the same
+parameters plus the new `--reviewer-model`.

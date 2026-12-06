@@ -65,7 +65,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-design-review-rounds", type=positive_int, default=5)
     parser.add_argument("--max-impl-step-review-rounds", type=positive_int, default=5)
     parser.add_argument("--max-final-review-rounds", type=positive_int, default=3)
-    parser.add_argument("--reviewer-model", default="mistral/mistral-large-latest")
+    parser.add_argument("--reviewer-model", default="mistral/zai-glm-5-3#max")
+    parser.add_argument("--coder-model", default="deepseek-v4-1-flash-1017")
+    parser.add_argument("--coder-thinking", default="max")
     parser.add_argument("--enable-final-gate", action="store_true")
     parser.add_argument("--untracked-include", default="")
     parser.add_argument("--untracked-exclude", default="")
@@ -98,6 +100,8 @@ def render_summary(args: argparse.Namespace, project_git_repo: str) -> str:
         ("max_impl_step_review_rounds", str(args.max_impl_step_review_rounds)),
         ("max_final_review_rounds", str(args.max_final_review_rounds)),
         ("reviewer_model", args.reviewer_model),
+        ("coder_model", args.coder_model),
+        ("coder_thinking", args.coder_thinking),
         ("enable_final_gate", "true" if args.enable_final_gate else "false"),
         ("checkout_root", args.checkout_root),
         ("untracked_include", args.untracked_include),

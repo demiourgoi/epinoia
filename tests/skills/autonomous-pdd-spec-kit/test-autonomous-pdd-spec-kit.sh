@@ -93,6 +93,11 @@ if grep -q 'model: "{{ inputs.reviewer_model }}"' "$WORKFLOW_YML"; then
 else
     fail "review steps forward reviewer_model"
 fi
+if grep -q 'default: "mistral/zai-glm-5-3#max"' "$WORKFLOW_YML"; then
+    ok "the reviewer_model default carries the #max effort suffix"
+else
+    fail "the reviewer_model default carries the #max effort suffix"
+fi
 
 # Every verdict step is captured and asks for exactly the two verdict lines.
 VERDICT_STEPS="$(grep -cE '^[[:space:]]*- id: (design-verdict|impl-review-verdict|final-verdict)$' "$WORKFLOW_YML")"
@@ -334,14 +339,26 @@ else
     fail "the container runs as the invoking host user"
 fi
 
+run_in "$FIXTURES/source" python3 "$GEN_CONFIG" \
+    --checkout-root "$FIXTURES/source" --project-git-branch feature/login \
+    --coder-model some-vibe-model --coder-thinking high
+assert_rc 0 "regeneration with the coder parameters exits 0"
+
 run_in "$FIXTURES/source" python3 "$LAUNCH" \
     --checkout-root "$FIXTURES/source" --project-git-branch feature/login \
-    --project-git-repo "$FIXTURES/source" --final-gate-verdict approve
+    --project-git-repo "$FIXTURES/source" --final-gate-verdict approve \
+    --coder-model some-vibe-model --coder-thinking high
 assert_rc 0 "launch with a gate verdict exits 0"
 if grep -q 'PDD_FINAL_GATE_VERDICT=approve' "$WORK_DIR/docker.log"; then
     ok "--final-gate-verdict reaches the container environment"
 else
     fail "--final-gate-verdict reaches the container environment"
+fi
+if grep -q 'PDD_VIBE_MODEL=some-vibe-model' "$WORK_DIR/docker.log" && \
+    grep -q 'PDD_VIBE_THINKING=high' "$WORK_DIR/docker.log"; then
+    ok "--coder-model and --coder-thinking reach the container environment"
+else
+    fail "--coder-model and --coder-thinking reach the container environment"
 fi
 
 group "build_image: guards"
@@ -390,6 +407,7 @@ stub_specify
 run env PDD_CHECKOUT="$ENTRY" PDD_HARNESS_DIR="$WORK_DIR/harness" \
     PDD_SPECIFY_TEMPLATE="$TEMPLATE" \
     PDD_MAX_DESIGN_REVIEW_ROUNDS=4 PDD_REVIEWER_MODEL=mistral/some-model \
+    PDD_VIBE_MODEL=some-vibe-model PDD_VIBE_THINKING=high \
     PDD_ENABLE_FINAL_GATE=true PDD_FINAL_GATE_VERDICT=approve \
     python3 "$RUN_WORKFLOW"
 assert_rc 0 "a fresh start exits 0"
@@ -420,6 +438,18 @@ else
     fail "a fresh start runs the workflow with the env inputs, gate verdict included"
 fi
 
+# The coding steps' model and thinking level travel out of band, because
+# the vibe adapter drops the workflow's per-step model setting: the
+# entrypoint exports VIBE_ACTIVE_MODEL and appends --thinking through the
+# adapter's extra-args channel.
+if grep -q 'VIBE_ACTIVE_MODEL=some-vibe-model' "$WORK_DIR/specify.log" && \
+    grep -q 'SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS=--thinking high' \
+    "$WORK_DIR/specify.log"; then
+    ok "the entrypoint sets the Vibe model and thinking channels"
+else
+    fail "the entrypoint sets the Vibe model and thinking channels"
+fi
+
 # An unset gate verdict is not forwarded: an empty env keeps a paused gate
 # waiting instead of approving it silently.
 : > "$WORK_DIR/specify.log"
@@ -430,6 +460,12 @@ if grep -q 'final_gate_verdict=' "$WORK_DIR/specify.log"; then
     fail "an unset gate verdict is not forwarded"
 else
     ok "an unset gate verdict is not forwarded"
+fi
+if grep -q 'VIBE_ACTIVE_MODEL=$' "$WORK_DIR/specify.log" && \
+    grep -q 'SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS=$' "$WORK_DIR/specify.log"; then
+    ok "unset PDD_VIBE_* values leave the Vibe channels untouched"
+else
+    fail "unset PDD_VIBE_* values leave the Vibe channels untouched"
 fi
 
 # A resumed run whose status is PAUSED must resume, not start a new run.

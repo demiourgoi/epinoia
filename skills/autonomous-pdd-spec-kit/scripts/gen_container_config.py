@@ -34,6 +34,8 @@ sys.dont_write_bytecode = True
 
 from run_config import (  # noqa: E402
     DEFAULT_REVIEWER_MODEL,
+    DEFAULT_VIBE_MODEL,
+    DEFAULT_VIBE_THINKING,
     map_read_only_mounts,
     positive_int,
     project_dir_for,
@@ -63,6 +65,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--max-impl-step-review-rounds", type=positive_int, default=5)
     parser.add_argument("--max-final-review-rounds", type=positive_int, default=3)
     parser.add_argument("--reviewer-model", default=DEFAULT_REVIEWER_MODEL)
+    parser.add_argument("--coder-model", default=DEFAULT_VIBE_MODEL)
+    parser.add_argument("--coder-thinking", default=DEFAULT_VIBE_THINKING)
     parser.add_argument("--enable-final-gate", action="store_true")
     parser.add_argument("--read-only-mount-paths", default="")
     args, extras = parser.parse_known_args(argv)
@@ -109,7 +113,9 @@ def env_var_table(
         f"| `PDD_MAX_DESIGN_REVIEW_ROUNDS` | `{args.max_design_review_rounds}` | Design review budget |",
         f"| `PDD_MAX_IMPL_STEP_REVIEW_ROUNDS` | `{args.max_impl_step_review_rounds}` | Per-implementation-step code review budget |",
         f"| `PDD_MAX_FINAL_REVIEW_ROUNDS` | `{args.max_final_review_rounds}` | Final review budget |",
-        f"| `PDD_REVIEWER_MODEL` | `{args.reviewer_model}` | opencode model for the review steps |",
+        f"| `PDD_REVIEWER_MODEL` | `{args.reviewer_model}` | opencode model for the review steps (a `#<effort>` suffix sets the thinking level, as in `mistral/zai-glm-5-3#max`) |",
+        f"| `PDD_VIBE_MODEL` | `{args.coder_model}` | Vibe active model for every coding step (the workflow `model` setting is ignored by the vibe adapter) |",
+        f"| `PDD_VIBE_THINKING` | `{args.coder_thinking}` | Vibe thinking level for every coding step, appended as `--thinking` to each `vibe -p` |",
         f"| `PDD_ENABLE_FINAL_GATE` | `{'true' if args.enable_final_gate else 'false'}` | Human gate before the final review |",
         "| `PDD_FINAL_GATE_VERDICT` | set by `launch_container.py` from `--final-gate-verdict` (empty by default) | Gate approval forwarded on a re-launch; not a run parameter, so it is absent from `params.json` |",
         "| `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | set by `launch_container.py` from `git_user_name` / `git_user_email` only when the checkout has no identity | Commit identity fallback |",
@@ -151,6 +157,8 @@ def main(argv: list[str]) -> int:
         "max_impl_step_review_rounds": args.max_impl_step_review_rounds,
         "max_final_review_rounds": args.max_final_review_rounds,
         "reviewer_model": args.reviewer_model,
+        "coder_model": args.coder_model,
+        "coder_thinking": args.coder_thinking,
         "enable_final_gate": args.enable_final_gate,
         "read_only_mount_paths": split_csv(args.read_only_mount_paths),
     }

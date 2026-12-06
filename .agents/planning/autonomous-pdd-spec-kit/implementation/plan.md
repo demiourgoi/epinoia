@@ -61,7 +61,11 @@ install` act on the current project (verified in the engine source), so
 the Dockerfile steps `cd` into the template. The initial `impl-review`
 loop ran even when the coder replied `DONE`; an `impl-review-phase` `if`
 guard now skips the review steps in that case, which also keeps the budget
-note from referencing steps that never executed.
+note from referencing steps that never executed. The model/thinking
+follow-up added the `coder_model`/`coder_thinking` inputs (the prompts are
+unchanged; the model travels out of band) and changed the `reviewer_model`
+default to `mistral/zai-glm-5-3#max` (opencode's effort syntax), matching
+the repo's own opencode reviewer agent.
 
 ## Step 3: Generator and launcher
 
@@ -75,7 +79,10 @@ status/resume hints.
 **Implementation notes**: the `sys.path` import of the sibling's
 `git_identity` was replaced by the local copy (mypy and standalone-install
 robustness). No run-dir harness mount exists: the harness configs are baked
-image files written into the checkout by the entrypoint.
+image files written into the checkout by the entrypoint. The model/thinking
+follow-up added `--coder-model`/`--coder-thinking` flags to both scripts
+(defaults in `run_config.py`), recorded them in `params.json` and the drift
+guard, and added both to the env table and operator report.
 
 ## Step 4: Image, entrypoint, build and install
 
@@ -92,7 +99,11 @@ output. `build_image.py` guards the base image and tags both tags;
 `specify workflow status` output; that was replaced by the runs-directory
 diff, which keeps the log stream live and works when the CLI's output
 format changes. Baked paths are env-overridable (`PDD_SPECIFY_TEMPLATE`,
-`PDD_HARNESS_DIR`) for the hermetic tests.
+`PDD_HARNESS_DIR`) for the hermetic tests. The model/thinking follow-up
+added `apply_vibe_model_settings()`, called after checkout preparation:
+it sets `VIBE_ACTIVE_MODEL` from `PDD_VIBE_MODEL` and appends
+`--thinking <level>` to `SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS` from
+`PDD_VIBE_THINKING`; unset or empty values leave both channels untouched.
 
 ## Step 5: Skill documents
 
@@ -127,12 +138,18 @@ guards and artifacts, the generator's parameter record and stale cleanup,
 launcher guards and report with a stubbed `docker` (including the
 key-by-name claim), build guards, entrypoint prepare/resume with a stubbed
 `specify`, setup's sibling guard, Dockerfile layer checks, and skill
-validation. 95 checks.
+validation. 112 checks after the model/thinking follow-up.
 
 **Implementation notes**: the stubbed-`docker` PATH trick required an
 empty-PATH case with a `python3` symlink for the missing-docker test; the
 specify stub's `case` pattern had a syntax error that surfaced as the
-entrypoint's exit code.
+entrypoint's exit code. The model/thinking follow-up extended the specify
+stub to log `VIBE_ACTIVE_MODEL`/`SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS` and
+added four assertions: the `#max` default in the workflow YAML, the
+entrypoint translating `PDD_VIBE_MODEL`/`PDD_VIBE_THINKING` into both
+channels, unset values leaving both channels empty, and the launcher's
+`--coder-model`/`--coder-thinking` reaching the docker argv (with a
+matching `params.json` regeneration first, so the drift guard passes).
 
 ## Step 8: Validation gates
 

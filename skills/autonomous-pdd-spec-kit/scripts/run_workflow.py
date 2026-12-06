@@ -134,6 +134,31 @@ def exclude_from_commits(checkout: Path) -> None:
             handle.write(f"{line}\n")
 
 
+def apply_vibe_model_settings() -> None:
+    """Set the coding steps' model and thinking level, out of band.
+
+    The spec-kit vibe adapter drops the workflow's per-step `model` setting
+    and selects Vibe's model via `active_model` (or `VIBE_ACTIVE_MODEL`),
+    and neither integration declares the workflow's `reasoning_effort`
+    dispatch setting. The launcher therefore passes the model and the
+    thinking level as PDD_* env vars, and this function turns them into the
+    two channels every `vibe -p` subprocess inherits: `VIBE_ACTIVE_MODEL`,
+    and the adapter's `SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS` hook, which
+    appends `--thinking <level>` to each invocation. An unset value leaves
+    the channel untouched, so Vibe's own defaults apply.
+    """
+    vibe_model = os.environ.get("PDD_VIBE_MODEL", "").strip()
+    if vibe_model:
+        os.environ["VIBE_ACTIVE_MODEL"] = vibe_model
+    vibe_thinking = os.environ.get("PDD_VIBE_THINKING", "").strip()
+    if vibe_thinking:
+        extra = os.environ.get("SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS", "").strip()
+        flag = f"--thinking {vibe_thinking}"
+        os.environ["SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS"] = (
+            f"{extra} {flag}".strip() if extra else flag
+        )
+
+
 def workflow_inputs() -> list[str]:
     inputs: list[str] = []
     for name, env in INPUT_ENV.items():
@@ -204,6 +229,8 @@ def main() -> int:
         exclude_from_commits(checkout)
     except OSError as exc:
         return die(3, f"cannot prepare the checkout {checkout}: {exc}")
+
+    apply_vibe_model_settings()
 
     inputs = workflow_inputs()
     run_id = saved_run_id(checkout)

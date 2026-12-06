@@ -107,11 +107,14 @@ STUB
     chmod +x "$BIN/docker"
 }
 
-# stub_specify: a specify stub that records argv and answers status/run/resume.
+# stub_specify: a specify stub that records argv, the Vibe model channels the
+# entrypoint exports, and answers status/run/resume.
 stub_specify() {
     cat > "$BIN/specify" <<STUB
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "$WORK_DIR/specify.log"
+printf 'VIBE_ACTIVE_MODEL=%s\n' "\${VIBE_ACTIVE_MODEL-}" >> "$WORK_DIR/specify.log"
+printf 'SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS=%s\n' "\${SPECKIT_INTEGRATION_VIBE_EXTRA_ARGS-}" >> "$WORK_DIR/specify.log"
 case "\$1 \$2 \$3" in
     "workflow status"*) printf 'COMPLETED\n' ; exit 0 ;;
     "workflow run"*) printf 'started\n' ; exit 0 ;;
