@@ -9,7 +9,9 @@ tests/run.sh       # suites only
 
 `make test` also runs the Python quality gates for the skill scripts:
 `uvx ruff check`, `uvx ruff format --check`, and `uvx mypy` over
-`skills/autonomous-pdd/scripts` (the `uvx` tools download on a cold cache;
+the skills' `scripts/` directories (`skills/autonomous-pdd/scripts`,
+`skills/autonomous-pdd-spec-kit/scripts`, `skills/lint-markdown/scripts`; the
+`uvx` tools download on a cold cache;
 their caches live under the gitignored `.local/`). `make format` applies
 ruff's formatter. The test suites themselves stay hermetic.
 

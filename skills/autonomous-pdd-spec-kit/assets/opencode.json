@@ -1,0 +1,64 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "mistral": {
+      "apiKey": "{env:MISTRAL_API_KEY}"
+    }
+  },
+  "permission": {
+    "edit": [
+      { "resource": "*", "effect": "deny" },
+      { "resource": "*-review-*.md", "effect": "allow" },
+      { "resource": "review-*.md", "effect": "allow" }
+    ],
+    "shell": [
+      { "resource": "*", "effect": "deny" },
+      { "resource": "git status *", "effect": "allow" },
+      { "resource": "git diff *", "effect": "allow" },
+      { "resource": "git log *", "effect": "allow" },
+      { "resource": "git show *", "effect": "allow" },
+      { "resource": "git blame *", "effect": "allow" },
+      { "resource": "git rev-parse *", "effect": "allow" },
+      { "resource": "git ls-files *", "effect": "allow" },
+      { "resource": "git grep *", "effect": "allow" },
+      { "resource": "git cat-file *", "effect": "allow" },
+      { "resource": "git describe *", "effect": "allow" },
+      { "resource": "git shortlog *", "effect": "allow" },
+      { "resource": "git reflog *", "effect": "allow" },
+      { "resource": "git merge-base *", "effect": "allow" },
+      { "resource": "git worktree list *", "effect": "allow" },
+      { "resource": "git branch", "effect": "allow" },
+      { "resource": "git branch -a *", "effect": "allow" },
+      { "resource": "git branch -r *", "effect": "allow" },
+      { "resource": "git branch -v *", "effect": "allow" },
+      { "resource": "git branch --list *", "effect": "allow" },
+      { "resource": "git branch --show-current", "effect": "allow" },
+      { "resource": "git tag", "effect": "allow" },
+      { "resource": "git tag --list *", "effect": "allow" },
+      { "resource": "git tag -l *", "effect": "allow" },
+      { "resource": "git remote", "effect": "allow" },
+      { "resource": "git remote -v", "effect": "allow" },
+      { "resource": "git remote show *", "effect": "allow" },
+      { "resource": "git remote get-url *", "effect": "allow" },
+      { "resource": "git stash list *", "effect": "allow" },
+      { "resource": "git stash show *", "effect": "allow" },
+      { "resource": "git config --get *", "effect": "allow" },
+      { "resource": "git config --get-all *", "effect": "allow" },
+      { "resource": "git config --list *", "effect": "allow" },
+      { "resource": "git config -l *", "effect": "allow" }
+    ],
+    "read": [
+      { "resource": "*", "effect": "allow" },
+      { "resource": "*.env", "effect": "deny" },
+      { "resource": "*.env.*", "effect": "deny" }
+    ],
+    "glob": [{ "resource": "*", "effect": "allow" }],
+    "grep": [{ "resource": "*", "effect": "allow" }],
+    "webfetch": [{ "resource": "*", "effect": "deny" }],
+    "websearch": [{ "resource": "*", "effect": "deny" }],
+    "external_directory": [{ "resource": "*", "effect": "deny" }],
+    "subagent": [{ "resource": "*", "effect": "deny" }],
+    "execute": [{ "resource": "*", "effect": "deny" }],
+    "question": [{ "resource": "*", "effect": "deny" }]
+  }
+}

@@ -1,0 +1,93 @@
+# Baked Vibe tool policy for the autonomous-pdd-spec-kit skill.
+#
+# The container entrypoint copies this file to {checkout}/.vibe/config.toml,
+# so every `vibe -p` step dispatched by the workflow engine runs under it.
+# There are no per-agent model aliases here: the workflow's vibe adapter
+# ignores the workflow `model` setting and uses Vibe's active model.
+
+log_level = "DEBUG"
+
+skill_paths = ["/opt/skills"]
+
+# Effective tool policy, identical to the autonomous-pdd skill's: the agent
+# session is the only enforcement point inside the container, so this block
+# keeps the dangerous git and shell operations blocked for every step. The
+# container is the trust boundary; publishing stays on the host.
+[tools.read_file]
+permission = "always"
+outside_workdir = "deny"
+
+[tools.write_file]
+permission = "always"
+outside_workdir = "deny"
+
+[tools.edit]
+permission = "always"
+outside_workdir = "deny"
+
+[tools.skill]
+permission = "always"
+
+[tools.todo]
+permission = "always"
+
+[tools.agents_spawn]
+permission = "always"
+
+[tools.bash]
+permission = "always"
+denylist = [
+  # remote operations and branch changes belong to the human on the host
+  "git push",
+  "git fetch",
+  "git pull",
+  "git remote",
+  "git clone",
+  "git branch",
+  "git checkout",
+  "git switch",
+  "git worktree",
+  "git tag",
+  # history-destroying or history-rewriting commands
+  "git reset",
+  "git rebase",
+  "git merge",
+  "git clean",
+  "git restore",
+  "git stash",
+  "git cherry-pick",
+  "git revert",
+  "git am",
+  "git apply",
+  "git rm",
+  "git commit --amend",
+  # directory-escape forms; the shell must stay in the working directory
+  "git -C",
+  "git --git-dir",
+  "git --work-tree",
+  "cd",
+  "pushd",
+  # destructive shell commands
+  "rm",
+  "rmdir",
+  "shred",
+  "dd",
+  "mkfs",
+  "fdisk",
+  "mount",
+  "umount",
+  "chmod",
+  "chown",
+  "chgrp",
+  "sudo",
+  "su",
+  "kill",
+  "pkill",
+  "reboot",
+  "shutdown",
+  "systemctl",
+  "service",
+  # file slicing belongs to read_file (offset/limit), not the shell
+  "sed",
+  "awk",
+]

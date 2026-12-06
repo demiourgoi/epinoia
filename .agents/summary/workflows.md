@@ -112,7 +112,7 @@ flowchart TD
     K -->|yes| M[exit 1]
 ```
 
-`make test` first runs the Python quality gates over `skills/autonomous-pdd/scripts` (`uvx ruff check`, `uvx ruff format --check`, `uvx mypy --python-version 3.11`), then the hermetic suites. Hermetic suites must not touch the network, spend tokens, or write outside `.local/`. Live suites run real opencode or Docker sessions and are gated behind `--e2e`.
+`make test` first runs the Python quality gates over every `PYTHON_SCRIPTS` directory (`uvx ruff check`, `uvx ruff format --check`, and `uvx mypy --python-version 3.11` run once per scripts directory), then the hermetic suites. Hermetic suites must not touch the network, spend tokens, or write outside `.local/`. Live suites run real opencode or Docker sessions and are gated behind `--e2e`.
 
 The autonomous-pdd live suite additionally requires Docker, a mode-600 `~/.mistral_key`, and `timeout`; it builds the image, runs the SOP scripts against a fixture repository, launches a real Manager container, and checks the artifacts, commits, verdicts, and run export. `E2E_TIMEOUT_SECS` bounds the session (default 3600) and `E2E_KEEP_CONTAINER=0` removes the container afterwards.
 
@@ -235,3 +235,51 @@ The Manager also bounds each subagent's context instead of letting one context s
 - Do not re-run `create_project.py` or `scaffold_pdd.py`.
 - If the run directory is missing or drifted, re-run `gen_container_config.py` first.
 - When the run ends, push from the host with the commands the launcher printed and open the PR from `## PR summary` in `summary.md`.
+
+## 10. Run PDD unattended on a spec-kit workflow (autonomous-pdd-spec-kit)
+
+The `autonomous-pdd-spec-kit` skill replaces the Manager session with a
+spec-kit workflow run inside the same container pattern. The host-side SOP is
+the sibling skill's with two differences: step 1 runs the sibling's
+`create_project.py` unchanged, and step 2's scaffold also writes the
+`run-context.md` contract (parameters, artifact layout, commit grammar,
+verdict contract, unattended preamble) that every step prompt tells its agent
+to read. The run directory holds only `params.json`; the workflow, personas,
+and harness tool policies are baked into the image.
+
+Order of operations:
+
+1. `setup.py` verifies the sibling skill, installs this skill, and builds
+   `autonomous-pdd-spec-kit:latest` `FROM autonomous-pdd:latest` (the base
+   image must exist first).
+2. The Dockerfile pins `specify-cli` (`ARG SPECIFY_CLI_VERSION`), bakes the
+   workflow package, personas, entrypoint, and harness configs, and builds a
+   template spec-kit project (`specify init --integration vibe`, opencode
+   multi-install with `--configure-ignore-file`, `specify workflow add
+   --dev`) at `/opt/specify-template`, so the run needs no catalogs.
+3. The entrypoint `run_workflow.py` copies the template `.specify/` into the
+   checkout when missing, writes the Vibe tool policy to `.vibe/config.toml`
+   and the opencode reviewer permissions to `.opencode/opencode.json`,
+   appends `.specify/`, `.vibe/`, and `.opencode/` to `.git/info/exclude`
+   (local-only), and starts `specify workflow run autonomous-pdd-spec-kit`,
+   or resumes the saved run id when the persisted run is paused or failed.
+
+The workflow phases mirror section 9.3's shape: intake and design prompts on
+`vibe`, then three bounded review loops (`do-while` steps) — design review,
+per-step code review inside the implementation loop, final review — with the
+review steps on `opencode` (model from `reviewer_model`), verdicts captured
+as a final `VERDICT: READY`/`VERDICT: BLOCKED` line, and rebuttal steps on
+`vibe` conditioned on a non-READY verdict. Loop conditions are safe-biased
+(a truncated or timed-out capture can never read as READY) and compare the
+round number, derived from the review artifacts on disk, against the
+`max_*_review_rounds` inputs, so the caps hold across resumes; an exhausted
+budget appends a `PDD summary update` note to `summary.md` and proceeds. The
+implementation loop ends when the coder step's captured output ends with
+`DONE`; an optional `gate` step before the final review (input
+`enable_final_gate`) resumes headless with
+`specify workflow resume <run_id> --input final_gate_verdict=approve`.
+
+Context hygiene is structural: every step is a fresh CLI invocation, so there
+are no respawn limits and no in-context state; the contract is
+`run-context.md` plus the PDD artifacts plus `git log`, with idempotent
+commits (exact-message check) absorbing the engine's at-least-once resume.

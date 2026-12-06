@@ -24,9 +24,9 @@ If this page doesn't answer your question, open [`.agents/summary/index.md`](.ag
 
 <!-- tags: overview, stack -->
 
-- **What**: `epinoia` is demiourgoi's internal development toolkit. It ships reusable **agent skills** and **agent configurations** for opencode and Mistral Vibe, orchestrates read-only reviews of Prompt-Driven Development (PDD) artifacts, runs PDD fully unattended in a Docker container (`autonomous-pdd`), and includes **aletheia**, a Python MCP server for asynchronous change review.
+- **What**: `epinoia` is demiourgoi's internal development toolkit. It ships reusable **agent skills** and **agent configurations** for opencode and Mistral Vibe, orchestrates read-only reviews of Prompt-Driven Development (PDD) artifacts, runs PDD fully unattended in a Docker container (`autonomous-pdd`) or on a spec-kit workflow (`autonomous-pdd-spec-kit`), and includes **aletheia**, a Python MCP server for asynchronous change review.
 - **Two skill trees**: `skills/` holds distributable artifacts copied into target projects by `make install`; `.agents/skills/` holds development-only skills that are never installed elsewhere.
-- **Stack**: Bash for `ponytail-review-pdd`, Python 3.11+ standard library for `autonomous-pdd`, Markdown for skills/agents/docs, JSON for opencode permissions, TOML for Vibe configuration, Docker for the unattended PDD image, `Makefile` for tasks, `uvx` for compliance, validation, and Python gates. The `aletheia/` subproject is a Python 3.14 package (FastMCP, `uv.lock`) with a committed React GUI bundle.
+- **Stack**: Bash for `ponytail-review-pdd`, Python 3.11+ standard library for `autonomous-pdd` and `autonomous-pdd-spec-kit`, Markdown for skills/agents/docs, JSON for opencode permissions, TOML for Vibe configuration, Docker for the unattended PDD image, `Makefile` for tasks, `uvx` for compliance, validation, and Python gates. The `aletheia/` subproject is a Python 3.14 package (FastMCP, `uv.lock`) with a committed React GUI bundle.
 - **License/compliance**: original content is MIT; bundled third-party content keeps upstream licenses and is tracked in `THIRD-PARTY-NOTICES.md`, `REUSE.toml`, and per-directory `LICENSE` sidecars.
 
 See: [`.agents/summary/codebase_info.md`](.agents/summary/codebase_info.md), [`.agents/summary/dependencies.md`](.agents/summary/dependencies.md).
@@ -55,6 +55,7 @@ graph TB
     SK --> PR[ponytail-review]
     SK --> PRP[ponytail-review-pdd<br>run-review.sh + compute-diff.sh]
     SK --> AP[autonomous-pdd<br>scripts/ + Dockerfile + harness/]
+    SK --> APK[autonomous-pdd-spec-kit<br>workflow/ + personas/ + scripts/]
     AS --> ASA[agent-sop-author]
     AS --> UTN[update-third-party-notices]
 ```
@@ -70,10 +71,12 @@ See: [`.agents/summary/components.md`](.agents/summary/components.md).
 
 <!-- tags: entry-points -->
 
-- **`Makefile`** — `install` copies artifacts into a target project; `test` runs the Python gates and hermetic suites; `test-e2e` adds live suites; `lint`, `format`, and `typecheck` cover the autonomous-pdd scripts.
+- **`Makefile`** — `install` copies artifacts into a target project; `test` runs the Python gates and hermetic suites; `test-e2e` adds live suites; `lint`, `format`, and `typecheck` cover the skills' Python scripts.
 - **`skills/autonomous-pdd/scripts/setup.py`** — installs the skill and Vibe templates, then builds the `autonomous-pdd` image.
 - **`skills/autonomous-pdd/scripts/create_project.py`**, **`scaffold_pdd.py`**, **`gen_container_config.py`**, **`launch_container.py`** — the host-side SOP steps (checkout, scaffold, run config, launch).
 - **`skills/autonomous-pdd/scripts/run_manager.py`** — container entrypoint that starts the Vibe Manager session.
+- **`skills/autonomous-pdd-spec-kit/workflow/workflow.yml`** — the spec-kit workflow that replaces the Manager session: bounded review loops with coder steps on Vibe, reviewer steps on opencode, verdict-driven branching, and an optional human gate.
+- **`skills/autonomous-pdd-spec-kit/scripts/run_workflow.py`** — container entrypoint that prepares the spec-kit project in the checkout and starts or resumes the workflow run.
 - **`skills/autonomous-pdd/scripts/verdict.py`** — deterministic `ship`/`fix` review-approval parser.
 - **`skills/autonomous-pdd/assets/Dockerfile`** — the image recipe; `ARG VIBE_VERSION` is the single Vibe pin.
 - **`skills/ponytail-review-pdd/scripts/run-review.sh`** — validates a review request, computes code diffs, picks the next `rev{J}`, builds the prompt, and runs `opencode run --agent ponytail-review-readonly`.
