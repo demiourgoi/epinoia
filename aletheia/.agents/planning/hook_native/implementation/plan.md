@@ -25,7 +25,7 @@ ship verdict).
 Deletions happen early: the MCP layer, `setup.py`, and the edit engine
 go in Step 1, so no later step builds on removed code.
 
-**Step 1: Core rework — session-keyed review service, roots, web API**
+## Step 1: Core rework — session-keyed review service, roots, web API
 
 Objective: the review core and REST API speak root-session ids. Move
 `git_root`/`contains` into `review/roots.py`; delete `server/`,
@@ -44,7 +44,7 @@ adapted to the session parameter.
 Demo: `make -C aletheia check && make -C aletheia test` green with the
 MCP layer gone; `uv.lock` updated (fastmcp/tomlkit out).
 
-**Step 2: Standalone daemon server and the lean launcher**
+## Step 2: Standalone daemon server and the lean launcher
 
 Objective: `aletheia serve` runs the Starlette app in the foreground,
 binds port 0, discovers the port, and atomically writes
@@ -62,7 +62,7 @@ serve command smoke (bind, health, port file).
 Demo: `uv run aletheia serve &` then a health check through the port
 file; kill it, rerun a launcher call, and see the file rewritten.
 
-**Step 3: The four hook entry points and the CLI**
+## Step 3: The four hook entry points and the CLI
 
 Objective: `hooks/payload.py` (stdin JSON, root session, edited path),
 `hooks/record.py` (trusted-root refusal, record POST), `hooks/notify.py`
@@ -81,7 +81,7 @@ content.
 Demo: pipe sample Vibe payloads into each `hook-*` command against a
 running server and observe the JSON responses.
 
-**Step 4: The plugin (manifest, hooks.toml, `aletheia plugin`)**
+## Step 4: The plugin (manifest, hooks.toml, `aletheia plugin`)
 
 Objective: `aletheia_mcp/plugin/{plugin.json,ai.mistral.vibe/hooks.toml}`
 shipped in the wheel, with the four hooks as bare `uvx --from
@@ -99,7 +99,7 @@ required fields.
 Demo: run `aletheia plugin` in a scratch git project and inspect
 `.vibe/plugins/aletheia/`.
 
-**Step 5: Web UI session support and unchanged-entry policy**
+## Step 5: Web UI session support and unchanged-entry policy
 
 Objective: the GUI reads `session` from `/review?session=...` and
 passes it to every API call; entries with `changed == false` render as
@@ -112,7 +112,7 @@ Tests: none beyond the build (GUI behavior is smoke-tested manually
 and documented in the README).
 Demo: `make -C aletheia webui` builds; the committed `dist` updates.
 
-**Step 6: Publish target, developer guide, README, knowledge base**
+## Step 6: Publish target, developer guide, README, knowledge base
 
 Objective: root `Makefile` gains a `publish` target (build + upload the
 aletheia wheel via `uv`), `DEVELOPER_GUIDE.md` documents it
