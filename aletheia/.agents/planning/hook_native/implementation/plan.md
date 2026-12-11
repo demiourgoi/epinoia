@@ -1,8 +1,8 @@
 # Implementation plan: hook-native Aletheia
 
 - [x] Step 1: Core rework — session-keyed review service, roots, web API
-- [ ] Step 2: Standalone daemon server and the lean launcher
-- [ ] Step 3: The four hook entry points and the CLI
+- [x] Step 2: Standalone daemon server and the lean launcher
+- [x] Step 3: The four hook entry points and the CLI
 - [ ] Step 4: The plugin (manifest, hooks.toml, `aletheia plugin`)
 - [ ] Step 5: Web UI session support and unchanged-entry policy
 - [ ] Step 6: Publish target, developer guide, README, knowledge base
@@ -82,6 +82,27 @@ serve command smoke (bind, health, port file).
 Demo: `uv run aletheia serve &` then a health check through the port
 file; kill it, rerun a launcher call, and see the file rewritten.
 
+### Implementation notes
+
+The standalone server itself moved into step 1 (see its notes), so
+this step shipped the launcher and the shared real-server test fixture
+(`tests/integration/server_utils.py`, exposed as a conftest fixture).
+One design refinement: Python's `Popen(start_new_session=True)` calls
+`setsid(2)` directly, so no shell or `perl` one-liner is needed — the
+docs' shell tricks are for shell commands, not for a Python spawner.
+The launcher reads its wait bound at call time (a function-default
+binding would have frozen it in tests). Lesson recorded: the hook
+tests must set `ALETHEIA_PORT_FILE` in the *test process* too — the
+subprocess env alone sent the in-process hooks to the real
+`~/.aletheia_port` (which made a 20-second wait and could have
+touched a developer's machine state).
+
+Ponytail review (step 2): clean. The lock file is never deleted
+(deleting it would hand two processes two different "exclusive"
+locks), stale port files are only ever replaced by a healthy winner,
+and every failure path returns `None` for the caller to fail open.
+`Verdict: Ship.` — round 1/1.
+
 ## Step 3: The four hook entry points and the CLI
 
 Objective: `hooks/payload.py` (stdin JSON, root session, edited path),
@@ -100,6 +121,26 @@ Tests: payload resolution; each hook against a loopback fake server
 content.
 Demo: pipe sample Vibe payloads into each `hook-*` command against a
 running server and observe the JSON responses.
+
+### Implementation notes
+
+Deviations: `hooks/http.py` was split out of the individual hooks —
+every hook needed the same one-shot urllib JSON call, and a shared
+helper keeps the fail-open `None`-on-failure contract in one place.
+Path resolution moved into `payload.resolved_edited_path`: the
+recorder and the cleanup hook must send the same spelling of the file
+(the store is keyed by resolved path), and the server resolves
+relative paths against *its* cwd, not the hook's. `aletheia setup`
+and `--legacy-hook` were deleted with their module in step 1.
+
+Ponytail review (step 3): two findings, both fixed inline. (1) The
+cleanup DELETE originally sent the raw `tool_input` path while the
+recorder sent the resolved absolute path — a relative edit would have
+left the phantom baseline behind; fixed by the shared resolver above.
+(2) The deny reason needed the review URL and the "earlier turn"
+phrasing in the same string as the file list, because it may be the
+only injection the retry turn gets. `Verdict: Ship.` after the fixes —
+round 1/1.
 
 ## Step 4: The plugin (manifest, hooks.toml, `aletheia plugin`)
 
