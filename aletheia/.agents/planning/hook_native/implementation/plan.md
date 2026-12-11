@@ -44,7 +44,7 @@ adapted to the session parameter.
 Demo: `make -C aletheia check && make -C aletheia test` green with the
 MCP layer gone; `uv.lock` updated (fastmcp/tomlkit out).
 
-### Implementation notes
+### Implementation notes (1)
 
 Deviations: the standalone `aletheia serve` (port 0 + machine-wide port
 file via the new stdlib-only `ports.py`) moved into this step, one
@@ -82,7 +82,7 @@ serve command smoke (bind, health, port file).
 Demo: `uv run aletheia serve &` then a health check through the port
 file; kill it, rerun a launcher call, and see the file rewritten.
 
-### Implementation notes
+### Implementation notes (2)
 
 The standalone server itself moved into step 1 (see its notes), so
 this step shipped the launcher and the shared real-server test fixture
@@ -122,7 +122,7 @@ content.
 Demo: pipe sample Vibe payloads into each `hook-*` command against a
 running server and observe the JSON responses.
 
-### Implementation notes
+### Implementation notes (3)
 
 Deviations: `hooks/http.py` was split out of the individual hooks —
 every hook needed the same one-shot urllib JSON call, and a shared
