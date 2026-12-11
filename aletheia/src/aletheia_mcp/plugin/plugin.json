@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "aletheia",
+  "version": "0.2.0",
+  "description": "Asynchronous change review for the Vibe CLI: the agent's built-in edits are baselined, the user reviews live diffs in a local web GUI, and rejections reach the agent as turn feedback.",
+  "author": {
+    "name": "demiourgoi",
+    "url": "https://github.com/demiourgoi"
+  },
+  "license": "MIT",
+  "keywords": ["code-review", "diff", "approval"],
+  "extensions": {
+    "ai.mistral.vibe": {
+      "schemaVersion": 1
+    }
+  }
+}

@@ -1,0 +1,30 @@
+# Aletheia's Vibe hooks. Every command is a bare PATH executable
+# (`uvx`), because a plugin's paths must stay inside the plugin and no
+# install step beyond `uv` should be needed. All hooks stay
+# non-strict: a broken review side-channel must never block an edit.
+
+[[hooks]]
+name = "record-baseline"
+type = "pre_tool"
+match = "re:edit|write_file"
+command = "uvx --from epinoia-aletheia aletheia hook-record"
+description = "Baseline the file a built-in edit is about to change."
+
+[[hooks]]
+name = "notify-review"
+type = "post_tool"
+match = "re:edit|write_file"
+command = "uvx --from epinoia-aletheia aletheia hook-notify"
+description = "Clean up failed edits and show the review URL once per turn."
+
+[[hooks]]
+name = "review-feedback"
+type = "post_agent"
+command = "uvx --from epinoia-aletheia aletheia hook-review"
+description = "Deny the turn when the user rejected files in the review GUI."
+
+[[hooks]]
+name = "session-context"
+type = "session_start"
+command = "uvx --from epinoia-aletheia aletheia hook-context"
+description = "Tell the model its edits are tracked for review."

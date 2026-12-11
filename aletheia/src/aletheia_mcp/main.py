@@ -5,6 +5,8 @@ Vibe hook entry points (stdin payload in, JSON response on stdout,
 exit 0 — fail-open by contract).
 """
 
+from pathlib import Path
+
 from cyclopts import App
 
 from aletheia_mcp import __version__
@@ -54,6 +56,16 @@ def hook_context() -> None:
     from aletheia_mcp.hooks import session
 
     raise SystemExit(session.main())
+
+
+@app.command
+def plugin(directory: Path = Path(".")) -> None:
+    """Install the Aletheia Vibe plugin into the project's .vibe/plugins/."""
+    from aletheia_mcp.plugin_install import install_plugin
+
+    target = install_plugin(directory)
+    print(f"Installed the aletheia plugin ({target}).")
+    print("Commit it so the repository opts into Aletheia, then restart Vibe.")
 
 
 if __name__ == "__main__":  # pragma: no cover
