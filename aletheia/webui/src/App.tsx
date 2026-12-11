@@ -15,6 +15,11 @@ const kindLabels: Record<string, string> = {
 };
 
 export function App() {
+  // The root session id scopes every review on the shared server; the
+  // hook- and server-generated URLs always carry it as a query parameter.
+  const [session] = useState(
+    () => new URLSearchParams(window.location.search).get("session") ?? "",
+  );
   const [review, setReview] = useState<ReviewPayload | null>(null);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(0);
@@ -25,7 +30,7 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const payload = await fetchReview();
+      const payload = await fetchReview(session);
       setReview(payload);
       setError("");
       // Keep unsaved edits alive across refreshes: only remount the diff
@@ -51,7 +56,7 @@ export function App() {
     } catch (cause) {
       setError(String(cause instanceof Error ? cause.message : cause));
     }
-  }, [selected]);
+  }, [selected, session]);
 
   useEffect(() => {
     void refresh();
@@ -83,6 +88,12 @@ export function App() {
   const file = review?.files[selected];
   const draft = file ? drafts[file.path] : undefined;
   const allPaths = review ? review.files.map((f) => f.path) : [];
+  // Unchanged-since-baseline entries are ignorable: rejecting one would
+  // just rewrite identical content, so reject only ever targets files
+  // that actually drifted.
+  const changedPaths = review
+    ? review.files.filter((f) => f.changed).map((f) => f.path)
+    : [];
 
   return (
     <main className="page">
@@ -94,16 +105,16 @@ export function App() {
         <button disabled={busy} onClick={() => void refresh()}>Refresh</button>
         <button
           disabled={busy || allPaths.length === 0}
-          onClick={() => void act(() => removeFromBaseline(allPaths))}
+          onClick={() => void act(() => removeFromBaseline(session, allPaths))}
         >
           Approve all
         </button>
         <button
           className="danger"
-          disabled={busy || allPaths.length === 0}
-          onClick={() => void act(() => rollback(allPaths))}
+          disabled={busy || changedPaths.length === 0}
+          onClick={() => void act(() => rollback(session, changedPaths))}
         >
-          Reject all
+          Reject changed
         </button>
       </header>
       <p>
@@ -112,11 +123,17 @@ export function App() {
         pane is editable: tweak the proposal and "Save edit" writes your
         version to the working directory.
       </p>
+      {!session && (
+        <p className="error">
+          No session in the URL. Open the review link the agent or the
+          Aletheia message showed you — it carries the session parameter.
+        </p>
+      )}
       {error && <p className="error">{error}</p>}
       {review && review.files.length === 0 && (
         <p className="empty">
-          Nothing is under review. The agent records files into the
-          baseline before editing them — the list here refreshes live.
+          Nothing is under review. The agent's edits are recorded into the
+          baseline automatically — the list here refreshes live.
         </p>
       )}
       <div className="layout">
@@ -142,22 +159,38 @@ export function App() {
         {file && (
           <section className="detail">
             <div className="detail-actions">
-              <button disabled={busy} onClick={() => void act(() => removeFromBaseline([file.path]))}>
+              <button disabled={busy} onClick={() => void act(() => removeFromBaseline(session, [file.path]))}>
                 Approve
               </button>
-              <button className="danger" disabled={busy} onClick={() => void act(() => rollback([file.path]))}>
+              <button
+                className="danger"
+                disabled={busy || !file.changed}
+                title={
+                  file.changed
+                    ? undefined
+                    : "The file matches its baseline; there is nothing to reject."
+                }
+                onClick={() => void act(() => rollback(session, [file.path]))}
+              >
                 Reject
               </button>
               <button
                 disabled={busy || draft === undefined}
                 onClick={() =>
-                  void act(() => saveContent(file.path, draft as string), file.path)
+                  void act(() => saveContent(session, file.path, draft as string), file.path)
                 }
               >
                 Save edit
               </button>
               {draft !== undefined && <span className="pending-edit">unsaved edit</span>}
             </div>
+            {!file.changed && (
+              <p className="empty">
+                This file matches its recorded baseline — the edit it was
+                recorded for never landed (for example the tool failed or
+                the approval was denied). There is nothing to review.
+              </p>
+            )}
             <DiffPane
               key={`${file.path}:${renderTick}`}
               baseline={file.baseline}
