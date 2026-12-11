@@ -44,6 +44,14 @@ class SessionReview:
 class ReviewService:
     """Coordinates per-session baselines and live diffs."""
 
+    # Sessions whose review ended (empty store, no pending rejections) are
+    # pruned when the map grows past this bound: the server is a long-lived
+    # daemon serving every session on the machine, so an only-growing map is
+    # a slow leak, and a dead session is indistinguishable from one that
+    # never comes back.
+
+    MAX_IDLE_SESSIONS = 64
+
     def __init__(self) -> None:
         self._sessions: dict[str, SessionReview] = {}
         self._lock = threading.Lock()
@@ -51,6 +59,14 @@ class ReviewService:
     def _session(self, session_id: str) -> SessionReview:
         _require_session(session_id)
         with self._lock:
+            if len(self._sessions) >= self.MAX_IDLE_SESSIONS:
+                ended = [
+                    key
+                    for key, session in self._sessions.items()
+                    if len(session.baselines) == 0 and not session.pending_rejections
+                ]
+                for key in ended:
+                    del self._sessions[key]
             return self._sessions.setdefault(session_id, SessionReview())
 
     def baseline(self, session_id: str) -> BaselineStore:

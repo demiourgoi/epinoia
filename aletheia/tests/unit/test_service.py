@@ -282,3 +282,17 @@ def test_notify_is_per_session(service: ReviewService, tmp_path: Path) -> None:
     service.record_baseline("session-a", ["a.py"])
     assert service.should_notify("session-a") is True
     assert service.should_notify("session-b") is False
+
+
+def test_ended_sessions_are_pruned(service: ReviewService, tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("x\n")
+    # A live session under review must survive the pruning sweep.
+    service.record_baseline("live-session", ["a.py"])
+    for index in range(ReviewService.MAX_IDLE_SESSIONS):
+        service.record_baseline(f"ended-{index}", ["a.py"])
+        service.remove_from_baseline(f"ended-{index}", ["a.py"])
+    # The sweep ran on the last creation: the ended sessions are gone,
+    # the live one (baselines present) is kept.
+    assert "ended-0" not in service._sessions
+    assert "live-session" in service._sessions
+    assert service.get_change_status("live-session")["files_in_baseline"] == 1

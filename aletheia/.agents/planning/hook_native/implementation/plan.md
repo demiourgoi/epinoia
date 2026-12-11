@@ -147,3 +147,10 @@ Tests: `make test` (repo gates) plus `make -C aletheia check test`;
 lint-markdown on every changed Markdown file.
 Demo: `make -n publish` shows the right commands; the knowledge base
 describes hooks, not MCP tools.
+
+Ponytail review (step 1): one finding — the session map only grows
+(a long-lived daemon serving every machine session leaks a little per
+ended session). Fixed: sessions with an empty store and no pending
+rejections are pruned when the map passes 64 entries; a live session
+(baselines present) never is. `Verdict: Ship.` after the fix; recorded
+as the step's review round 1/1.
