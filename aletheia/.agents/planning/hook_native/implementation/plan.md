@@ -1,0 +1,129 @@
+# Implementation plan: hook-native Aletheia
+
+- [ ] Step 1: Core rework — session-keyed review service, roots, web API
+- [ ] Step 2: Standalone daemon server and the lean launcher
+- [ ] Step 3: The four hook entry points and the CLI
+- [ ] Step 4: The plugin (manifest, hooks.toml, `aletheia plugin`)
+- [ ] Step 5: Web UI session support and unchanged-entry policy
+- [ ] Step 6: Publish target, developer guide, README, knowledge base
+
+## Working agreements
+
+Proceed step by step:
+
+- After each step, ask me for confirmation before completing it
+- When completing a step, add an "Implementation notes" subsection to its section in the plan, summarizing what we did, focusing on deviations from the plan, why we made them, and implications for subsequent steps
+
+This project runs unattended: the "ask me for confirmation" rule is
+satisfied by the executing agent self-confirming each step against its
+acceptance criteria (`make -C aletheia check` and `make -C aletheia
+test` green, plus the step's own demo) and recording the
+"Implementation notes" subsection here. Each step ends in its own
+commit, reviewed with the ponytail checklist (max 3 rounds, stop at a
+ship verdict).
+
+Deletions happen early: the MCP layer, `setup.py`, and the edit engine
+go in Step 1, so no later step builds on removed code.
+
+**Step 1: Core rework — session-keyed review service, roots, web API**
+
+Objective: the review core and REST API speak root-session ids. Move
+`git_root`/`contains` into `review/roots.py`; delete `server/`,
+`setup.py`, `review/editing.py`'s edit operations, `EditFailedError`,
+and their tests; rework `ReviewService` into a dispatcher keyed by
+root session (store, trusted root, notify flag, pending rejections);
+thread `?session=` through every web route and add `/api/health`,
+`POST /api/notify`, `POST /api/rejections/take`.
+Guidance: keep `baselines.py`, `diffs.py`, `disk.py` untouched;
+`LoopbackGuard` keeps covering every POST/DELETE route; the service
+enforces containment against the recorded root on every record.
+Tests: service session keying and isolation, notify-once logic,
+rejection pop, containment; web API session scoping, health, notify
+(`notify` false on an empty store), rejection take; existing core tests
+adapted to the session parameter.
+Demo: `make -C aletheia check && make -C aletheia test` green with the
+MCP layer gone; `uv.lock` updated (fastmcp/tomlkit out).
+
+**Step 2: Standalone daemon server and the lean launcher**
+
+Objective: `aletheia serve` runs the Starlette app in the foreground,
+binds port 0, discovers the port, and atomically writes
+`~/.aletheia_port`; the stdlib-only launcher (`hooks/launcher.py`)
+health-checks the port file and, under `flock` on
+`~/.aletheia_port.lock`, re-checks and relaunches the daemon detached
+(`setsid` on Linux, the `perl -MPOSIX` one-liner on macOS, Windows
+refused with a message).
+Guidance: `web/server.py` is rewritten in place; the launcher must
+import nothing beyond the stdlib (D9) and must never block the caller
+on failure (fail-open); make the launch command injectable for tests.
+Tests: port-file write; launcher behavior for missing file, dead
+server, race (two launchers, one stub server), stale-file overwrite;
+serve command smoke (bind, health, port file).
+Demo: `uv run aletheia serve &` then a health check through the port
+file; kill it, rerun a launcher call, and see the file rewritten.
+
+**Step 3: The four hook entry points and the CLI**
+
+Objective: `hooks/payload.py` (stdin JSON, root session, edited path),
+`hooks/record.py` (trusted-root refusal, record POST), `hooks/notify.py`
+(failure cleanup DELETE, notify POST, debounced `system_message`),
+`hooks/review.py` (rejection take, deny with the self-contained reason),
+`hooks/session.py` (static context line); CLI subcommands `serve`,
+`hook-record`, `hook-notify`, `hook-review`, `hook-context`, `plugin`;
+delete `setup` and the legacy hook.
+Guidance: every hook catches its own exceptions, writes stderr, exits
+0 (fail-open); the deny reason must name the rejected files, the
+on-disk rollback, the review URL, and the earlier-turn phrasing; the
+context line is static text, no HTTP call.
+Tests: payload resolution; each hook against a loopback fake server
+(success, failure, server-down); CLI command wiring; deny reason
+content.
+Demo: pipe sample Vibe payloads into each `hook-*` command against a
+running server and observe the JSON responses.
+
+**Step 4: The plugin (manifest, hooks.toml, `aletheia plugin`)**
+
+Objective: `aletheia_mcp/plugin/{plugin.json,ai.mistral.vibe/hooks.toml}`
+shipped in the wheel, with the four hooks as bare `uvx --from
+epinoia-aletheia aletheia <hook>` commands; `aletheia plugin
+[directory]` copies it into the project's
+`.vibe/plugins/aletheia/`, idempotently, refusing a foreign same-named
+plugin.
+Guidance: the manifest's `$schema` must be exactly the Agent Plugins
+1.0 URL and the name `aletheia` is a valid unreserved name; all hook
+commands are bare executables (plugin paths must stay inside the
+plugin); no hook sets `strict`.
+Tests: plugin files land in the wheel; copy is idempotent and refuses
+foreign targets; manifest and hooks.toml parse (json/tomllib) with the
+required fields.
+Demo: run `aletheia plugin` in a scratch git project and inspect
+`.vibe/plugins/aletheia/`.
+
+**Step 5: Web UI session support and unchanged-entry policy**
+
+Objective: the GUI reads `session` from `/review?session=...` and
+passes it to every API call; entries with `changed == false` render as
+ignorable (no reject offered); rebuild and commit the bundle.
+Guidance: keep the diff/merge view untouched; the session param
+defaults to absent for direct visits (the API then sees no session —
+the GUI must pass whatever it was given, including empty); disable the
+reject (and edit) affordances for unchanged entries with a short hint.
+Tests: none beyond the build (GUI behavior is smoke-tested manually
+and documented in the README).
+Demo: `make -C aletheia webui` builds; the committed `dist` updates.
+
+**Step 6: Publish target, developer guide, README, knowledge base**
+
+Objective: root `Makefile` gains a `publish` target (build + upload the
+aletheia wheel via `uv`), `DEVELOPER_GUIDE.md` documents it
+(credentials, version bump, trusted publishing), the aletheia README
+and docs describe the hook-native flow, and the codebase-summary skill
+regenerates `aletheia/.agents/summary` (and the root AGENTS.md aletheia
+rows) to match the post-change tree.
+Guidance: the publish target must not run as part of `make test`; the
+README's install section becomes the plugin copy; version bump to
+0.2.0 happens here.
+Tests: `make test` (repo gates) plus `make -C aletheia check test`;
+lint-markdown on every changed Markdown file.
+Demo: `make -n publish` shows the right commands; the knowledge base
+describes hooks, not MCP tools.
