@@ -97,11 +97,11 @@ needed. Deleting it is what turns this from a proposal into a large net
 deletion: the whole MCP layer (`server/`, the `edit` tool in
 `review/editing.py`, most of `setup.py`, and their tests) goes away. What is
 lost is the agent-side `get_change_status` poll — the model's channel for
-learning the user rejected a file. We accept chat-based feedback, as in
-Zed: the user reviews in the GUI and tells the agent in the conversation.
-If that proves too weak in practice, a `pre_llm`/`post_llm` hook that
-injects pending rejections as context can be added later without
-reinstroducing an MCP server (open decision O1).
+learning the user rejected a file. We accept chat-based feedback as the
+baseline, as in Zed: the user reviews in the GUI and tells the agent in
+the conversation. The automatic channel back to the model is the
+`post_agent` hook of decision D11 — which keeps this decision true: no
+MCP server is reinstroduced for feedback.
 
 **D6 — Baselines are keyed by the root session id, not by session id.**
 The hook payload carries `session_id` *and* `parent_session_id`, and every
@@ -145,6 +145,45 @@ Out-of-tree paths are refused rather than silently untracked. Vibe enforces
 its own filesystem safety, so this is parity, not security — but without it
 a `cd`-relative edit outside the repo would silently bypass review.
 
+**D11 — Rejection feedback is delivered by a `post_agent` hook with
+`decision: "deny"`.** (Resolves O1.)
+`post_agent` fires once at the end of every assistant turn with no pending
+tool calls, for the main agent and subagents alike. At turn end, the hook
+resolves the root session id exactly as the recorder does (D6) and asks the
+server for pending rejections; when there are any, it denies the turn and
+injects the rejection details — the rejected files, the fact that they were
+rolled back on disk, and the review URL — as the retry message. This gives
+the agent a fully automatic rejection channel with no MCP server, no
+polling, and a turn-granularity HTTP GET that respects the lean-hook rule
+(D9).
+
+Caveats folded into the design:
+
+- The retry cap is 3 per turn, shared across `post_agent`/`post_llm` hooks.
+  Convergent — each new rejection costs one retry of its own turn — so no
+  special handling, but the reason text must be self-contained since it may
+  be the only injection.
+- Timing skew: a rejection made while the agent is idle is delivered at the
+  *next* turn end, so the reason must say the rejection came from an earlier
+turn, phrased as review feedback rather than in the user's voice (it is
+  injected as a user message).
+- If the hook fails, Vibe accepts the answer with a warning — fail-open is
+  the right failure mode here.
+
+The `pre_llm`/`post_llm` alternative from the review is dropped: it fires
+per model call instead of per turn, and `post_agent`'s deny semantics are
+exactly "retry with this feedback".
+
+**D12 — Project plugin, invoked through `uvx`.** (Resolves O2.)
+A project plugin under `.vibe/plugins/` (Vibe loads project plugins only in
+trusted folders, matching Aletheia's trust model) keeps the review
+workflow per-repository — you opt a project into Aletheia by committing the
+plugin, and teammates get it from the checkout. The hook command is
+`uvx --from epinoia-aletheia aletheia <hook>` rather than a console script
+on PATH: it needs no install step beyond `uv`, pins nothing to the user's
+environment, and follows the D8 constraint that the plugin never depends on
+absolute paths. The PyPI distribution name stays `epinoia-aletheia`.
+
 ## Verified facts the decisions rest on
 
 - **One port:** confirmed — one Starlette app (`web/app.py`) serves the GUI
@@ -158,6 +197,34 @@ a `cd`-relative edit outside the repo would silently bypass review.
   short names, but hooks see full names like `file_system.edit`; the
   pattern is verified against a live `/hooks` listing before shipping.
 
+## Scope additions
+
+- A `make` target (repo root `Makefile`) that publishes the Aletheia wheel
+to PyPI, so `uvx --from epinoia-aletheia` (D12) resolves to a fresh
+release without manual packaging steps.
+- Instructions for running that publish target in `DEVELOPER_GUIDE.md`
+(including what credentials/trusted publishing it assumes and the version
+bump), so the release path is documented where contributors already look.
+
+## Acceptance criteria
+
+- Aletheia works end to end through Vibe's built-in `edit`/`write_file`
+with no MCP server installed, no `disabled_tools`, and no `AGENTS.md`
+injection.
+- One review server per machine, discovered via the health-checked
+`~/.aletheia_port`; concurrent Vibe agents (parent + subagents, and two
+separate sessions) keep separate baselines via the root session id.
+- A rejection in the GUI reaches the agent as a retry turn within one turn
+of being made (D11).
+- The plugin loads in a trusted project and `/hooks` lists its three
+hooks (`pre_tool` recorder, `post_tool` notifier, `post_agent` rejection
+feedback).
+- The `publish` Makefile target builds and uploads the wheel, and the
+developer guide documents it.
+- After all code changes, the **codebase-summary skill from epinoia** is
+run to regenerate `aletheia/.agents/summary`, so the knowledge base matches
+the post-change tree rather than the MCP-era one.
+
 ## Expected shape of the result
 
 A large net deletion: the MCP layer, the replacement `edit` tool, most of
@@ -167,9 +234,4 @@ REST server, and baseline core stay.
 
 ## Open decisions
 
-- **O1 — Rejection feedback channel.** Default: chat-based, like Zed. If
-  too weak in practice, add a `pre_llm`/`post_llm` hook injecting pending
-  rejections.
-- **O2 — Plugin scope and distribution.** Project plugin
-  (`.vibe/plugins/`) vs user plugin (`~/.vibe/plugins/`); console script on
-  PATH vs `uvx` invocation.
+None. O1 is resolved by D11 and O2 by D12.
