@@ -4,7 +4,7 @@
 - [x] Step 2: Standalone daemon server and the lean launcher
 - [x] Step 3: The four hook entry points and the CLI
 - [x] Step 4: The plugin (manifest, hooks.toml, `aletheia plugin`)
-- [ ] Step 5: Web UI session support and unchanged-entry policy
+- [x] Step 5: Web UI session support and unchanged-entry policy
 - [ ] Step 6: Publish target, developer guide, README, knowledge base
 
 ## Working agreements
@@ -190,6 +190,22 @@ reject (and edit) affordances for unchanged entries with a short hint.
 Tests: none beyond the build (GUI behavior is smoke-tested manually
 and documented in the README).
 Demo: `make -C aletheia webui` builds; the committed `dist` updates.
+
+### Implementation notes (5)
+
+One refinement over the plan: the session-less visit is not just an
+API error waiting to happen — the GUI now explains that the review
+link (which always carries `session=`) is where the parameter comes
+from. "Reject all" became "Reject changed" and targets only the
+drifted files, so a phantom entry can never be swept into a rollback
+of identical content. Unchanged entries also get an inline
+explanation (the recorded edit never landed) instead of a silent
+disabled button. Bundle rebuilt and committed; `npm ci` clean.
+
+Ponytail review (step 5): clean — the diff/merge view is untouched,
+session threading is mechanical, and every action keeps the loopback
+JSON content type the `LoopbackGuard` requires. `Verdict: Ship.` —
+round 1/1.
 
 ## Step 6: Publish target, developer guide, README, knowledge base
 
