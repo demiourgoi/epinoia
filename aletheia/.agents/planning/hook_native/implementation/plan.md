@@ -1,6 +1,6 @@
 # Implementation plan: hook-native Aletheia
 
-- [ ] Step 1: Core rework — session-keyed review service, roots, web API
+- [x] Step 1: Core rework — session-keyed review service, roots, web API
 - [ ] Step 2: Standalone daemon server and the lean launcher
 - [ ] Step 3: The four hook entry points and the CLI
 - [ ] Step 4: The plugin (manifest, hooks.toml, `aletheia plugin`)
@@ -43,6 +43,26 @@ rejection pop, containment; web API session scoping, health, notify
 adapted to the session parameter.
 Demo: `make -C aletheia check && make -C aletheia test` green with the
 MCP layer gone; `uv.lock` updated (fastmcp/tomlkit out).
+
+### Implementation notes
+
+Deviations: the standalone `aletheia serve` (port 0 + machine-wide port
+file via the new stdlib-only `ports.py`) moved into this step, one
+step early — the old in-process thread server was the service's URL
+source, so removing the URL plumbing left nothing runnable, and a
+half-rewritten server would have made the commit non-demoable. Step 2
+is now launcher-only (health check, flock relaunch, daemonize).
+
+The service derives no URLs at all anymore: the web app builds them
+from the request (browser), and the hooks will build them from the
+port file (terminal), so the URL always names the host and port that
+actually served the request. `uvicorn.Server.startup` needed the
+`sockets` keyword forwarded.
+
+122 → 73 tests: the MCP/setup/edit suites went with their modules; the
+e2e now spawns the real `aletheia serve` process and drives the whole
+loop (port file, health, record, live drift, notify, edit + approve,
+reject, rejection take) over HTTP.
 
 ## Step 2: Standalone daemon server and the lean launcher
 
