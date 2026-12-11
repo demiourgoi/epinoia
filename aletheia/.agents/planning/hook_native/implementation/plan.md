@@ -5,7 +5,7 @@
 - [x] Step 3: The four hook entry points and the CLI
 - [x] Step 4: The plugin (manifest, hooks.toml, `aletheia plugin`)
 - [x] Step 5: Web UI session support and unchanged-entry policy
-- [ ] Step 6: Publish target, developer guide, README, knowledge base
+- [x] Step 6: Publish target, developer guide, README, knowledge base
 
 ## Working agreements
 
@@ -222,6 +222,28 @@ Tests: `make test` (repo gates) plus `make -C aletheia check test`;
 lint-markdown on every changed Markdown file.
 Demo: `make -n publish` shows the right commands; the knowledge base
 describes hooks, not MCP tools.
+
+### Implementation notes (6)
+
+The `publish` target runs the aletheia gates first and never publishes
+an untested wheel; the guide documents the version bump (pyproject +
+plugin.json move together), the committed-GUI prerequisite, and both
+auth paths (API token or PyPI trusted publishing). Version bumped to
+0.2.0. The knowledge base was regenerated with the codebase-summary
+skill: all nine `.agents/summary` documents plus the aletheia and
+repository-root `AGENTS.md` now describe the hook-native architecture
+(the old documents still described the MCP-era design). REUSE.toml
+tracks the new files and drops the deleted modules; `uvx reuse lint`
+passes. Root `make test`: the Python gates and five of six hermetic
+suites pass; `tests/skills/ponytail-review-pdd/test-run-review.sh`
+fails identically at the PR base (50 failures with the whole change
+stashed) — a pre-existing environment issue (it needs opencode), not a
+regression.
+
+Ponytail review (step 6): one finding — the two files that must move
+together on a release (pyproject version and the plugin manifest
+version) were undocumented; fixed by naming them in the publish steps.
+`Verdict: Ship.` — round 1/1.
 
 Ponytail review (step 1): one finding — the session map only grows
 (a long-lived daemon serving every machine session leaks a little per
