@@ -94,6 +94,39 @@ Install the config generation skill with `cp -r skills/edenai-zed-config ~/.agen
 
 > /edenai-zed-config for the model YOUR_MODEL_ID
 
+### How to publish the aletheia wheel to PyPI
+
+Aletheia's Vibe plugin invokes its hooks with
+`uvx --from epinoia-aletheia aletheia <hook>`, so the plugin only works
+against a published release: `make publish` builds and uploads the
+aletheia wheel to PyPI. It runs the aletheia quality gates first
+(`make -C aletheia check test`) and never publishes an untested wheel.
+
+Before publishing:
+
+1. **Bump the version** in `aletheia/pyproject.toml` and in
+   `aletheia/src/aletheia_mcp/plugin/plugin.json` (they move together),
+   then run `uv lock` in `aletheia/` so the lock file records the new
+   version. Every release must be a fresh version — PyPI rejects
+   re-uploads.
+2. **Build the GUI** if the web UI changed (`make -C aletheia webui`)
+   and commit the rebuilt `webui/dist`; the wheel ships the committed
+   bundle.
+3. **Authenticate to PyPI.** `uv publish` needs either a PyPI API token
+   (`UV_PUBLISH_TOKEN=...`, or `uv publish --token ...`) for the
+   `epinoia-aletheia` project, or PyPI trusted publishing configured for
+   the repository (OIDC from CI; outside CI use the token). The
+   distribution is `epinoia-aletheia` because `aletheia` is taken on
+   PyPI.
+
+Then, from the repository root:
+
+    make publish
+
+After the upload, verify the plugin resolves the new release:
+`uvx --from epinoia-aletheia aletheia --version` in a clean environment
+(`uv cache clean epinoia-aletheia` if an old version is cached).
+
 ### How to add third-party content or code (verbatim or modified)
 
 Use the `update-third-party-notices` skill

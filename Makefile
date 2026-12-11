@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install test test-e2e lint format typecheck
+.PHONY: help install test test-e2e lint format typecheck publish
 
 # Directory of this Makefile, so install sources resolve no matter how make
 # is invoked (-C or -f).
@@ -93,3 +93,10 @@ test: lint typecheck ## Run the Python gates and the hermetic test suite
 # environment variables (see tests/README.md).
 test-e2e: lint typecheck ## Run the Python gates plus the live smoke tests
 	tests/run.sh --e2e
+
+# Build and upload the aletheia wheel to PyPI (see DEVELOPER_GUIDE.md for
+# the version bump and the credentials/trusted-publishing prerequisites).
+# Runs the aletheia quality gates first: never publish an untested wheel.
+publish: ## Build and upload the aletheia wheel to PyPI
+	$(MAKE) -C aletheia check test
+	cd aletheia && uv build && uv publish

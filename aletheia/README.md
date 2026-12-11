@@ -1,188 +1,104 @@
 # Aletheia
 
-**Aletheia** (ἀλήθεια: unconcealment) is an MCP server that gives terminal
-coding agents (such as Mistral Vibe CLI) the Zed-style **asynchronous
-change review** workflow: the agent records a baseline before editing, you
-review the live diff in a local web GUI, and approve or reject per file —
-without ever blocking the conversation.
+**Aletheia** (ἀλήθεια: unconcealment) gives terminal coding agents the
+Zed-style **asynchronous change review** workflow: the agent edits files
+with its own built-in tools, you review the live diff in a local web GUI,
+and approve or reject per file — without ever blocking the conversation.
 
-1. Before editing, the agent says which files it is about to change; Aletheia
-   snapshots them and opens a review page whose URL is stable for the session.
+Aletheia is **hook-native**: it never replaces the host's `edit` or
+`write_file` tools. It ships as a
+[Vibe Code CLI plugin](https://docs.mistral.ai/vibe/code/cli/plugins)
+whose hooks watch the built-in tools from the side:
+
+1. A `pre_tool` hook snapshots each file the built-in tools are about to
+   change (the baseline). The edit itself is the host's own.
 2. The agent **edits the files normally**. Changes are on disk, so linters
-   and tests see them; the review page always shows the [live diff](#live-review).
-3. You open the URL: a compact **side-by-side diff** per file. **Approve**
-   (keep the change), **edit** then approve, or **reject** (restore the
-   original content) — per file or all at once.
-4. A file is under review only until you decide on it. If the agent changes
-   it again later, a new review round starts.
+   and tests see them; the review page always shows the
+   [live diff](#live-review). Failed edits are cleaned out of the review
+   automatically.
+3. Once per turn you get the review URL: a compact **side-by-side diff**
+   per file. **Approve** (keep the change), **edit** then approve, or
+   **reject** (restore the original content) — per file or all changed
+   files at once.
+4. A rejection rolls the file back on disk **and** reaches the agent at
+   its next turn end as review feedback, telling it which files were
+   rejected and rolled back.
 
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant A as CLI agent
-    participant M as Aletheia MCP (stdio)
-    participant W as Review GUI (loopback HTTP / free port)
-    A->>M: record_baseline(files) starts W, returns URL
+    participant A as Vibe agent (built-in edit)
+    participant S as Aletheia review server (loopback daemon)
+    U->>A: task
+    A->>S: pre_tool hook records the baseline
     A->>A: edits files on disk, runs linters
-    A->>U: shows the constant URL
-    U->>W: reviews live highlighted diffs
-    U->>W: approve (adopt) / edit+save / reject (rollback)
-    W->>W: rejected files restored on disk, out of review
-    A->>M: get_change_status()
-    M-->>A: live drift, decided files gone from the baseline
+    A->>U: review URL (once per turn)
+    U->>S: reviews live highlighted diffs
+    U->>S: approve (adopt) / edit+save / reject (rollback)
+    S->>S: rejected files restored on disk, queued as feedback
+    S-->>A: post_agent hook denies the turn with the rejection list
 ```
+
+There is **no MCP server and no extra tool**: the agent's editing
+primitives stay the host's own, and nothing is written to your
+`config.toml`, `disabled_tools`, or `AGENTS.md`.
 
 ## Live review
 
 The review page compares each file's pre-edit snapshot with its current
 content, so it never goes stale: you can run linters and tests while the
-diff updates. Only UTF-8 text files can be reviewed; binaries and
-directories are reported as unsupported. The review server listens on
-loopback only and lives as long as the agent session.
+diff updates. Entries that never drifted (the recorded edit failed or was
+denied at the approval prompt) are shown as ignorable — no pointless
+reject. Only UTF-8 text files can be reviewed; binaries and directories
+are reported as unsupported. The review server listens on loopback only
+and is shared by every session on the machine; sessions are keyed by the
+root session id, so concurrent agents and their subagents each get their
+own review.
 
-## Screenshots
+## Install
 
-| Java file under review | Python file under review |
-| --- | --- |
-| ![Java diff with red/green changed chunks](docs/screenshots/review-diff-java.png) | ![Python diff with red/green changed chunks](docs/screenshots/review-diff-python.png) |
+You need `uv` on `PATH` (the plugin's hooks run
+`uvx --from epinoia-aletheia aletheia <hook>`). From the project root:
+
+```console
+uvx --from epinoia-aletheia aletheia plugin
+```
+
+This copies the bundled plugin into `<project>/.vibe/plugins/aletheia/`.
+Commit the directory: the repository itself opts the project into
+Aletheia, and your teammates get it from the checkout. Vibe loads
+project plugins only in
+[trusted folders](https://docs.mistral.ai/vibe/code/safety-approvals-permissions#trusted-folders),
+which matches Aletheia's trust model. Restart Vibe (or run
+`/reload-plugins`) and check with `/hooks` that the four aletheia hooks
+are listed.
+
+To run the server manually (it is normally launched lazily on the first
+edit and daemonized):
+
+```console
+uvx --from epinoia-aletheia aletheia serve
+```
 
 ## Configuration
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ALETHEIA_HOST` | `127.0.0.1` | bind host of the review web GUI (loopback only by default) |
+| `ALETHEIA_HOST` | `127.0.0.1` | bind host of the review web GUI |
+| `ALETHEIA_PORT_FILE` | `~/.aletheia_port` | where the port is found |
 
-No port needs configuring: the review server picks a free port and the URL
-it reports is the one to open.
+No port needs configuring: the server binds a free port and publishes it
+via the port file, which every hook health-checks — a stale file (a
+crashed server) is detected and repaired by relaunching, never trusted.
 
-## Mistral Vibe setup
+## How a rejection reaches the agent
 
-There are three steps; [`aletheia setup`](#automating-the-setup) does all of
-it for you. Do them by hand to install into an existing configuration, or to
-see what the command writes. Background:
-[Vibe configuration reference](https://docs.mistral.ai/vibe/code/cli/configuration-reference)
-and [MCP servers docs](https://docs.mistral.ai/vibe/code/cli/mcp-servers).
-
-### 1. Register the MCP server
-
-Add one `[[mcp_servers]]` block to `~/.vibe/config.toml` (user level) or
-`./.vibe/config.toml` (project level); keep the blocks already there. Set
-`command` to the absolute path of your `aletheia` executable:
-
-```toml
-# https://docs.mistral.ai/vibe/code/cli/mcp-servers
-[[mcp_servers]]
-name = "aletheia"
-transport = "stdio"
-command = "/home/you/path/to/epinoia/aletheia/.venv/bin/aletheia"
-args = []
-env = { }
-```
-
-If you run it from PyPI with `uvx`, point `command` at `uvx` instead;
-`aletheia setup` does this automatically when it runs through `uvx` (see
-[Automating the setup](#automating-the-setup)):
-
-```toml
-command = "uvx"
-args = ["--from", "epinoia-aletheia", "aletheia"]
-```
-
-### 2. Forbid the built-in edit and write_file tools (recommended)
-
-Aletheia's baseline-aware **`edit`** tool replaces Vibe's **built-in `edit`
-and `write_file` together**: it edits existing files (exact `old_string` →
-`new_string` replacement) and creates new ones from scratch (`old_string`
-empty, `new_string` the full content). Every change through it records the
-review baseline automatically in the same call — an edit made this way
-**cannot** skip the baseline, so nothing you would want to review goes
-unreviewed.
-
-Making it the only path is what actually enforces that. Forbid both
-built-ins in the same `config.toml`:
-
-```toml
-disabled_tools = ["edit", "write_file"]
-```
-
-Vibe prefixes MCP tools with the server name, so Aletheia's tool appears as
-`aletheia_edit` and is not affected by `disabled_tools`. These keys also
-work in a custom agent file (`.vibe/agents/<name>.toml`) to scope the
-restriction to one agent.
-
-### 3. Add the editing policy to AGENTS.md (recommended)
-
-Disabling the built-ins leaves the agent no *working* way to edit a file
-except through Aletheia, but it does not tell the agent which tool to use
-instead. Add this to `~/.vibe/AGENTS.md` (user level) or the project's
-`AGENTS.md`: Vibe loads both into the agent's context
-([docs](https://docs.mistral.ai/vibe/code/cli/agents#agents-md-support)),
-and in testing this combination — disabled built-ins **plus** these
-instructions — is what works best:
-
-```markdown
-# Aletheia: creating and editing text files
-
-When creating or editing any plain text file:
-
-- You MUST ALWAYS use the tool `aletheia_edit` (your host may list it as `mcp_aletheia.edit`)
-- If the tool errors, report the failure rather than editing by other means
-- You MUST ALWAYS suggest that the user review the changes at the URL the edit tool returns
-```
-
-Adding it to the project's `AGENTS.md` (committed to the repository) covers
-everyone working in that project; `~/.vibe/AGENTS.md` covers every
-project for you.
-
-### Alternative: the reminder hook (does not work as well)
-
-Before the steps above existed, `aletheia setup` installed a `post_tool`
-hook that *nudges* the agent to record files it edited by other means. It
-still installs with `aletheia setup --legacy-hook`, and earns its keep for
-the change channels `disabled_tools` cannot close (shell commands, other
-MCP servers). **Prefer steps 2 and 3:** the hook runs in its own process
-after an edit already happened, cannot see the review baseline, and only
-asks the agent to fix things up, so agents frequently ignore it. Forbid the
-built-ins and state the policy instead; keep the hook only as a fallback.
-
-### Automating the setup
-
-`aletheia setup` performs the three steps above on `config.toml` and
-`AGENTS.md`:
-
-```console
-aletheia setup                    # project-level (this repository's git root)
-aletheia setup --global           # user-level (~/.vibe/)
-aletheia setup --legacy-hook      # the old reminder-hook fallback instead
-```
-
-Run it from inside the project you want to configure; without `--global` it
-installs at the git root and reports where. Every file is edited
-surgically: other MCP servers, models, comments and your own `AGENTS.md`
-prose are preserved, and rerunning it changes nothing. The editing policy
-in `AGENTS.md` lives between `<!-- aletheia:begin ... -->` and
-`<!-- aletheia:end -->` markers and is refreshed in place, so you can edit
-around it. Restart Vibe afterwards.
-
-When `aletheia setup` itself runs through `uvx`, it registers the server
-with `command = "uvx"` / `args = ["--from", "epinoia-aletheia",
-"aletheia"]`, because the temporary environment `uvx` built is gone once
-the command exits. Otherwise it uses the installed `aletheia` script (the
-venv/`pipx` install above). It tells the two apart from the interpreter
-path: a `uvx`/`uv tool run` environment always lives under a
-`.../archive-v0/` cache directory.
-
-## Using Aletheia with other MCP hosts
-
-Any MCP host that supports stdio can launch Aletheia the same way:
-
-```json
-{
-  "mcpServers": {
-    "aletheia": { "command": "uvx", "args": ["--from", "epinoia-aletheia", "aletheia"] }
-  }
-}
-```
+The `post_agent` hook fires at every turn end. When the server has
+pending rejections for the session, the hook denies the turn: Vibe
+injects the reason as a retry message listing the rejected files, the
+fact that they were rolled back on disk, and the review URL. A rejection
+made while the agent is idle is delivered at the next turn end; the
+retry budget (3 per turn, shared with `post_llm` hooks) bounds the loop.
 
 ## Development
 
