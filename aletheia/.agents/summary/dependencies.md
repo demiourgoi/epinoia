@@ -11,16 +11,18 @@ From `pyproject.toml` (runtime), the dev dependency group, and
 
 | Package | Version | Used for |
 | --- | --- | --- |
-| `fastmcp` | >=4.0.0 | The MCP server framework: `FastMCP` instance, `@mcp.tool` decorators, stdio transport; tests drive it with `fastmcp.Client` |
-| `cyclopts` | >=4.23.0 | The `aletheia` CLI (`App`, default command, `setup` subcommand, `--global` flag) |
+| `cyclopts` | >=4.23.0 | The `aletheia` CLI (`App`, default `serve`, `hook-*` and `plugin` subcommands) |
 | `pydantic` | >=2.13.4 | Base for settings models |
-| `pydantic-settings` | >=2.15.0 | `Settings` reading `ALETHEIA_*` env vars (`BaseSettings`, `SettingsConfigDict(env_prefix="ALETHEIA_")`) |
-| `starlette` | >=0.48.0 | The review web app: routes, middleware (`LoopbackGuard`), `StaticFiles`, JSON/file responses |
-| `uvicorn` | >=0.38.0 | ASGI server running the Starlette app in a daemon thread on a loopback, OS-assigned port |
+| `pydantic-settings` | >=2.15.0 | `Settings` reading `ALETHEIA_*` env vars |
+| `starlette` | >=0.48.0 | The review web app: routes, `LoopbackGuard` middleware, `StaticFiles`, JSON/file responses |
+| `uvicorn` | >=0.38.0 | ASGI server for the standalone loopback review server |
 
-Standard library carries the rest: `difflib` (unified diffs), `tempfile` +
-`os.replace` (atomic writes), `threading` (locks, server thread), `subprocess`
-(git root lookup), `json` (tool results).
+Only the server imports Starlette/uvicorn/pydantic. The hook entry
+points and the launcher are **standard library only** (`json`, `urllib`,
+`fcntl`, `subprocess`, `threading`, `pathlib`) — each hook is a fresh
+process per edit and must spawn fast, and the daemon is launched
+detached. `fastmcp` and `tomlkit` left with the MCP layer and the
+config-mutation installer.
 
 ## Python dev dependencies
 
@@ -28,20 +30,21 @@ Standard library carries the rest: `difflib` (unified diffs), `tempfile` +
 
 | Package | Version | Used for |
 | --- | --- | --- |
-| `pytest` | >=9.0.2 | test runner (`tests/`; `testpaths = ["tests"]`) |
+| `pytest` | >=9.0.2 | test runner (`testpaths = ["tests"]`) |
 | `mypy` | >=1.19.1 | type checking over `src` (`disallow_untyped_defs`, `check_untyped_defs`, `warn_return_any`, …; uvicorn imports ignored) |
-| `ruff` | >=0.15.7 | lint + format; target `py314`, line length 120, rule set YTT/S/B/A/C4/T10/SIM/I/C90/E/W/F/PGH/UP/RUF/TRY; tests relax S101/S310/S603; `.agents` excluded |
-
-Test-only: `anyio` and `fastmcp.Client` are used by the e2e test (pulled in
-via fastmcp/pytest ecosystems as needed).
+| `ruff` | >=0.15.7 | lint + format; target `py314`, line length 120; tests relax S101/S310/S603; the hooks relax S310 (they only talk to the loopback server found via the port file); `.agents` excluded |
 
 ## Build / packaging
 
-- **hatchling** build backend; wheel packages `src/aletheia_mcp`; sdist adds
-  `src/aletheia_mcp/webui/dist` as an artifact (the committed GUI bundle).
-- Console script: `aletheia = "aletheia_mcp.main:app"`.
-- Toolchain: **uv** for env/lock (`uv.lock`, `uv sync`, `uv lock --locked`),
-  Python pinned to 3.14 (`.python-version`, `requires-python = ">=3.14,<3.15"`).
+- **hatchling** build backend; wheel packages `src/aletheia_mcp`
+  (including the plugin directory and the committed GUI bundle);
+  sdist adds `src/aletheia_mcp/webui/dist` as an artifact.
+- Console script: `aletheia = "aletheia_mcp.main:app"`. Distribution
+  name `epinoia-aletheia` (`aletheia` is taken on PyPI).
+- Toolchain: **uv** for env/lock (`uv.lock`, `uv sync`,
+  `uv lock --locked`), Python pinned to 3.14. The plugin's hooks invoke
+  `uvx --from epinoia-aletheia aletheia <hook>`, so releases must be
+  published (`make publish` at the repo root).
 
 ## GUI (`webui/package.json`)
 
@@ -54,22 +57,31 @@ via fastmcp/pytest ecosystems as needed).
 | `vite`, `@vitejs/plugin-react` | ^6 / ^4 | dev server + production build (`tsc -b && vite build`) |
 | `typescript`, `@types/react`, `@types/react-dom` | ^5.7 / ^18 | type checking of the GUI sources |
 
-Third-party GUI components (React, CodeMirror 6, Vite — all MIT) are tracked
-in the repository-root `THIRD-PARTY-NOTICES.md` and `REUSE.toml`; the built
-bundle carries a `LICENSE` sidecar copied by `make webui`.
+Third-party GUI components (React, CodeMirror 6, Vite — all MIT) are
+tracked in the repository-root `THIRD-PARTY-NOTICES.md` and
+`REUSE.toml`; the built bundle carries a `LICENSE` sidecar copied by
+`make webui`.
 
 ## Why these choices (design rationale)
 
-- **FastMCP over a hand-rolled MCP loop**: the project is an MCP server, and
-  FastMCP gives the tool decorator model, stdio transport, and a test client
-  for free.
-- **Starlette + uvicorn for the GUI backend**: minimal ASGI stack already in
-  the dependency footprint of an MCP server; the `LoopbackGuard` middleware
-  pattern maps directly onto Starlette middleware.
-- **CodeMirror 6 merge view**: gives the side-by-side diff with an editable
-  pane (user tweaks before approving) out of the box.
-- **Committed dist bundle**: the published wheel must serve the GUI without
-  requiring Node at install time, so `make webui` output is checked in.
-- **In-memory baseline**: review state belongs to one agent conversation;
-  nothing needs to survive the process, and an in-memory store keeps the
-  diff logic trivially consistent (single process, lock-guarded).
+- **Hooks + plugin over tool replacement**: the host's editing
+  primitives are assumed by skills and conventions; replacing them was
+  the only reason the MCP server existed. Net result: a large deletion
+  and no config mutation. Accepted cost: Vibe plugin support is
+  experimental.
+- **Stdlib-only hooks**: each edit spawns `pre_tool` + `post_tool`
+  processes through `uvx`; importing the server stack per edit would
+  dwarf the HTTP call itself.
+- **One machine-wide server + root-session keying**: hooks are
+  separate processes with no shared memory, so the port file (with
+  health check and flock) is the discovery mechanism, and the root
+  session id is the isolation mechanism.
+- **Starlette + uvicorn for the GUI backend**: minimal ASGI stack;
+  the `LoopbackGuard` middleware pattern maps directly onto Starlette.
+- **CodeMirror 6 merge view**: side-by-side diff with an editable pane
+  (user tweaks before approving) out of the box.
+- **Committed dist bundle**: the published wheel must serve the GUI
+  without Node at install time, so `make webui` output is checked in.
+- **In-memory baselines**: review state belongs to sessions, not
+  projects; nothing needs to survive the server process, and the
+  store stays trivially consistent (single process, lock-guarded).

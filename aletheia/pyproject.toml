@@ -2,7 +2,7 @@
 # `aletheia` and `aletheia-mcp` are taken on PyPI by unrelated projects;
 # the distribution is `epinoia-aletheia`, the console script is `aletheia`.
 name = "epinoia-aletheia"
-version = "0.1.0"
+version = "0.2.0"
 description = "Asynchronous change review for the Vibe CLI: baselines, a live diff GUI, approve/reject feedback."
 authors = [{ name = "Juan Rodriguez", email = "juanrh@pm.me" }]
 readme = "README.md"

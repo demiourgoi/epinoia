@@ -27,28 +27,32 @@ If this page doesn't answer your question, open
 [`.agents/summary/index.md`](.agents/summary/index.md) — it is the routing
 table for everything else: `codebase_info.md` (identity/stack/layout),
 `architecture.md` (process model and invariants), `components.md` (per-module
-responsibilities), `interfaces.md` (MCP tools, HTTP API, hook, CLI — exact
-shapes), `data_models.md` (baseline, payloads, errors), `workflows.md`
-(end-to-end flows), `dependencies.md` (why each dependency), and
-`review_notes.md` (known documentation gaps).
+responsibilities), `interfaces.md` (Vibe plugin hooks, HTTP API, CLI — exact
+shapes), `data_models.md` (baseline, session state, payloads, errors),
+`workflows.md` (end-to-end flows), `dependencies.md` (why each dependency),
+and `review_notes.md` (known documentation gaps).
 
 ## Codebase at a glance
 
 <!-- tags: overview, stack -->
 
-- **What**: `aletheia` (ἀλήθεια, "unconcealment") is an MCP server giving
-  terminal coding agents (e.g. Mistral Vibe CLI) the Zed-style
-  **asynchronous change review** workflow: the agent records a baseline
-  before editing, the user reviews the live diff in a loopback web GUI, and
-  approves or rejects per file — without blocking the conversation.
-- **Stack**: Python 3.14 (pinned, managed with `uv`) with FastMCP (stdio MCP
-  server), cyclopts (CLI), pydantic-settings (`ALETHEIA_*` env vars),
-  Starlette + uvicorn (loopback review server, OS-assigned port); the review
-  GUI is React 18 + TypeScript + Vite + CodeMirror 6 in `webui/`, built and
-  committed into `src/aletheia_mcp/webui/dist` so the wheel ships it without
-  Node. Tests: pytest (unit + real-server loopback e2e); gates: mypy + ruff.
-- **Packaging**: hatchling; wheel package `src/aletheia_mcp`; console script
-  `aletheia = aletheia_mcp.main:app`. Original code is MIT.
+- **What**: `aletheia` (ἀλήθεια, "unconcealment") gives terminal coding
+  agents (e.g. Mistral Vibe CLI) the Zed-style **asynchronous change review**
+  workflow without replacing their tools: it ships as a **Vibe plugin**
+  whose `pre_tool`/`post_tool` hooks baseline every built-in
+  `edit`/`write_file` call, the user reviews the live diff in a loopback web
+  GUI, and rejections reach the agent as `post_agent` turn feedback — never
+  blocking the conversation. There is no MCP server and no extra agent tool.
+- **Stack**: Python 3.14 (pinned, managed with `uv`) with cyclopts (CLI),
+  pydantic-settings (`ALETHEIA_*` env vars), Starlette + uvicorn (the
+  machine-wide loopback review daemon); the hook entry points and launcher
+  are stdlib-only. The review GUI is React 18 + TypeScript + Vite +
+  CodeMirror 6 in `webui/`, built and committed into
+  `src/aletheia_mcp/webui/dist` so the wheel ships it without Node. Tests:
+  pytest (unit + real-server loopback integration); gates: mypy + ruff.
+- **Packaging**: hatchling; wheel package `src/aletheia_mcp` (including the
+  bundled plugin); console script `aletheia = aletheia_mcp.main:app`;
+  distribution `epinoia-aletheia`. Original code is MIT.
 
 See: [`.agents/summary/codebase_info.md`](.agents/summary/codebase_info.md), [`.agents/summary/dependencies.md`](.agents/summary/dependencies.md).
 
@@ -62,32 +66,43 @@ graph TB
     R --> WEBUI[webui/ React GUI sources]
     R --> DIST[src/aletheia_mcp/webui/dist/ committed GUI bundle]
     R --> TESTS[tests/ unit + integration]
-    R --> PLAN[.agents/planning/aletheia/ PDD design artifacts]
+    R --> PLAN[.agents/planning/ PDD design artifacts]
     R --> SUM[.agents/summary/ knowledge base]
     SRC --> MAIN[main.py CLI]
-    SRC --> SRV[server/ FastMCP + tools/]
-    SRC --> REV[review/ service, baselines, diffs, disk, editing]
-    SRC --> WEB[web/ Starlette app + uvicorn thread]
-    SRC --> MISC[settings.py errors.py setup.py]
+    SRC --> HOOKS[hooks/ lean entry points + launcher]
+    SRC --> REV[review/ service, baselines, diffs, disk, roots]
+    SRC --> WEB[web/ Starlette app + standalone server]
+    SRC --> PLG[plugin/ Vibe manifest + hooks.toml]
+    SRC --> MISC[ports.py settings.py errors.py plugin_install.py]
 ```
 
-- `src/aletheia_mcp/main.py` — cyclopts CLI: default runs the MCP server
-  (stdio); `setup` installs the Vibe hook.
-- `src/aletheia_mcp/server/` — the FastMCP instance (`server.py`) and the tool
-  definitions (`tools/review_tools.py`, `tools/system.py`).
-- `src/aletheia_mcp/review/` — the core: `service.py` (process-wide
-  `ReviewService` singleton shared by MCP tools and HTTP), `baselines.py`
+- `src/aletheia_mcp/main.py` — cyclopts CLI: default runs the review
+  server; `hook-*` commands are the Vibe hook entry points; `plugin`
+  installs the bundled plugin into a project.
+- `src/aletheia_mcp/hooks/` — stdlib-only: `payload.py` (Vibe payload,
+  root session id, edited path), `http.py` (one-shot JSON call),
+  `launcher.py` (port-file discovery, health check, flock-guarded
+  daemonized relaunch), `record.py` (pre_tool), `notify.py` (post_tool),
+  `review.py` (post_agent), `session.py` (session_start).
+- `src/aletheia_mcp/review/` — the core: `service.py` (session-keyed
+  `ReviewService` singleton shared by hooks and HTTP), `baselines.py`
   (thread-safe store; `content=None` = creation marker), `diffs.py`,
   `disk.py` (the only module that writes/deletes; atomic `os.replace`),
-  `editing.py` (trusted-root confinement + the baseline-aware `edit`).
-- `src/aletheia_mcp/web/` — `app.py` (Starlette routes, `LoopbackGuard`,
-  `/review` page + `/api/*` JSON) and `server.py` (lazy uvicorn daemon
-  thread, port 0, constant URL).
+  `roots.py` (git-root lookup, trusted-root containment).
+- `src/aletheia_mcp/web/` — `app.py` (session-scoped Starlette routes,
+  `LoopbackGuard`, `/review` page + `/api/*` JSON) and `server.py`
+  (standalone uvicorn; publishes the port file).
+- `src/aletheia_mcp/ports.py` — the machine-wide port file
+  (`~/.aletheia_port`).
+- `src/aletheia_mcp/plugin/` + `plugin_install.py` — the shipped Vibe
+  plugin and its installer.
 - `src/aletheia_mcp/webui/dist/` — generated GUI bundle; never hand-edit.
 - `webui/` — GUI sources (Vite + React + CodeMirror 6 merge view).
-- `tests/unit/`, `tests/integration/test_e2e.py` — pytest suites;
-  `tests/conftest.py` provides an isolated `service` fixture.
-- `.agents/planning/aletheia/` — PDD design docs and plan (historical).
+- `tests/unit/`, `tests/integration/` — pytest suites;
+  `tests/conftest.py` provides an isolated `service` fixture,
+  `tests/integration/server_utils.py` a real `aletheia serve` fixture.
+- `.agents/planning/hook_native/` — PDD artifacts of this rework;
+  `.agents/planning/aletheia/` — the original project (historical).
 
 See: [`.agents/summary/components.md`](.agents/summary/components.md).
 
@@ -95,25 +110,28 @@ See: [`.agents/summary/components.md`](.agents/summary/components.md).
 
 <!-- tags: entry-points -->
 
-- **`src/aletheia_mcp/main.py`** — `aletheia` CLI (`app`); default command
-  `run()` starts the MCP server on stdio; `setup [dir] [--global]` installs
-  the Vibe baseline-reminder hook at the git root.
-- **`src/aletheia_mcp/server/server.py`** — builds the `mcp` FastMCP instance
-  on import (no transport until `run()`); its `instructions` string is the
-  agent-facing protocol summary.
-- **`src/aletheia_mcp/server/tools/review_tools.py`** — the MCP tools:
-  `record_baseline`, `get_change_status`, `remove_from_baseline` (approve),
-  `rollback_to_baseline` (reject), `edit` (baseline-aware replacement for the
-  built-in `edit` + `write_file`).
-- **`src/aletheia_mcp/review/service.py`** — `ReviewService` and the
-  `get_service`/`set_service` process-wide singleton both transports use.
+- **`src/aletheia_mcp/main.py`** — the `aletheia` CLI (`app`): default
+  command `serve()` runs the review server; `hook-record`, `hook-notify`,
+  `hook-review`, `hook-context` are the Vibe hook entry points (stdin
+  payload in, JSON out, exit 0); `plugin [directory]` copies the bundled
+  plugin into the project's `.vibe/plugins/aletheia/`.
+- **`src/aletheia_mcp/hooks/launcher.py`** — how every hook finds (or
+  relaunches) the review daemon: read `~/.aletheia_port`, health-check
+  `GET /api/health`, repair under `flock` on `~/.aletheia_port.lock`,
+  detached via `start_new_session=True`; returns `None` on failure
+  (fail-open).
+- **`src/aletheia_mcp/review/service.py`** — `ReviewService`: the
+  session-keyed core (baselines, once-per-turn notify flag, pending
+  rejections) behind `get_service`/`set_service`.
 - **`src/aletheia_mcp/web/app.py` / `web/server.py`** — the loopback review
-  GUI: `/review` page, `/api/review`, `/api/baseline/files` (POST/DELETE),
-  `/api/rollback`, `/api/content`; started lazily on first baseline.
-- **`tests/integration/test_e2e.py`** — real FastMCP client + real loopback
-  server + real disk effects; the reference for the whole workflow.
-- User-facing docs: `README.md` (setup with Vibe), `DEVELOPER_GUIDE.md`
-  (architecture + tool protocol), `CONTRIBUTING.md`.
+  GUI: `/review?session=root` page, the session-scoped `/api/*` JSON,
+  `LoopbackGuard`; `aletheia serve` publishes the port file.
+- **`src/aletheia_mcp/plugin/ai.mistral.vibe/hooks.toml`** — the four
+  plugin hooks, each `uvx --from epinoia-aletheia aletheia <hook>`.
+- **`tests/integration/test_hooks.py` / `test_e2e.py`** — the reference
+  for the whole workflow against a real server process.
+- User-facing docs: `README.md` (install and flow), `DEVELOPER_GUIDE.md`
+  (architecture + hook/REST protocol), `CONTRIBUTING.md`.
 
 See: [`.agents/summary/interfaces.md`](.agents/summary/interfaces.md), [`.agents/summary/workflows.md`](.agents/summary/workflows.md).
 
@@ -121,42 +139,42 @@ See: [`.agents/summary/interfaces.md`](.agents/summary/interfaces.md), [`.agents
 
 <!-- tags: conventions, gotchas -->
 
-1. **Python 3.14 is a hard requirement.** `setup.py` uses 3.14's
-   parenthesised-optional `except A, B, C:`; under ≤3.13 the module fails to
-   import. Keep the pin (`requires-python`, `.python-version`).
+1. **Python 3.14 is a hard requirement.** Keep the pin
+   (`requires-python`, `.python-version`).
 2. **Never hand-edit `src/aletheia_mcp/webui/dist`.** It is generated by
    `make webui` from `webui/`; edit sources and rebuild, then commit the
    bundle (the wheel ships it without Node).
-3. **The review web server is lazy and port-autodetected.** Nothing binds a
-   port until the first baseline; `web/server.py` binds port 0 and the URL is
-   constant for the process. There is deliberately no port configuration
-   (`ALETHEIA_HOST`, default `127.0.0.1`, is the only setting).
-4. **State is in-memory and per-process.** One baseline per agent
-   conversation; approve/reject drop entries; re-recording anchors a new
-   round. Tests isolate via `set_service` and the `service` fixture.
-5. **The `edit` tool is confined to the trusted root** — the git root of the
-   CWD at server start — checked after symlink resolution, computed once per
-   process. It replaces **both** built-in `edit` and `write_file`; hosts
-   disable those two (`disabled_tools = ["edit", "write_file"]`), and the
-   reminder hook from `aletheia setup` is only a best-effort fallback.
+3. **The review server is a machine-wide daemon, discovered by port file.**
+   It binds port 0 on `ALETHEIA_HOST` and publishes
+   `~/.aletheia_port` (`ALETHEIA_PORT_FILE` overrides). The file is a
+   cache: health-check on every read, relaunch under `flock` on failure,
+   never trust it, never delete it on shutdown.
+4. **State is in-memory and keyed by the root session id.** The parent
+   agent and its subagents share one review (the root id is
+   `parent_session_id` or `session_id`); concurrent sessions are
+   isolated. Ended sessions are pruned past 64 entries. Tests isolate
+   via `set_service` and the `service` fixture.
+5. **Hooks fail open.** Every hook catches its own errors, writes a
+   stderr note, exits 0; `strict` stays `false` in the plugin's
+   hooks.toml. A broken review side-channel must never block an edit.
 6. **Only UTF-8 text files are reviewable**; directories and binaries raise
    `UnsupportedFileError` naming the path. The server never creates parent
    directories on write (atomic temp-file + `os.replace` in the target's own
    directory).
 7. **Mutating `/api/*` calls are guarded** (`LoopbackGuard`): they need
-   `Content-Type: application/json` and loopback Origin/Referer, so a browser
-   page cannot drive the review API cross-origin with `no-cors`.
+   `Content-Type: application/json` and loopback Origin/Referer, so a
+   browser page cannot drive the review API cross-origin with `no-cors`.
+   The rejection take is a POST for exactly this reason.
 8. **Error messages are written for agents**: every domain error in
-   `errors.py` names the offending value and the recovery action; the MCP
-   tool docstrings are the agent's manual.
-9. **`aletheia setup` installs at the git repository root**, not the CWD,
-   because Vibe loads project hooks from the repo root (same discovery rule
-   epinoia applies to `.opencode/` files). Installation is merge-safe and
-   idempotent (keyed on the `aletheia-baseline` hook name).
-10. **Design changes are PDD-governed**: design docs and the implementation
-    plan live in `.agents/planning/aletheia/`; the repo-root `skills/pdd`
-    skill governs changes that touch the design. Commits use the lowercase
-    scope prefix `aletheia: ...`.
+   `errors.py` names the offending value and the recovery action.
+9. **`aletheia plugin` installs at the git repository root**, into
+   `.vibe/plugins/aletheia/`, because Vibe loads project plugins from
+   the trusted folder's `.vibe/`. Committing the directory opts the
+   repository in; a foreign same-named directory is refused.
+10. **Design changes are PDD-governed**: design docs and the
+    implementation plan live in `.agents/planning/hook_native/` (this
+    rework) and `.agents/planning/aletheia/` (historical); the repo-root
+    `skills/pdd` skill governs changes that touch the design.
 11. **GUI third-party components** (React, CodeMirror 6, Vite — MIT) are
     tracked in the repository-root `THIRD-PARTY-NOTICES.md` / `REUSE.toml`;
     the dist bundle carries a `LICENSE` sidecar copied by `make webui`.
@@ -171,12 +189,12 @@ Run from `aletheia/`:
 | --- | --- |
 | `make install` | `uv sync` — create the Python 3.14 environment |
 | `make check` | `uv lock --locked` + mypy + ruff check/format |
-| `make test` | `uv run python -m pytest` (unit + real-server loopback e2e) |
+| `make test` | `uv run python -m pytest` (unit + real-server loopback integration) |
 | `make webui` | Build the GUI from `webui/` into the committed `src/aletheia_mcp/webui/dist` (+ license sidecars) |
 | `make run` | Run the `aletheia` CLI from the checkout (`uv run aletheia`) |
-| `uvx --from epinoia-aletheia aletheia` | Run the server without the checkout (once published) |
-| `aletheia setup [--global]` | Configure Vibe: MCP server, disable built-in `edit`/`write_file`, add the `AGENTS.md` editing policy |
-| `aletheia setup --legacy-hook` | Install the old best-effort reminder hook instead (not recommended) |
+| `uvx --from epinoia-aletheia aletheia plugin` | Copy the Vibe plugin into the current project |
+| `uvx --from epinoia-aletheia aletheia serve` | Run the review server without the checkout |
+| `make publish` (repo root) | Build + upload the wheel to PyPI (the plugin's `uvx` commands resolve against it) |
 
 ## Custom Instructions
 
@@ -193,7 +211,7 @@ writable path inside `.local/` (gitignored) for every uv command:
 ```console
 UV_CACHE_DIR=.local/uv-cache make check
 UV_CACHE_DIR=.local/uv-cache make test
-UV_CACHE_DIR=.local/uv-cache uv run aletheia setup --global
+UV_CACHE_DIR=.local/uv-cache uv run aletheia plugin
 UV_CACHE_DIR=.local/uv-cache env -u VIRTUAL_ENV uvx --from epinoia-aletheia aletheia --help
 ```
 
