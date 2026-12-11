@@ -3,7 +3,7 @@
 - [x] Step 1: Core rework — session-keyed review service, roots, web API
 - [x] Step 2: Standalone daemon server and the lean launcher
 - [x] Step 3: The four hook entry points and the CLI
-- [ ] Step 4: The plugin (manifest, hooks.toml, `aletheia plugin`)
+- [x] Step 4: The plugin (manifest, hooks.toml, `aletheia plugin`)
 - [ ] Step 5: Web UI session support and unchanged-entry policy
 - [ ] Step 6: Publish target, developer guide, README, knowledge base
 
@@ -159,6 +159,24 @@ foreign targets; manifest and hooks.toml parse (json/tomllib) with the
 required fields.
 Demo: run `aletheia plugin` in a scratch git project and inspect
 `.vibe/plugins/aletheia/`.
+
+### Implementation notes (4)
+
+No deviations from the plan. The installer module is named
+`plugin_install.py` (a `plugin.py` module next to a `plugin/` data
+directory would have made `aletheia_mcp.plugin` ambiguous). Re-install
+is a wholesale directory replace (a stale file from an older install
+cannot survive an upgrade), and a same-named directory without our
+manifest is refused instead of clobbered. Verified that the wheel
+actually ships `plugin/plugin.json` and `plugin/ai.mistral.vibe/
+hooks.toml` (hatchling includes package data; the committed webui
+`dist` trick was not needed here).
+
+Ponytail review (step 4): clean — the manifest matches the Agent
+Plugins 1.0 constraints ($schema exact, valid name, extension block
+present), every hook command is a bare `uvx` invocation with no
+`strict` override, and the installer refuses foreign targets.
+`Verdict: Ship.` — round 1/1.
 
 ## Step 5: Web UI session support and unchanged-entry policy
 
