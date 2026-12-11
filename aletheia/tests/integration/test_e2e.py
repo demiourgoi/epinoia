@@ -3,63 +3,8 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
-import time
 import urllib.request
 from pathlib import Path
-
-import pytest
-
-
-def _wait_healthy(base: str, timeout: float = 15.0) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with urllib.request.urlopen(f"{base}/api/health", timeout=1) as response:
-                if json.loads(response.read())["status"] == "ok":
-                    return
-        except OSError:
-            time.sleep(0.1)
-    msg = f"server at {base} did not become healthy"
-    raise AssertionError(msg)
-
-
-@pytest.fixture
-def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, subprocess.Popen[bytes]]:
-    port_file = tmp_path / "aletheia_port"
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / "Main.java").write_text("class Main {\n}\n")
-    env = dict(os.environ, ALETHEIA_PORT_FILE=str(port_file))
-    process = subprocess.Popen(
-        [sys.executable, "-c", "from aletheia_mcp.main import app; app([])"],
-        cwd=project,
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-    try:
-        deadline = time.monotonic() + 15.0
-        while time.monotonic() < deadline:
-            if port_file.exists() and port_file.read_text().strip().isdigit():
-                break
-            if process.poll() is not None:
-                msg = "server exited early"
-                raise AssertionError(msg)
-            time.sleep(0.1)
-        else:
-            msg = "port file was not written"
-            raise AssertionError(msg)
-        base = f"http://127.0.0.1:{port_file.read_text().strip()}"
-        _wait_healthy(base)
-        monkeypatch.chdir(project)
-        yield base, process
-    finally:
-        process.terminate()
-        process.wait(timeout=10)
 
 
 def _post(base: str, path: str, body: dict, method: str = "POST") -> dict:
@@ -83,6 +28,7 @@ def test_full_review_over_real_http(server, tmp_path: Path) -> None:
     session = "e2e-session"
     project = Path.cwd()
     main = project / "Main.java"
+    main.write_text("class Main {\n}\n")
     created = project / "app.py"
 
     # The GUI lives at /review; the bare server root redirects to it.
