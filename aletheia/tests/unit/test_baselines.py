@@ -56,7 +56,7 @@ def test_record_overwrites(tmp_path: Path) -> None:
 
 def test_get_unknown_raises(tmp_path: Path) -> None:
     store = BaselineStore()
-    with pytest.raises(NotInBaselineError, match="record_baseline"):
+    with pytest.raises(NotInBaselineError, match="not under review"):
         store.get(tmp_path / "never.seen")
 
 

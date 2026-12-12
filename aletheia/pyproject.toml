@@ -2,11 +2,11 @@
 # `aletheia` and `aletheia-mcp` are taken on PyPI by unrelated projects;
 # the distribution is `epinoia-aletheia`, the console script is `aletheia`.
 name = "epinoia-aletheia"
-version = "0.1.0"
-description = "An MCP server for Zed-style asynchronous change review for terminal coding agents."
+version = "0.2.0"
+description = "Asynchronous change review for the Vibe CLI: baselines, a live diff GUI, approve/reject feedback."
 authors = [{ name = "Juan Rodriguez", email = "juanrh@pm.me" }]
 readme = "README.md"
-keywords = ["mcp", "code-review", "diff", "agent"]
+keywords = ["code-review", "diff", "agent", "vibe"]
 # Pinned to 3.14.x per the project requirements.
 requires-python = ">=3.14,<3.15"
 classifiers = [
@@ -18,11 +18,9 @@ classifiers = [
 ]
 dependencies = [
     "cyclopts>=4.23.0",
-    "fastmcp>=4.0.0",
     "pydantic>=2.13.4",
     "pydantic-settings>=2.15.0",
     "starlette>=0.48.0",
-    "tomlkit>=0.13.2",
     "uvicorn>=0.38.0",
 ]
 
@@ -98,6 +96,9 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S310", "S603"]
+# The hooks only ever talk to the loopback review server found via the
+# port file; the URL scheme is ours.
+"src/aletheia_mcp/hooks/**" = ["S310"]
 
 [tool.ruff.format]
 preview = true

@@ -24,9 +24,9 @@ If this page doesn't answer your question, open [`.agents/summary/index.md`](.ag
 
 <!-- tags: overview, stack -->
 
-- **What**: `epinoia` is demiourgoi's internal development toolkit. It ships reusable **agent skills** and **agent configurations** for opencode and Mistral Vibe, orchestrates read-only reviews of Prompt-Driven Development (PDD) artifacts, runs PDD fully unattended in a Docker container (`autonomous-pdd`), and includes **aletheia**, a Python MCP server for asynchronous change review.
+- **What**: `epinoia` is demiourgoi's internal development toolkit. It ships reusable **agent skills** and **agent configurations** for opencode and Mistral Vibe, orchestrates read-only reviews of Prompt-Driven Development (PDD) artifacts, runs PDD fully unattended in a Docker container (`autonomous-pdd`), and includes **aletheia**, a Vibe plugin for asynchronous change review.
 - **Two skill trees**: `skills/` holds distributable artifacts copied into target projects by `make install`; `.agents/skills/` holds development-only skills that are never installed elsewhere.
-- **Stack**: Bash for `ponytail-review-pdd`, Python 3.11+ standard library for `autonomous-pdd`, Markdown for skills/agents/docs, JSON for opencode permissions, TOML for Vibe configuration, Docker for the unattended PDD image, `Makefile` for tasks, `uvx` for compliance, validation, and Python gates. The `aletheia/` subproject is a Python 3.14 package (FastMCP, `uv.lock`) with a committed React GUI bundle.
+- **Stack**: Bash for `ponytail-review-pdd`, Python 3.11+ standard library for `autonomous-pdd`, Markdown for skills/agents/docs, JSON for opencode permissions, TOML for Vibe configuration, Docker for the unattended PDD image, `Makefile` for tasks, `uvx` for compliance, validation, and Python gates. The `aletheia/` subproject is a Python 3.14 package (Starlette/uvicorn, `uv.lock`) with a committed React GUI bundle.
 - **License/compliance**: original content is MIT; bundled third-party content keeps upstream licenses and is tracked in `THIRD-PARTY-NOTICES.md`, `REUSE.toml`, and per-directory `LICENSE` sidecars.
 
 See: [`.agents/summary/codebase_info.md`](.agents/summary/codebase_info.md), [`.agents/summary/dependencies.md`](.agents/summary/dependencies.md).
@@ -46,7 +46,7 @@ graph TB
     R --> TS[tests/<br>shell test suites]
     R --> CI[.github/workflows/<br>CI]
     R --> BN[bin/<br>SOP-to-skill converter]
-    R --> AL[aletheia/<br>MCP change-review server]
+    R --> AL[aletheia/<br>Vibe change-review plugin]
     R --> LC[LICENSES/<br>upstream license texts]
     SK --> PDD[pdd]
     SK --> CS[codebase-summary]
@@ -103,7 +103,7 @@ See: [`.agents/summary/interfaces.md`](.agents/summary/interfaces.md).
 9. **Compliance is part of every change.** Third-party content requires a `LICENSE` sidecar (verbatim copies stay byte-identical), a `THIRD-PARTY-NOTICES.md` entry, and a `REUSE.toml` annotation. Original new files also need REUSE annotations. Finish with `uvx reuse lint`.
 10. **Model/limits values in the Vibe config are deliberate.** `zai-glm-5-3` has a 1M-token context window; `auto_compact_threshold = 800000` leaves room for its 128k maximum output. Do not lower them without checking the provider's documented limits.
 11. **Opencode's local version may lack a `grep` tool.** The Vibe agent comments note that Vibe 3.1.0 does not expose one; shell allow/deny lists and built-in `read_file` are used instead.
-12. **aletheia's `edit` tool replaces two built-ins.** It is both an exact-string editor (existing files) and a whole-file creator (`old_string=""`, missing file). Hosts disable **both** built-ins: `disabled_tools = ["edit", "write_file"]`. The tool confines paths to the trusted root (git root of the CWD at server start), registers the baseline on first change (created files get creation markers; rejecting deletes them), and never creates parent directories. Aletheia tests, lint, and gates: `make -C aletheia check && make -C aletheia test`.
+12. **aletheia is hook-native, not tool-replacing.** It ships as a Vibe project plugin (`aletheia plugin` copies it into `.vibe/plugins/aletheia/`): `pre_tool`/`post_tool` hooks baseline the built-in `edit`/`write_file` calls (trusted-root confined), a machine-wide loopback daemon (`~/.aletheia_port`, health-checked) serves the review GUI keyed by root session id, and a `post_agent` hook delivers GUI rejections as turn feedback. Hooks are stdlib-only and fail open. Aletheia tests, lint, and gates: `make -C aletheia check && make -C aletheia test`.
 13. **Never hand-edit `aletheia/webui/dist/assets`.** The GUI bundle is generated (`make webui`, checked into the package); edit `aletheia/webui/` sources and rebuild.
 14. **autonomous-pdd is host-scripted and container-run.** The host agent runs `create_project.py` → `scaffold_pdd.py` + commit → `gen_container_config.py` → `launch_container.py`; it must not clone, build, or `docker run` by hand. The launcher refuses a run directory generated with different parameters.
 15. **The autonomous-pdd run directory is `{checkout_root}.run/`.** Only its `vibe/` subtree is mounted at `/home/agent/.vibe`; `params.json` stays host-only, no script writes a key file there, and both scripts delete a stale `env.txt` left by an older version. `launch_container.py` reads the raw key from `~/.mistral_key` (mode 600, outside every checkout and run directory) and passes the variable by name (`--env MISTRAL_API_KEY`), so no key value appears in the `docker run` argv. The key is still a container environment variable, and Vibe's DEBUG logs under `vibe/` may capture request headers: treat an archived run directory as sensitive.
@@ -131,8 +131,9 @@ See: [`.agents/summary/interfaces.md`](.agents/summary/interfaces.md).
 | `uvx reuse lint` | Run the license/compliance gate |
 | `bin/agent-sop-to-skill.sh <skill-name>` | Convert legacy `*.sop.md` sources into a skill |
 | `make -C aletheia check \|\| test` | Lint/type-check and test the aletheia server (uv, Python 3.14) |
-| `uvx --from epinoia-aletheia aletheia` | Run the aletheia MCP server (stdio) |
-| `aletheia setup [--global]` | Configure Vibe for aletheia: MCP server, disabled built-in `edit`/`write_file`, `AGENTS.md` policy |
+| `uvx --from epinoia-aletheia aletheia plugin` | Copy the aletheia Vibe plugin into the current project |
+| `uvx --from epinoia-aletheia aletheia serve` | Run the aletheia review server without the checkout |
+| `make publish` | Build and upload the aletheia wheel to PyPI (gates first) |
 
 The Vibe model preset is validated by the Vibe CLI itself at startup; `vibe config schema` prints the local schema if a check is needed.
 

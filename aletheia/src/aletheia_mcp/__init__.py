@@ -1,4 +1,4 @@
-"""Aletheia: an MCP server for Zed-style asynchronous change review."""
+"""Aletheia: asynchronous change review for terminal coding agents."""
 
 try:
     from importlib.metadata import PackageNotFoundError, version

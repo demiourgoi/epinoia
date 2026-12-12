@@ -1,71 +1,71 @@
-"""Command line entry point: `aletheia` runs the MCP server."""
+"""Command line entry point.
 
-import sys
+`aletheia serve` runs the review server; the `hook-*` commands are the
+Vibe hook entry points (stdin payload in, JSON response on stdout,
+exit 0 — fail-open by contract).
+"""
+
 from pathlib import Path
-from typing import Annotated
 
-from cyclopts import App, Parameter
+from cyclopts import App
 
 from aletheia_mcp import __version__
-from aletheia_mcp.server import run as run_server
-from aletheia_mcp.setup import git_root, install, install_hook
+from aletheia_mcp.settings import get_settings
+from aletheia_mcp.web.server import run_forever
 
-app = App(name="aletheia", help="MCP server for Zed-style asynchronous change review.", version=__version__)
+app = App(
+    name="aletheia",
+    help="Asynchronous change review for the Vibe CLI: baselines, a live diff GUI, approve/reject feedback.",
+    version=__version__,
+)
 
 
 @app.default
-def run() -> None:
-    """Run the MCP server (stdio transport)."""
-    run_server()
-
-
-def _launched_by_uvx() -> bool:
-    """Whether this process runs from a temporary `uvx` / `uv tool run` environment.
-
-    uv unpacks such environments into `<cache>/archive-v0/` and runs the tool
-    from there, so the interpreter path identifies the variant: the `uvx`
-    form resolves packages on every run, the installed one does not.
-    """
-    return any(part.startswith("archive-v0") for part in Path(sys.executable).parts)
+def serve() -> None:
+    """Run the review web server (loopback; publishes the machine-wide port file)."""
+    run_forever(get_settings())
 
 
 @app.command
-def setup(
-    directory: Annotated[
-        Path,
-        Parameter(help="Project directory whose git root receives the setup (ignored with --global)."),
-    ] = Path("."),
-    global_: Annotated[
-        bool, Parameter(["--global", "-g"], help="Install into ~/.vibe instead of the project.")
-    ] = False,
-    legacy_hook: Annotated[
-        bool, Parameter("--legacy-hook", help="Install the old best-effort reminder hook instead (not recommended).")
-    ] = False,
-) -> None:
-    """Configure Mistral Vibe to route every edit through Aletheia.
+def hook_record() -> None:
+    """pre_tool hook: record the file a built-in edit is about to change."""
+    from aletheia_mcp.hooks import record
 
-    Registers the `aletheia` MCP server, disables Vibe's built-in `edit` and
-    `write_file` tools, and adds the editing policy to the project's
-    `AGENTS.md` (or `~/.vibe/AGENTS.md` with --global). Idempotent and
-    merge-safe: other content in those files is preserved.
-    """
-    base = Path.home() if global_ else _project_base(directory)
-    if legacy_hook:
-        hooks_toml = install_hook(base)
-        print(f"Installed the aletheia-baseline reminder hook ({hooks_toml}).")
-        print("This fallback only nudges the agent; prefer the default `aletheia setup`.")
-        return
-    for message in install(base, launched_by_uvx=_launched_by_uvx()):
-        print(message)
-    print("Restart Vibe to pick up the new configuration.")
+    raise SystemExit(record.main())
 
 
-def _project_base(directory: Path) -> Path:
-    resolved = directory.expanduser().resolve()
-    base = git_root(resolved) or resolved
-    if base != resolved:
-        print(f"Installing at the git root ({base}), not {resolved}.")
-    return base
+@app.command
+def hook_notify() -> None:
+    """post_tool hook: clean up failed edits, show the review URL once per turn."""
+    from aletheia_mcp.hooks import notify
+
+    raise SystemExit(notify.main())
+
+
+@app.command
+def hook_review() -> None:
+    """post_agent hook: deny the turn when the user rejected files in the GUI."""
+    from aletheia_mcp.hooks import review
+
+    raise SystemExit(review.main())
+
+
+@app.command
+def hook_context() -> None:
+    """session_start hook: inject the one-line review context for the model."""
+    from aletheia_mcp.hooks import session
+
+    raise SystemExit(session.main())
+
+
+@app.command
+def plugin(directory: Path = Path(".")) -> None:
+    """Install the Aletheia Vibe plugin into the project's .vibe/plugins/."""
+    from aletheia_mcp.plugin_install import install_plugin
+
+    target = install_plugin(directory)
+    print(f"Installed the aletheia plugin ({target}).")
+    print("Commit it so the repository opts into Aletheia, then restart Vibe.")
 
 
 if __name__ == "__main__":  # pragma: no cover

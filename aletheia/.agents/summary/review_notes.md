@@ -2,57 +2,40 @@
 
 <!-- tags: review, gaps, consistency -->
 
-Consistency and completeness review of the docs in
-`aletheia/.agents/summary/`, produced alongside their generation.
+This file records the consistency and completeness review of this
+knowledge base after the hook-native rework (PDD project
+`.agents/planning/hook_native/`).
 
 ## Consistency check
 
-- Tool names, signatures, and JSON result shapes in `interfaces.md` match
-  `server/tools/review_tools.py` and the payload builders in
-  `review/service.py` (`record_baseline`, `get_change_status`,
-  `remove_from_baseline`, `rollback_to_baseline`, `edit_file`,
-  `review_payload`).
-- HTTP routes and status codes in `interfaces.md` match `web/app.py`
-  (`_error_response` mapping: `NotInBaselineError`→404,
-  `InvalidDecisionError`→400, disk→500) and the `LoopbackGuard` rules.
-- Invariants in `architecture.md` (lazy server, constant URL, in-memory
-  baseline, trusted root, atomic writes, UTF-8 only, no parent-dir creation)
-  are all implemented in `web/server.py`, `review/service.py`,
-  `review/editing.py`, `review/disk.py`, and `review/baselines.py`
-  respectively, and cross-checked against `DEVELOPER_GUIDE.md`.
-- `workflows.md` flow diagrams follow the code paths in `review/service.py`
-  (including the rollback precheck-before-disk ordering) and
-  `tests/integration/test_e2e.py`.
-- No inconsistencies found between these docs and the source. The
-  human-written `README.md` / `DEVELOPER_GUIDE.md` agree with the code and are
-  used as corroboration, not copied verbatim.
+- All documents describe the hook-native architecture: no MCP server,
+  no `aletheia setup`, no `EditFailedError`, no `review/editing.py`,
+  no `server/` package. `grep` for those names finds only historical
+  mentions in `.agents/planning/` (intentional).
+- Module tables in `architecture.md` and `components.md` match the
+  actual `src/aletheia_mcp/` tree; the interface tables match
+  `web/app.py` routes and the plugin's `hooks.toml`.
+- The commands tables reflect the current CLI (`serve`, `hook-*`,
+  `plugin`) and the Makefile.
 
 ## Completeness check / known gaps
 
-- **GUI internals are documented at the component level only.**
-  `webui/src/DiffPane.tsx`, `styles.css`, and `main.tsx` are not described
-  line-by-line; the docs cover the API client (`api.ts`) and the page
-  behavior (`App.tsx`). Sufficient for navigation; open the sources for
-  styling or merge-view specifics.
-- **`review/diffs.py::canonical_diff_text`** (session-id hashing) is
-  documented in `data_models.md` but no current caller besides tests was
-  identified during analysis; it may be forward-looking API. Flagged as an
-  observation, not an error.
-- **Unit test internals** are listed per module in `components.md` but not
-  summarized case-by-case; consult `tests/unit/` directly.
-- **PDD planning artifacts** in `.agents/planning/aletheia/` are inventoried
-  but not summarized; they are historical design material governed by the
-  PDD skill, not day-to-day reference.
-- **`.local/`, `.venv/`, caches** are gitignored environment directories and
-  intentionally undocumented.
+- The Vibe runtime behavior (hook firing order, retry cap accounting,
+  the `uvx` invocation latency) is documented from the official CLI
+  docs, not from a live `/hooks` session — the rough idea's acceptance
+  criterion to verify the hook names against a live listing still
+  stands for the first human smoke test.
+- The GUI is smoke-tested by the integration suites' API surface and
+  the built bundle, not by a browser test; the unchanged-entry policy
+  is verified by reading the code, not by pixel testing.
+- The publish flow (`make publish`) is documented but has not been
+  executed yet (no credentials in this environment); the version bump
+  step exists only on paper.
 
 ## Recommendations
 
-- When adding an MCP tool or HTTP route, update `interfaces.md` (protocol
-  tables), `components.md` (module responsibilities), and `workflows.md`
-  (affected flow) in the same change.
-- When changing the GUI, rebuild with `make webui` and commit the dist; do
-  not hand-edit `src/aletheia_mcp/webui/dist`.
-- Keep `aletheia/AGENTS.md` (the consolidated entry point) in sync by
-  re-running codebase-summary after structural changes; its Custom
-  Instructions section is human-maintained and must be preserved.
+- After the first real install in a trusted project, record the
+  observed `/hooks` output here.
+- If Vibe's plugin format changes (it is experimental), re-verify the
+  manifest constraints against the Agent Plugins schema before the
+  next release.

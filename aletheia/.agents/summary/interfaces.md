@@ -2,95 +2,89 @@
 
 <!-- tags: interfaces, api, protocol -->
 
-Aletheia exposes four external interfaces: the MCP tool protocol (agent),
-the HTTP JSON API + GUI page (browser), the Vibe hook (post-tool coaching),
-and the CLI. All review operations return compact JSON strings/objects.
+Aletheia exposes four external interfaces: the Vibe plugin and its
+hooks (the host), the HTTP JSON API + GUI page (browser and hooks), the
+CLI, and the machine-wide port file. All review operations return
+compact JSON objects.
 
-## 1. MCP tool protocol (stdio)
+## 1. The Vibe plugin (project plugin)
 
-<!-- tags: mcp, tools -->
+<!-- tags: plugin, hooks -->
 
-Server name `aletheia`; hosts prefix tool names (Vibe exposes them as
-`aletheia_record_baseline`, `aletheia_edit`, …). The `mcp` instructions string
-in `server/server.py` summarizes the protocol to the agent.
+Installed by `aletheia plugin` into
+`<git-root>/.vibe/plugins/aletheia/`; load it by committing the
+directory (Vibe loads project plugins only in trusted folders). The
+manifest is Agent Plugins 1.0; the hooks live in
+`ai.mistral.vibe/hooks.toml` and are prefixed `aletheia:` in `/hooks`.
 
-| Tool | Signature | Returns (JSON) |
-| --- | --- | --- |
-| `record_baseline` | `paths: list[str]` | `{"url", "recorded": [...], "marked_for_creation": [...]}` — starts the web server on first use |
-| `get_change_status` | `()` | `{"url", "files_in_baseline": int, "files": [{"path", "kind": "created"\|"deleted"\|"modified", "changed": bool}]}` — never blocks |
-| `remove_from_baseline` | `paths: list[str]` | `{"removed": [...], "files_in_baseline": int}` — approve/adopt |
-| `rollback_to_baseline` | `paths: list[str]` | `{"rolled_back": [...], "files_in_baseline": int}` — reject/restore on disk |
-| `edit` | `file_path: str, old_string: str, new_string: str, replace_all: bool = False` | `{"file", "message", "created": bool, "baseline_registered": bool, "url"}` plus `old_string`/`new_string` for edits |
-| `ping` | `()` | `"pong"` |
+Every hook receives `session_id`, `parent_session_id`,
+`transcript_path`, `cwd`, `hook_event_name` on stdin and answers with
+JSON on stdout, exit 0. All hooks are non-strict and fail open.
 
-Protocol rules (also in the tool docstrings, which are the agent's manual):
+| Hook | Vibe event | Match | Response |
+| --- | --- | --- | --- |
+| `hook-record` | `pre_tool` | `re:edit\|write_file` | none (records; stderr note for out-of-tree) |
+| `hook-notify` | `post_tool` | `re:edit\|write_file` | `system_message` with the review URL (once per turn) |
+| `hook-review` | `post_agent` | — | `{"decision": "deny", "reason": ...}` when rejections pend |
+| `hook-context` | `session_start` | — | `{"hook_specific_output": {"additional_context": ...}}` |
 
-- Record a file **before** editing it; re-record after a decision to anchor a
-  new round. Error messages name the offending path.
-- Paths may be absolute or working-directory relative; they are resolved and
-  deduped (`_resolve_all`).
-- Only UTF-8 text files are reviewable; binaries and directories are rejected
-  with `UnsupportedFileError`.
-- `edit` semantics: existing file → exact `old_string`→`new_string`, unique
-  match unless `replace_all=true`, `new_string` must differ; missing file →
-  pass `old_string=""` and the full content as `new_string` (creation;
-  `replace_all` ignored; parent directory must exist). The pre-change state is
-  registered in the baseline automatically on first change (created files get
-  a creation marker). `file_path` is confined to the trusted root after
-  symlink resolution.
+The **root session id** (`parent_session_id` or `session_id`) scopes
+every stateful call: the parent agent and its subagents share one
+review; concurrent sessions are isolated.
 
 ## 2. HTTP API + review page (loopback)
 
 <!-- tags: http, api -->
 
-Base URL returned by the tools, constant per process:
-`http://{ALETHEIA_HOST}:{free-port}/review` (default host `127.0.0.1`).
+One machine-wide server, found via the port file; every stateful
+route requires `?session=<root session id>`. The GUI page is
+`/review?session=<root>`.
 
 | Method & path | Body | Effect / response |
 | --- | --- | --- |
-| `GET /` | — | 307 redirect to `/review` |
-| `GET /review` | — | the GUI (`webui/dist/index.html`), or an HTML fallback if the bundle is missing |
-| `GET /assets/*` | — | static GUI assets (mounted only when present) |
-| `GET /api/review` | — | `{"url", "files": [{"path", "kind", "changed", "baseline": str\|null, "current": str\|null, "diff": str}]}` — full live payload |
-| `POST /api/baseline/files` | `{"paths": [str, ...]}` (non-empty) | record baselines → `{"url", "recorded", "marked_for_creation"}` |
-| `DELETE /api/baseline/files` | `{"paths": [...]}` | approve → `{"removed", "files_in_baseline"}` |
-| `POST /api/rollback` | `{"paths": [...]}` | reject → `{"rolled_back", "files_in_baseline"}` |
-| `POST /api/content` | `{"path": str, "content": str}` | GUI save-edit; only for baseline files → `{"path", "written": true}` |
+| `GET /api/health` | — | `{"status": "ok"}` (no session; liveness for the port file) |
+| `GET /api/review?session=S` | — | `{"url", "files": [{path, kind, changed, baseline, current, diff}]}` |
+| `POST /api/baseline/files?session=S` | `{"paths": [...], "root": str}` | record → `{"url", "recorded", "marked_for_creation"}` |
+| `DELETE /api/baseline/files?session=S` | `{"paths": [...]}` | approve/cleanup → `{"removed", "files_in_baseline"}` |
+| `POST /api/rollback?session=S` | `{"paths": [...]}` | reject: restore on disk + queue feedback → `{"rolled_back", "files_in_baseline"}` |
+| `POST /api/content?session=S` | `{"path", "content"}` | GUI save-edit (baseline files only) → `{"path", "written": true}` |
+| `POST /api/notify?session=S` | `{}` | `{"notify": bool, "url"}` — true once per turn, only with files under review |
+| `POST /api/rejections/take?session=S` | `{}` | `{"rejections": [...], "url"}` — pops, ends the turn |
 
-Guard (`LoopbackGuard`): mutating `/api/*` (POST/DELETE) requests must have
-`Content-Type: application/json` and, when Origin/Referer is present, a
-loopback host (`127.0.0.1`, `::1`, `localhost`, or the request host) —
-otherwise 403. Errors return `{"error": str}` with status 400
-(`InvalidDecisionError`), 404 (`NotInBaselineError`), 500 (disk/server).
+`GET /` redirects to `/review`; `GET /assets/*` serves the GUI bundle.
+The rejection take is a POST on purpose: it mutates the agent's
+feedback channel and must sit behind the guard.
 
-## 3. Vibe hook (installed by `aletheia setup`)
+Guard (`LoopbackGuard`): every `/api/` request must carry a loopback
+`Host` (DNS-rebinding defense), and every POST/DELETE must additionally
+carry `Content-Type: application/json` and, when Origin/Referer is
+present, a loopback host — otherwise 403. Errors return `{"error": str}` with
+status 400 (`InvalidDecisionError`, `OutsideTrustedRootError`), 404
+(`NotInBaselineError`), 500 (disk/server).
 
-<!-- tags: vibe, hook -->
-
-- `aletheia setup [directory] [--global]` writes, under the **git repository
-  root** of the directory (or `~/.vibe` with `--global`):
-  - `.vibe/hooks.toml` — appends a `[[hooks]]` block named `aletheia-baseline`
-    (`type = "post_tool"`, `match = "re:edit|write_file"`,
-    `command = "python .vibe/hooks/aletheia_baseline.py"`); merge-safe and
-    idempotent (keyed on the hook name).
-  - `.vibe/hooks/aletheia_baseline.py` — reads the post_tool payload from
-    stdin; on a successful edit/write tool call whose input names a file, it
-    prints `{"hook_specific_output": {"additional_context": "Aletheia: ...
-    call record_baseline ..."}}`. Best-effort: it runs in its own process and
-    cannot inspect the server's in-memory baseline.
-- Recommended primary enforcement is instead disabling the host's built-in
-  `edit`/`write_file` tools (`disabled_tools = ["edit", "write_file"]`) so all
-  changes flow through `aletheia_edit`.
-
-## 4. CLI
+## 3. CLI
 
 <!-- tags: cli -->
 
-- `aletheia` (default) — run the MCP server on stdio.
-- `aletheia setup [directory] [--global]` — install the hook (above); prints
-  the `hooks.toml` path and notes when it installs at the git root rather than
-  the given directory.
+- `aletheia` / `aletheia serve` — run the review server in the
+  foreground (used by the launcher; the normal path is the lazy
+  daemon).
+- `aletheia hook-record | hook-notify | hook-review | hook-context` —
+  the four hook entry points.
+- `aletheia plugin [directory]` — copy the bundled plugin into the
+  project's `.vibe/plugins/aletheia/` (git root of `directory`;
+  idempotent; refuses foreign same-named directories).
 - `aletheia --version` / `--help` via cyclopts.
+
+## 4. The port file
+
+<!-- tags: port-file, launcher -->
+
+`~/.aletheia_port` (`ALETHEIA_PORT_FILE` overrides) holds the server's
+port, written atomically by the server after binding. Readers must
+health-check `GET /api/health` before use; a dead entry is repaired by
+the launcher under `flock` on `~/.aletheia_port.lock`. The file is
+never trusted and never deleted on shutdown.
 
 ## 5. Configuration
 
@@ -98,7 +92,8 @@ otherwise 403. Errors return `{"error": str}` with status 400
 
 | Env var | Default | Meaning |
 | --- | --- | --- |
-| `ALETHEIA_HOST` | `127.0.0.1` | Bind host of the review web server (loopback by default) |
+| `ALETHEIA_HOST` | `127.0.0.1` | Bind host of the review server |
+| `ALETHEIA_PORT_FILE` | `~/.aletheia_port` | Where the port is published |
 
-No port setting exists: the port is OS-assigned (bind port 0) and the URL is
-returned by the tools.
+No port setting exists: the server binds port 0 and publishes the
+OS-assigned port through the port file.
