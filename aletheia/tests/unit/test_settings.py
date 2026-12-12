@@ -19,3 +19,9 @@ def test_no_port_setting(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings()
     assert not hasattr(settings, "port")
     assert not hasattr(settings, "max_sessions")
+
+
+def test_non_loopback_host_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ALETHEIA_HOST", "0.0.0.0")  # noqa: S104 - the refused value, never bound
+    with pytest.raises(ValueError, match="loopback"):
+        Settings()

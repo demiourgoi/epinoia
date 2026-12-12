@@ -27,7 +27,7 @@ from typing import IO
 from aletheia_mcp import ports
 
 HEALTH_TIMEOUT_SECS = 2.0
-LAUNCH_TIMEOUT_SECS = 20.0
+LAUNCH_TIMEOUT_SECS = 5.0
 POLL_INTERVAL_SECS = 0.05
 
 LaunchCommand = Sequence[str]

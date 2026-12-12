@@ -55,9 +55,10 @@ route requires `?session=<root session id>`. The GUI page is
 The rejection take is a POST on purpose: it mutates the agent's
 feedback channel and must sit behind the guard.
 
-Guard (`LoopbackGuard`): every POST/DELETE under `/api/` must carry
-`Content-Type: application/json` and, when Origin/Referer is present, a
-loopback host — otherwise 403. Errors return `{"error": str}` with
+Guard (`LoopbackGuard`): every `/api/` request must carry a loopback
+`Host` (DNS-rebinding defense), and every POST/DELETE must additionally
+carry `Content-Type: application/json` and, when Origin/Referer is
+present, a loopback host — otherwise 403. Errors return `{"error": str}` with
 status 400 (`InvalidDecisionError`, `OutsideTrustedRootError`), 404
 (`NotInBaselineError`), 500 (disk/server).
 

@@ -30,7 +30,8 @@ Standard library only; imported lazily by the CLI commands.
   takes `flock` on `~/.aletheia_port.lock`, re-checks, spawns
   `python -m aletheia_mcp.main serve` detached
   (`start_new_session=True`, stdio to `/dev/null`), and polls health
-  (20 s bound). Windows is refused; every failure returns `None`
+  (5 s bound — review is a side-channel and must not stall an edit).
+  Windows is refused; every failure returns `None`
   (fail-open).
 - `record.py` — `pre_tool`: refuse out-of-tree paths with a stderr
   note (never a deny), else `POST /api/baseline/files` with

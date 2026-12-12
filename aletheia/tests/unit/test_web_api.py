@@ -11,7 +11,9 @@ from tests.conftest import SESSION
 
 @pytest.fixture
 def client(service) -> TestClient:
-    return TestClient(create_app())
+    # The LoopbackGuard only serves loopback hosts, so the test client
+    # must speak from one.
+    return TestClient(create_app(), base_url="http://127.0.0.1")
 
 
 def _record(client: TestClient, paths: list[str], session: str = SESSION, root: str | None = None) -> object:
@@ -228,8 +230,17 @@ def test_loopback_origin_allowed(client: TestClient, tmp_path: Path) -> None:
     assert resp.status_code == 200
 
 
-def test_get_routes_skip_the_guard(client: TestClient) -> None:
+def test_get_routes_skip_the_content_type_guard(client: TestClient) -> None:
     assert client.get(f"/api/review?session={SESSION}").status_code == 200
+
+
+def test_non_loopback_host_is_rejected(client: TestClient) -> None:
+    # DNS rebinding: an attacker's domain resolves to 127.0.0.1, so the
+    # page looks same-origin. The Host header names the domain, and the
+    # API refuses it — for reads as well as writes.
+    rebound = TestClient(create_app(), base_url="http://evil.example.com")
+    assert rebound.get(f"/api/review?session={SESSION}").status_code == 403
+    assert rebound.post(f"/api/baseline/files?session={SESSION}", json={"paths": ["x"]}).status_code == 403
 
 
 def test_root_redirects_to_review_page(client: TestClient) -> None:

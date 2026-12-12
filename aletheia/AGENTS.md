@@ -161,8 +161,10 @@ See: [`.agents/summary/interfaces.md`](.agents/summary/interfaces.md), [`.agents
    `UnsupportedFileError` naming the path. The server never creates parent
    directories on write (atomic temp-file + `os.replace` in the target's own
    directory).
-7. **Mutating `/api/*` calls are guarded** (`LoopbackGuard`): they need
-   `Content-Type: application/json` and loopback Origin/Referer, so a
+7. **`/api/*` calls are guarded** (`LoopbackGuard`): every request
+   needs a loopback `Host` (DNS-rebinding defense; `ALETHEIA_HOST` itself
+   must be loopback or startup fails), and mutating ones additionally
+   `Content-Type: application/json` plus loopback Origin/Referer, so a
    browser page cannot drive the review API cross-origin with `no-cors`.
    The rejection take is a POST for exactly this reason.
 8. **Error messages are written for agents**: every domain error in

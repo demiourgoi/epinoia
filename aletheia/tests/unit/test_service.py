@@ -130,8 +130,10 @@ def test_rollback_disk_failure_records_no_rejection(
     monkeypatch.setattr(disk_module, "write_text", boom)
     with pytest.raises(DiskEffectError, match="rollback"):
         service.rollback_to_baseline(SESSION, ["a.py"])
-    # Nothing was actually rejected, so the agent is not told it was.
+    # Nothing was actually rejected, so the agent is not told it was —
+    # and the entry survives, so the GUI can retry the reject.
     assert service.take_rejections(SESSION)["rejections"] == []
+    assert len(service.baseline(SESSION)) == 1
 
 
 def test_rollback_across_multiple_files_stops_at_failure(
@@ -158,8 +160,12 @@ def test_rollback_across_multiple_files_stops_at_failure(
     monkeypatch.setattr(disk_module, "write_text", failing_write)
     with pytest.raises(DiskEffectError):
         service.rollback_to_baseline(SESSION, ["a.py", "b.py"])
+    # The whole reject failed: BOTH entries stay in the baseline (the
+    # GUI can retry; a re-write of the already-reverted a.py is
+    # idempotent) and no rejection is queued for the agent.
     paths = [str(path) for path in service.baseline(SESSION).paths()]
-    assert len(paths) == 1 and a.read_text() == "a0\n"
+    assert sorted(paths) == sorted([str(a), str(b)])
+    assert service.take_rejections(SESSION)["rejections"] == []
 
 
 def test_write_file_content(service: ReviewService, tmp_path: Path) -> None:

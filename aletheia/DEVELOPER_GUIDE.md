@@ -96,7 +96,8 @@ hooks.toml`, all `uvx --from epinoia-aletheia aletheia <hook>`):
   `additional_context` line; no HTTP call.
 
 REST (all loopback; `LoopbackGuard` requires JSON content type and
-loopback origins on every POST/DELETE):
+a loopback Host, JSON content type, and loopback origins — see
+`web/app.py`):
 
 ```text
 GET  /api/health                       # liveness for the port file

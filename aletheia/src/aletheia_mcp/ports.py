@@ -65,12 +65,3 @@ def write_port(port: int) -> None:
 def base_url(host: str = "127.0.0.1") -> str:
     """The server base URL for the recorded port (no trailing slash)."""
     return f"http://{host}:{read_port()}"
-
-
-def review_url(session: str, host: str = "127.0.0.1") -> str | None:
-    """The review URL for a root session, or `None` without a port."""
-    if read_port() is None:
-        return None
-    from urllib.parse import quote
-
-    return f"{base_url(host)}/review?session={quote(session)}"

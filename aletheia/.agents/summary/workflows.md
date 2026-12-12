@@ -42,7 +42,7 @@ graph TD
     F -- yes --> H{re-check health?}
     H -- yes --> D
     H -- no --> I[spawn detached:<br>setsid python -m aletheia_mcp.main serve]
-    I --> J[poll health up to 20 s]
+    I --> J[poll health up to 5 s]
     J --> D
     J -- timeout --> K[stderr note, exit 0: edit proceeds unreviewed]
 ```

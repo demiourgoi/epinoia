@@ -53,7 +53,6 @@ def test_port_file_roundtrip(port_file: Path) -> None:
     assert ports.read_port() == 8417
     assert ports.lock_file().name == "aletheia_port.lock"
     assert ports.base_url() == "http://127.0.0.1:8417"
-    assert ports.review_url("s 1") == "http://127.0.0.1:8417/review?session=s%201"
 
 
 def test_read_port_rejects_garbage(port_file: Path) -> None:
