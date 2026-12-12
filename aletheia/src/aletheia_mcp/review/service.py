@@ -131,6 +131,14 @@ class ReviewService:
         The rolled-back paths are recorded as pending rejections for the
         session, so the agent learns about the rejection at its next turn
         end without any MCP tool or polling.
+
+        Two-phase by necessity: every entry is looked up before any disk
+        effect (a missing path fails the whole call before a byte moves),
+        and the baselines are dropped and the rejections queued only after
+        *every* write succeeded. A write that fails midway leaves earlier
+        files reverted on disk (unavoidable), but their baseline entries
+        stay, so the GUI can retry the reject and the agent is never told
+        a file was rolled back when the operation as a whole failed.
         """
         session = self._session(session_id)
         resolved = _resolve_all(paths)
@@ -138,9 +146,6 @@ class ReviewService:
             msg = "rollback_to_baseline needs at least one file path."
             raise InvalidDecisionError(msg)
         with session.lock:
-            # Precheck every entry before touching the disk, like remove():
-            # a missing (or already decided) path must fail before any file
-            # is reverted, or the change set ends up half-rejected.
             snapshots = {path: session.baselines.get(path).content for path in resolved}
             for path, baseline in snapshots.items():
                 try:
@@ -150,7 +155,7 @@ class ReviewService:
                         disk.write_text(path, baseline)
                 except OSError as error:
                     raise DiskEffectError(str(path), "rollback") from error
-                session.baselines.remove([path])
+            session.baselines.remove(resolved)
             session.pending_rejections.extend(sorted(str(path) for path in resolved))
         return {
             "rolled_back": sorted(str(path) for path in resolved),

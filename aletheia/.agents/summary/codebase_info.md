@@ -108,8 +108,9 @@ Run from `aletheia/`:
    files raise `UnsupportedFileError` naming the path.
 7. **The server never creates parent directories** on write (atomic
    `os.replace` in the target's own directory).
-8. **Mutating HTTP API calls are guarded** (`LoopbackGuard`): they
-   require `Content-Type: application/json` and loopback
+8. **HTTP API calls are guarded** (`LoopbackGuard`): every request
+   needs a loopback `Host` (DNS-rebinding defense), and mutating ones
+   additionally `Content-Type: application/json` plus loopback
    Origin/Referer — including the rejection take, which is a POST on
    purpose (a GET could be consumed cross-origin).
 9. Design docs and the implementation plan live in

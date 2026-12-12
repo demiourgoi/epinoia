@@ -38,25 +38,35 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
 class LoopbackGuard(BaseHTTPMiddleware):
-    """Only this machine's pages may drive the mutating review API.
+    """Only this machine's pages may drive the review API.
 
     The GUI is a loopback service, but any web page in the user's browser
-    can POST to a local socket with `no-cors` and a text/plain body that
-    we would otherwise parse. Mutating requests must therefore declare
-    `application/json` (which `no-cors` cannot) and, when they carry an
-    Origin or Referer, it must be loopback. The rejection take is a POST
-    for the same reason: it mutates the agent's feedback channel.
+    can reach a local socket. Three walls, layered:
+
+    - every `/api/` request must carry a loopback `Host` (DNS rebinding
+      makes an attacker's domain resolve to 127.0.0.1; without this
+      check the attacker's domain would look "same-origin");
+    - mutating requests must declare `application/json`, which a
+      `no-cors` form POST cannot;
+    - when they carry an Origin or Referer, it must be loopback.
+
+    The rejection take is a POST for the same reason: it mutates the
+    agent's feedback channel.
     """
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        if request.url.path.startswith("/api/") and request.method in ("POST", "DELETE"):
-            problem = _guard_problem(request.headers, request.url.hostname)
-            if problem is not None:
-                return JSONResponse({"error": problem}, status_code=403)
+        if request.url.path.startswith("/api/"):
+            if (request.url.hostname or "") not in LOOPBACK_HOSTS:
+                msg = "The review API only serves loopback hosts."
+                return JSONResponse({"error": msg}, status_code=403)
+            if request.method in ("POST", "DELETE"):
+                problem = _guard_problem(request.headers)
+                if problem is not None:
+                    return JSONResponse({"error": problem}, status_code=403)
         return await call_next(request)
 
 
-def _guard_problem(headers: Headers, request_host: str | None) -> str | None:
+def _guard_problem(headers: Headers) -> str | None:
     content_type = headers.get("content-type", "")
     if content_type.split(";")[0].strip().lower() != "application/json":
         msg = "Mutating requests must have Content-Type application/json."
@@ -65,8 +75,7 @@ def _guard_problem(headers: Headers, request_host: str | None) -> str | None:
         value = headers.get(header)
         if not value:
             continue
-        host = urlsplit(value).hostname
-        if host not in LOOPBACK_HOSTS and host != request_host:
+        if urlsplit(value).hostname not in LOOPBACK_HOSTS:
             msg = f"Cross-origin {header} header is not allowed on this loopback API."
             return msg
     return None
