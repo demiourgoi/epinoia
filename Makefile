@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install test test-e2e lint format typecheck
+.PHONY: help install test test-e2e lint format typecheck skill-tests
 
 # Directory of this Makefile, so install sources resolve no matter how make
 # is invoked (-C or -f).
@@ -14,11 +14,17 @@ TARGET_DIR ?= $(PWD)
 # TARGET_DIR/.agents/skills/. Every listed directory must exist under
 # skills/, so a rename or a missing skill fails the install with an explicit
 # error instead of shipping a partial set. Adding a skill means adding it here.
-SKILLS := autonomous-pdd codebase-summary edenai-zed-config lint-markdown \
-	mistral-vibe-cli pdd ponytail-review ponytail-review-pdd
+SKILLS := autonomous-pdd autonomous-pdd-session-metrics codebase-summary \
+	edenai-zed-config lint-markdown mistral-vibe-cli pdd ponytail-review \
+	ponytail-review-pdd
 
 # Python scripts covered by the quality gates.
 PYTHON_SCRIPTS := skills/autonomous-pdd/scripts skills/lint-markdown/scripts
+
+# Skill test entry points run by `make test`. Each skill ships its tests
+# beside the code it covers (scripts/tests/test_skill.py); this list is the
+# contract that keeps them from being written and never run.
+SKILL_TEST_ENTRYPOINTS := skills/autonomous-pdd-session-metrics/scripts/tests/test_skill.py
 
 help: ## Show the available targets
 	@echo "Available targets:"
@@ -82,9 +88,15 @@ typecheck: ## Type-check the Python scripts with mypy
 	@mkdir -p .local
 	MYPYPATH=$(subst $(eval) ,:,$(PYTHON_SCRIPTS)) uvx mypy --python-version 3.11 --cache-dir .local/mypy-cache $(PYTHON_SCRIPTS)
 
-# Python quality gates plus the hermetic test suite (no model calls; the uvx
-# tools download on a cold cache).
-test: lint typecheck ## Run the Python gates and the hermetic test suite
+# Skill tests, then the Python gates and the hermetic shell suite (no model
+# calls; the uvx tools download on a cold cache).
+skill-tests: ## Run the Python tests of every skill (hermetic)
+	@for entry in $(SKILL_TEST_ENTRYPOINTS); do \
+		echo "== $$entry"; \
+		python3 "$$entry" || exit 1; \
+	done
+
+test: skill-tests lint typecheck ## Run the skill tests, Python gates and hermetic suite
 	tests/run.sh
 
 # The same gates plus the live opencode smoke tests: tiny prompts on the

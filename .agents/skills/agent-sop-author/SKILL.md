@@ -34,6 +34,7 @@ An agent skill is a directory containing, at minimum, a `SKILL.md` file:
 skill-name/
 ├── SKILL.md          # Required: YAML frontmatter + SOP prompt body
 ├── scripts/          # Deterministic logic (python3 preferred; bash ≤4 lines only)
+│   └── tests/        # Tests for the scripts (test_skill.py is the entry point)
 ├── references/       # Optional: load-on-demand documentation
 └── assets/           # Optional: templates and static resources
 ```
@@ -170,6 +171,10 @@ fi
 - Reference scripts from `SKILL.md` with relative paths (e.g., `scripts/extract.py`), one level deep
 - You **MUST** prefer raw python3 without dependencies when possible, because stdlib-only scripts run anywhere with no install step; when a script truly needs third-party dependencies, You **MUST** create a uv project instead of installing into the user's environment: copy [assets/uv-project-skeleton/pyproject.toml](assets/uv-project-skeleton/pyproject.toml) into the skill (fill in `name`/`description`, add the minimal dependency set) and run scripts with `uv run`
 - Make scripts executable and self-contained, or clearly document their dependencies; write steps that tell the agent when to run each script and what to do with its output — the reasoning stays in the prompt, the mechanics stay in the script
+
+### Tests
+
+When a skill ships deterministic logic in `scripts/`, that logic needs tests, and the tests belong to the skill so they travel with it. You **MUST** write them in python3 with `unittest`, keep them hermetic and self-contained, and make `scripts/tests/test_skill.py` the single entry point, because an installed skill has no source repository or service beside it. See [references/skill-tests.md](references/skill-tests.md).
 
 ### Parameters Section
 
@@ -385,6 +390,7 @@ You **SHOULD** follow these practices when authoring skills:
 | Steps | `## Steps` with `### N.` | Yes |
 | Constraints | `**Constraints:**` with RFC 2119 | Yes |
 | Scripts | `scripts/*.py` preferred; `scripts/*.sh` only for very simple (≤4 lines) logic | When deterministic logic exists |
+| Tests | `scripts/tests/test_skill.py` (python3 `unittest`, hermetic), fixtures in `scripts/tests/fixtures/` | When the skill ships scripts |
 | Examples | `## Examples` | Recommended |
 | Troubleshooting | `## Troubleshooting` | Recommended |
 | Body length | Under 500 lines | Recommended |
