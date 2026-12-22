@@ -132,12 +132,36 @@ SPDX-FileCopyrightText = [
 ]
 SPDX-License-Identifier = "Apache-2.0"
 
+# Modified derivative of the github/spec-kit documentation (MIT), generated
+# with book-to-skill and reviewed by demiourgoi. The human-readable notice
+# lives in the LICENSE sidecar next to the skill; the annotation keeps the
+# files free of in-file headers.
+[[annotations]]
+path = [
+    "skills/spec-kit-sdd/**",
+]
+SPDX-FileCopyrightText = [
+    "Copyright GitHub, Inc.",
+    "Copyright (c) 2026 demiourgoi",
+]
+SPDX-License-Identifier = "MIT"
+
 # uv project skeleton for agent-sop-author scripts that need third-party
 # dependencies. Structure modeled on demiourgoi/Harold harold-mcp/pyproject.toml
 # (no content copied verbatim); values rewritten here.
 [[annotations]]
 path = [".agents/skills/agent-sop-author/assets/uv-project-skeleton/**"]
 SPDX-FileCopyrightText = "Copyright (c) 2026 demiourgoi"
+SPDX-License-Identifier = "MIT"
+
+# Original demieurgoi content inside the agent-sop-author skill (which is
+# otherwise an Apache-2.0 derivative): the skill-test authoring conventions
+# reference, added in b99c00f; no upstream counterpart exists.
+[[annotations]]
+path = [
+    ".agents/skills/agent-sop-author/references/skill-tests.md",
+]
+SPDX-FileCopyrightText = "Copyright (c) 2026 demieurgoi"
 SPDX-License-Identifier = "MIT"
 
 # Documentation from agentskills/agentskills. The upstream repository licenses

@@ -129,6 +129,30 @@ with copies or substantial portions of the software; that is satisfied by
 `aletheia/src/aletheia_mcp/webui/dist/LICENSE` (also included in the
 published wheel) and by this record.
 
+## GitHub Spec Kit
+
+- Project: https://github.com/github/spec-kit
+- Upstream copyright: Copyright GitHub, Inc.
+- License: MIT — full text in LICENSES/MIT.txt
+
+### Files in this repository
+
+| File | Upstream source | Status |
+| --- | --- | --- |
+| `skills/spec-kit-sdd/` | `docs/` (127 Markdown files) | modified derivative |
+
+- `skills/spec-kit-sdd` was generated with
+  https://github.com/virgiliojr94/book-to-skill from the Spec Kit
+  documentation and reviewed by demiourgoi: the content was condensed and
+  restructured into `SKILL.md`, 17 chapter files under `chapters/`,
+  `cheatsheet.md`, `glossary.md`, and `patterns.md`, and Agent Skills
+  frontmatter (including the `license` field) was added. No upstream file
+  is copied byte-identical, so the whole directory is a modified
+  derivative; its LICENSE sidecar states the modifications, and MIT
+  derivatives keep the upstream copyright and this notice. Upstream ships
+  no NOTICE file. book-to-skill (also MIT) was only the generator tool; no
+  book-to-skill content is copied into this repository.
+
 ## Adding third-party content
 
 Use the `update-third-party-notices` skill

@@ -1,6 +1,7 @@
 ---
 name: spec-kit-sdd
 description: "Knowledge base from \"GitHub Spec Kit\" by GitHub Spec Kit contributors. Use when applying Spec-Driven Development, Specify CLI, bug fixing, idea assessment, catalogs, integrations, extensions, presets, workflows, workflow steps, or bundles; studying the documentation; or referencing its commands and contracts."
+license: MIT
 ---
 
 <!-- argument-hint: [topic, framework name, command, or chapter number] -->
