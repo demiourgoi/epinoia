@@ -74,6 +74,29 @@ Existing files are overwritten; other files in the target are left untouched.
 The opencode agent's `LICENSE` sidecar travels with it, so attribution stays in
 place.
 
+### How to run Mistral Vibe in a Docker sandbox
+
+`mistral-vibe/` contains a [Docker Sandboxes
+kit](https://docs.docker.com/learn/content/mistral-vibe-sandbox/) for running
+Mistral Vibe in an isolated microVM. The kit restricts outbound network access
+to the Mistral endpoints listed in `vibe.yaml` and injects the API key through
+a host-managed proxy.
+
+With Docker Sandboxes `sbx` 0.45.0 or later installed and signed in, store
+your Mistral API key as the host secret expected by the kit and paste it when
+prompted:
+
+    sbx secret set mistral
+
+From the repository root, run Vibe against the current project with:
+
+    sbx run --name mistral-vibe ./mistral-vibe .
+
+The first path is the kit directory; the final `.` is the project directory to
+make available in the sandbox. The default Vibe version is set by
+`args.version.default` in `mistral-vibe/vibe.yaml` and passed to
+`mistral-vibe/vibe.dockerfile` as the `VIBE_VERSION` build argument.
+
 ### How to setup Zed for an EdenAI model
 
 On `~/.config/zed/settings.json` add an entry 

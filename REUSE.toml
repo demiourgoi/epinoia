@@ -132,6 +132,21 @@ SPDX-FileCopyrightText = [
 ]
 SPDX-License-Identifier = "Apache-2.0"
 
+# Modified derivatives of the Docker Docs Mistral Vibe sandbox guide. The
+# human-readable notice lives in the LICENSE sidecar next to the kit; the
+# annotation keeps the kit files free of in-file headers.
+[[annotations]]
+path = [
+    "mistral-vibe/vibe.dockerfile",
+    "mistral-vibe/vibe.yaml",
+    "mistral-vibe/LICENSE",
+]
+SPDX-FileCopyrightText = [
+    "Copyright 2013-2026 Docker, Inc.",
+    "Copyright (c) 2026 demiourgoi",
+]
+SPDX-License-Identifier = "Apache-2.0"
+
 # Modified derivative of the github/spec-kit documentation (MIT), generated
 # with book-to-skill and reviewed by demiourgoi. The human-readable notice
 # lives in the LICENSE sidecar next to the skill; the annotation keeps the

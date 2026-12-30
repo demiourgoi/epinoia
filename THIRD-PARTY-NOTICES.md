@@ -43,6 +43,29 @@ so it travels with the skill when the directory is copied elsewhere
 
 > Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 
+## Docker Docs — Mistral Vibe sandbox guide
+
+- Project: https://github.com/docker/docs
+- Guide: https://docs.docker.com/learn/content/mistral-vibe-sandbox/
+- Upstream copyright: Copyright 2013-2026 Docker, Inc.
+- License: Apache-2.0 — full text in LICENSES/Apache-2.0.txt
+
+### Files in this repository
+
+| File | Upstream source | Status |
+| --- | --- | --- |
+| `mistral-vibe/vibe.dockerfile` | `content/guides/mistral-vibe-sandbox.md`, Dockerfile code block at commit `2423e431ce3c0c5df2458bdea38ebe0cc5ab05fa` | modified derivative |
+| `mistral-vibe/vibe.yaml` | `content/guides/mistral-vibe-sandbox.md`, YAML code block at commit `2423e431ce3c0c5df2458bdea38ebe0cc5ab05fa` | modified derivative |
+
+- Both files were extracted from the guide's code blocks. In `vibe.yaml`,
+  demiourgoi changed `args.version.default` from `"2.25.8"` to `"3.2.10"`.
+  Both files omit the upstream code blocks' trailing newline;
+  `vibe.dockerfile` has no other changes. The `mistral-vibe/LICENSE`
+  sidecar states the modifications, as required by Apache-2.0 §4(b).
+  Derivatives remain under Apache-2.0 and are not covered by this
+  repository's MIT license.
+- No upstream NOTICE file exists.
+
 ## Agent Skills specification
 
 - Project: https://github.com/agentskills/agentskills
