@@ -15,8 +15,8 @@ TARGET_DIR ?= $(PWD)
 # skills/, so a rename or a missing skill fails the install with an explicit
 # error instead of shipping a partial set. Adding a skill means adding it here.
 SKILLS := autonomous-pdd autonomous-pdd-session-metrics codebase-summary \
-	edenai-zed-config lint-markdown mistral-vibe-cli pdd ponytail-review \
-	ponytail-review-pdd
+	edenai-zed-config lint-markdown mistral-vibe-cli pdd ponytail ponytail-review \
+	ponytail-review-pdd spec-kit-sdd
 
 # Python scripts covered by the quality gates.
 PYTHON_SCRIPTS := skills/autonomous-pdd/scripts skills/lint-markdown/scripts

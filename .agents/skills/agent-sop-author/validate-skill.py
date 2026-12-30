@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Validate an agent skill created with the agent-sop-author skill.
+"""Validate an agent skill's format and optional procedural SOP structure.
 
 Checks:
 1. Agent Skills format basics: SKILL.md present, YAML frontmatter with
    required name/description fields, name matching the directory name
 2. SOP prompt structure inside SKILL.md (Overview, Parameters,
-   Steps with numbered sub-steps and Constraints, RFC 2119 keywords)
+   Steps with numbered sub-steps and Constraints, RFC 2119 keywords),
+   only when --procedural is passed
 3. Agent Skills specification compliance, authoritatively checked with
    the skills-ref reference library (uvx --from skills-ref agentskills)
 
-Usage: validate-skill.py <path-to-skill-directory>
+Usage: validate-skill.py [--procedural] <path-to-skill-directory>
 """
 
 import os
@@ -52,14 +53,16 @@ def section_present(text: str, pattern: str) -> bool:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print(f"Usage: {sys.argv[0]} <path-to-skill-directory>")
+    args = sys.argv[1:]
+    procedural = "--procedural" in args
+    args = [arg for arg in args if arg != "--procedural"]
+    if len(args) != 1 or args[0].startswith("--"):
+        print(f"Usage: {sys.argv[0]} [--procedural] <path-to-skill-directory>")
         return 1
 
-    skill_dir = Path(sys.argv[1]).resolve()
+    skill_dir = Path(args[0]).resolve()
     errors = 0
     warnings = 0
-
 
     if not skill_dir.is_dir():
         print(f"❌ Skill directory not found: {skill_dir}")
@@ -71,6 +74,10 @@ def main() -> int:
         return 1
 
     print(f"Validating skill: {skill_dir}")
+    if procedural:
+        print("Procedural skill: SOP structure checks enabled")
+    else:
+        print("Non-procedural skill: SOP structure checks skipped")
     print("")
 
     text = skill_file.read_text(encoding="utf-8")
@@ -113,65 +120,66 @@ def main() -> int:
         print("❌ description exceeds 1024 characters")
         errors += 1
 
-    # --- SOP prompt structure (body of SKILL.md) ---
+    # --- Procedural SOP prompt structure (body of SKILL.md) ---
 
-    for section, pattern in [
-        ("Title (H1)", r"^# "),
-        ("Overview", r"^## Overview"),
-        ("Parameters", r"^## Parameters"),
-        ("Steps", r"^## Steps"),
-    ]:
-        if section_present(text, pattern):
-            print(f"✅ Section present: {section}")
+    if procedural:
+        for section, pattern in [
+            ("Title (H1)", r"^# "),
+            ("Overview", r"^## Overview"),
+            ("Parameters", r"^## Parameters"),
+            ("Steps", r"^## Steps"),
+        ]:
+            if section_present(text, pattern):
+                print(f"✅ Section present: {section}")
+            else:
+                print(f"❌ Missing required section: {section}")
+                errors += 1
+
+        if section_present(text, r"^## Parameters"):
+            params_block = re.search(r"^## Parameters.*?(?=\n## |\Z)", text, re.MULTILINE | re.DOTALL)
+            if params_block and "Constraints for parameter acquisition" in params_block.group(0)[:2000]:
+                print("✅ Parameter constraints present")
+            else:
+                print("❌ Parameters section missing 'Constraints for parameter acquisition'")
+                errors += 1
+
+            heading = re.search(r"^## Parameters$", text, re.MULTILINE)
+            after = heading.end()
+            if heading and text.find("\n\n", after) == after:
+                print("✅ Blank line after Parameters heading")
+            else:
+                print("❌ Parameters section must have blank line after heading")
+                errors += 1
+
+        if STEP_RE.search(text):
+            print("✅ Numbered steps present")
         else:
-            print(f"❌ Missing required section: {section}")
+            print("❌ No numbered steps found (format: ### 1. Step Name)")
             errors += 1
 
-    if section_present(text, r"^## Parameters"):
-        params_block = re.search(r"^## Parameters.*?(?=\n## |\Z)", text, re.MULTILINE | re.DOTALL)
-        if params_block and "Constraints for parameter acquisition" in params_block.group(0)[:2000]:
-            print("✅ Parameter constraints present")
+        if CONSTRAINTS_RE.search(text):
+            print("✅ Constraints sections present")
         else:
-            print("❌ Parameters section missing 'Constraints for parameter acquisition'")
+            print("❌ No Constraints sections found in steps")
             errors += 1
 
-        heading = re.search(r"^## Parameters$", text, re.MULTILINE)
-        after = heading.end()
-        if heading and text.find("\n\n", after) == after:
-            print("✅ Blank line after Parameters heading")
+        if RFC2119_RE.search(text):
+            print("✅ RFC 2119 keywords present")
         else:
-            print("❌ Parameters section must have blank line after heading")
-            errors += 1
+            print("⚠️  No RFC 2119 keywords found (MUST, SHOULD, MAY)")
+            warnings += 1
 
-    if STEP_RE.search(text):
-        print("✅ Numbered steps present")
-    else:
-        print("❌ No numbered steps found (format: ### 1. Step Name)")
-        errors += 1
+        if NEGATIVE_RE.search(text):
+            print("⚠️  Negative constraints found without context (add 'because', 'since', etc.)")
+            warnings += 1
 
-    if CONSTRAINTS_RE.search(text):
-        print("✅ Constraints sections present")
-    else:
-        print("❌ No Constraints sections found in steps")
-        errors += 1
+        if not section_present(text, r"^## Examples"):
+            print("⚠️  Recommended section missing: Examples")
+            warnings += 1
 
-    if RFC2119_RE.search(text):
-        print("✅ RFC 2119 keywords present")
-    else:
-        print("⚠️  No RFC 2119 keywords found (MUST, SHOULD, MAY)")
-        warnings += 1
-
-    if NEGATIVE_RE.search(text):
-        print("⚠️  Negative constraints found without context (add 'because', 'since', etc.)")
-        warnings += 1
-
-    if not section_present(text, r"^## Examples"):
-        print("⚠️  Recommended section missing: Examples")
-        warnings += 1
-
-    if not section_present(text, r"^## Troubleshooting"):
-        print("⚠️  Recommended section missing: Troubleshooting")
-        warnings += 1
+        if not section_present(text, r"^## Troubleshooting"):
+            print("⚠️  Recommended section missing: Troubleshooting")
+            warnings += 1
 
     skill_lines = text.count("\n") + 1
     if skill_lines > 500:

@@ -1,6 +1,6 @@
 ---
 name: agent-sop-author
-description: Create (or update) and validate agent skills that guide AI agents through complex, multi-step workflows. Generates a skill directory with a SKILL.md using the SOP prompt structure (parameters, numbered steps, RFC 2119 constraints), places deterministic logic in scripts, and validates against the Agent Skills specification. Use when authoring, restructuring, or validating agent skills.
+description: Create (or update) and validate procedural agent skills that guide AI agents through complex, multi-step workflows. Generates a skill directory with a SKILL.md using the SOP prompt structure (parameters, numbered steps, RFC 2119 constraints), places deterministic logic in scripts, and validates against the Agent Skills specification. Use when authoring, restructuring, or validating procedural agent skills.
 license: Apache-2.0
 metadata:
   version: "2.1.0"
@@ -11,7 +11,7 @@ metadata:
 
 ## Overview
 
-Agent SOPs (Standard Operating Procedures) are natural-language workflows that guide AI agents through sophisticated tasks using parameterized inputs and constraint-based execution. This skill teaches you how to package such workflows as **agent skills**: self-contained directories that bundle the SOP prompt with executable scripts and other resources, in the open [Agent Skills format](https://agentskills.io) that works across different AI systems (Claude, Kiro, Cursor, Zed, etc.).
+Agent SOPs (Standard Operating Procedures) are natural-language workflows that guide AI agents through sophisticated tasks using parameterized inputs and constraint-based execution. This skill teaches you how to package procedural workflows as **agent skills**: self-contained directories that bundle the SOP prompt with executable scripts and other resources, in the open [Agent Skills format](https://agentskills.io) that works across different AI systems (Claude, Kiro, Cursor, Zed, etc.).
 
 The authoritative format reference is bundled alongside this skill: see [assets/agent-skills-specification.md](assets/agent-skills-specification.md). When in doubt about the format, consult it.
 
@@ -21,7 +21,7 @@ When working with agent skills and need to:
 - Create or update workflow automation skills
 - Structure multi-step agent workflows with RFC 2119 constraints (MUST, SHOULD, MAY)
 - Extract deterministic logic into scripts
-- Validate skills against the Agent Skills specification
+- Validate procedural skills against the Agent Skills specification
 - Consolidate an existing agent thread into a reusable skill
 
 ## Core Concepts
@@ -88,15 +88,15 @@ You **MUST** write `description` so agents can discover the skill: state what it
 
 ### Validation
 
-**You MUST run validate-skill.py after EVERY change:**
+**You MUST run validate-skill.py --procedural after EVERY change to a procedural skill:**
 
 The validation script is located in the same directory as this SKILL.md file. When you read this skill, you will know the full path to SKILL.md, and the validation script is in that same directory.
 
 ```bash
-python3 <skill-directory>/validate-skill.py path/to/skill-name
+python3 <skill-directory>/validate-skill.py --procedural path/to/skill-name
 ```
 
-The script checks the frontmatter and the SOP prompt structure, and then runs the authoritative Agent Skills specification validation:
+The `--procedural` flag enables SOP structure checks; without it, only generic frontmatter and specification compliance are checked, preserving non-procedural skill structure. The script then runs the authoritative Agent Skills specification validation:
 
 ```bash
 UV_CACHE_DIR=/tmp/uv-cache UV_TOOL_DIR=/tmp/uv-tools UV_TOOL_BIN_DIR=/tmp/uv-bin uvx --from skills-ref agentskills validate path/to/skill-name
@@ -106,9 +106,9 @@ Note: the `uvx` call downloads the `skills-ref` package on first run, so it need
 
 You **MUST** fix all errors (❌) before proceeding. You **SHOULD** address warnings (⚠️) when possible.
 
-### Required Structure
+### Procedural Required Structure
 
-Every generated `SKILL.md` **MUST** include YAML frontmatter followed by these sections in order:
+Every generated procedural `SKILL.md` **MUST** include YAML frontmatter followed by these sections in order:
 
 ```markdown
 ---

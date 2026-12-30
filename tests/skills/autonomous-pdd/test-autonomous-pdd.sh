@@ -2616,7 +2616,7 @@ else
     fail "SKILL.md is under 500 lines ($SKILL_LINES)"
 fi
 
-run_split python3 "$VALIDATOR" "$SKILL_DIR"
+run_split python3 "$VALIDATOR" --procedural "$SKILL_DIR"
 assert_rc 0 "validate-skill.py exits 0"
 assert_grep 'Errors: 0' "the validator reports no errors"
 assert_grep 'Warnings: 0' "the validator reports no warnings"

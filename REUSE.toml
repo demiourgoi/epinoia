@@ -103,6 +103,19 @@ SPDX-FileCopyrightText = [
 ]
 SPDX-License-Identifier = "MIT"
 
+# Modified derivative of DietrichGebert/ponytail: only the unsupported
+# argument-hint frontmatter field was removed; the body is unchanged.
+[[annotations]]
+path = [
+    "skills/ponytail/SKILL.md",
+    "skills/ponytail/LICENSE",
+]
+SPDX-FileCopyrightText = [
+    "Copyright (c) 2026 DietrichGebert",
+    "Copyright (c) 2026 demiourgoi",
+]
+SPDX-License-Identifier = "MIT"
+
 # Verbatim copy from DietrichGebert/ponytail (MIT). Kept byte-identical to
 # upstream; the LICENSE sidecar records the provenance.
 [[annotations]]

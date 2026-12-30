@@ -161,3 +161,11 @@ What is specific to this repository is the wiring:
 - You **MUST NOT** add a shell suite under `tests/` for a skill's own logic,
   because `tests/run.sh` discovers `tests/**/test-*.sh` as repository suites and
   the skill's tests would then run twice
+
+### Procedural and non-procedural skills
+
+`agent-sop-author` and its SOP prompt structure apply only to procedural
+skills. Non-procedural skills MUST keep their own body structure. Run
+`validate-skill.py --procedural <skill-dir>` for procedural skills; without
+the flag, validation covers generic frontmatter and Agent Skills specification
+compliance only.

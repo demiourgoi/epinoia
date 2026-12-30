@@ -39,6 +39,12 @@ so it travels with the skill when the directory is copied elsewhere
   LICENSE sidecar states the modifications, as required by Apache-2.0
   §4(b).
 
+- `agent-sop-author` was later scoped to procedural skills. Its validator
+  now enables SOP structure checks only with `--procedural`; default
+  validation covers generic frontmatter and Agent Skills specification
+  compliance, leaving non-procedural skill structures unchanged. Its
+  LICENSE sidecar records this modification.
+
 ### Upstream NOTICE file (verbatim, per Apache-2.0 §4(d))
 
 > Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
@@ -95,9 +101,17 @@ so it travels with the skill when the directory is copied elsewhere
 
 | File | Upstream source | Status |
 | --- | --- | --- |
+| `skills/ponytail/SKILL.md` | `skills/ponytail/SKILL.md` at commit `c018488` | modified derivative (frontmatter only) |
 | `skills/ponytail-review/SKILL.md` | `skills/ponytail-review/SKILL.md` | verbatim copy |
 | `.opencode/agents/ponytail-review-readonly.md` | `skills/ponytail-review/SKILL.md` | modified derivative |
 
+- `skills/ponytail` is derived from upstream commit
+  `c01848810e995f356b91dfcf5d1d24fa8c5dda67`. Demiourgoi removed only the
+  unsupported `argument-hint` frontmatter field; the body and section
+  structure are unchanged. It is a non-procedural skill, so SOP structure
+  checks do not apply. The LICENSE sidecar records the modification; MIT
+  derivatives keep the upstream copyright and this notice. Upstream ships no
+  NOTICE file.
 - `skills/ponytail-review` is the upstream skill copied verbatim: the
   `SKILL.md` is byte-identical to upstream and was deliberately left without
   frontmatter changes or in-file attribution, so it stays diffable against

@@ -29,8 +29,11 @@ deterministic logic in `scripts/`) instead of `.sop.md` SOP files;
 the authoritative `uvx --from skills-ref agentskills validate`
 specification check, and later rewritten in python3 as
 `validate-skill.py`, following the skill's own rule that scripts longer
-than 4 lines of bash MUST be python3. As a derivative of an Apache-2.0 work it remains
-licensed under Apache-2.0. Full license text:
+than 4 lines of bash MUST be python3. The guidance was later scoped to
+procedural skills, and validation now enables SOP structure checks only with
+`--procedural`; default validation checks generic format and specification
+compliance while leaving non-procedural skill structures unchanged. As a
+derivative of an Apache-2.0 work it remains licensed under Apache-2.0. Full license text:
 https://www.apache.org/licenses/LICENSE-2.0 and LICENSES/Apache-2.0.txt
 in this repository.
 
