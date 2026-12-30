@@ -1,0 +1,43 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: workload
+displayName: Mistral Vibe
+description: Mistral Vibe with host-managed API credentials
+
+args:
+  version:
+    default: "3.2.10"
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+    buildArg: VIBE_VERSION
+
+provides: ["vibe@${{ kit.args.version }}"]
+
+capabilities:
+  - type: com.docker.sandbox/sbx@1
+
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          - api.mistral.ai:443
+          - console.mistral.ai:443
+          - chat.mistral.ai:443
+
+  - type: com.docker.sandbox/credential@1
+    description: Mistral API access
+    config:
+      service: mistral
+      phase: runtime
+      apiKey:
+        name: MISTRAL_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: api.mistral.ai
+            header: Authorization
+            format: "Bearer %s"
+          - domain: console.mistral.ai
+            header: Authorization
+            format: "Bearer %s"
+          - domain: chat.mistral.ai
+            header: Authorization
+            format: "Bearer %s"
