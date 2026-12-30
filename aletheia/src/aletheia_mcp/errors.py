@@ -1,4 +1,4 @@
-"""Domain errors surfaced to MCP tool callers and HTTP clients.
+"""Domain errors surfaced to HTTP clients (the web API and the hooks).
 
 Every error message is written for an agent: it names the offending value
 and the action needed to recover.
@@ -19,9 +19,9 @@ class NotInBaselineError(AletheiaError):
     def __init__(self, path: str) -> None:
         super().__init__(
             f"{path!r} is not in the baseline, so it is not under review. Either it "
-            "was never recorded (call record_baseline before editing it) or its "
+            "was never recorded (the pre-edit hook records edits) or its "
             "review already ended (approve/remove or reject/rollback drops the "
-            "entry; record_baseline starts a new round)."
+            "entry; the next edit starts a new round)."
         )
 
 
@@ -41,10 +41,6 @@ class DiskEffectError(AletheiaError):
 
 class OutsideTrustedRootError(AletheiaError):
     """A resolved path lies outside the trusted project root."""
-
-
-class EditFailedError(AletheiaError):
-    """An edit could not be applied (agent-correctable: bad input)."""
 
 
 class ServerStartError(AletheiaError):

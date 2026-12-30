@@ -27,24 +27,30 @@ async function jsonOrThrow<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function fetchReview(): Promise<ReviewPayload> {
-  return fetch("/api/review").then((r) => jsonOrThrow<ReviewPayload>(r));
+/** Every call carries the root session id: one server serves all sessions. */
+function scoped(session: string, path: string): string {
+  const query = `session=${encodeURIComponent(session)}`;
+  return path.includes("?") ? `${path}&${query}` : `${path}?${query}`;
 }
 
-export function addToBaseline(paths: string[]): Promise<Record<string, unknown>> {
-  return request("/api/baseline/files", "POST", { paths });
+export function fetchReview(session: string): Promise<ReviewPayload> {
+  return fetch(scoped(session, "/api/review")).then((r) => jsonOrThrow<ReviewPayload>(r));
 }
 
-export function removeFromBaseline(paths: string[]): Promise<Record<string, unknown>> {
-  return request("/api/baseline/files", "DELETE", { paths });
+export function removeFromBaseline(session: string, paths: string[]): Promise<Record<string, unknown>> {
+  return request(scoped(session, "/api/baseline/files"), "DELETE", { paths });
 }
 
-export function rollback(paths: string[]): Promise<Record<string, unknown>> {
-  return request("/api/rollback", "POST", { paths });
+export function rollback(session: string, paths: string[]): Promise<Record<string, unknown>> {
+  return request(scoped(session, "/api/rollback"), "POST", { paths });
 }
 
-export function saveContent(path: string, content: string): Promise<Record<string, unknown>> {
-  return request("/api/content", "POST", { path, content });
+export function saveContent(
+  session: string,
+  path: string,
+  content: string,
+): Promise<Record<string, unknown>> {
+  return request(scoped(session, "/api/content"), "POST", { path, content });
 }
 
 async function request(url: string, method: string, body: object): Promise<Record<string, unknown>> {

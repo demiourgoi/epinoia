@@ -35,11 +35,6 @@ def unified_diff(old: str | None, new: str | None, label: str) -> str:
     return f"{markers}\n{body}" if markers else body
 
 
-def canonical_diff_text(old: str | None, new: str | None, path: str) -> str:
-    """The per-file line of the canonical text that session ids hash."""
-    return f"{path}\0{unified_diff(old, new, path)}"
-
-
 def has_text_change(old: str | None, new: str | None) -> bool:
     """True when the content differs (for summary counts)."""
     return (old or "") != (new or "")

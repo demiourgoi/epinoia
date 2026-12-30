@@ -11,7 +11,6 @@ so is `.agents/skills/agent-sop-author` (it now generates agent skills
 instead of `.sop.md` SOP files). All remain licensed under Apache-2.0 —
 see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-
 ### Skills based on [ponytail](https://github.com/DietrichGebert/ponytail)
 
 `skills/ponytail-review` is the upstream `ponytail-review` agent skill copied
@@ -103,9 +102,8 @@ make available in the sandbox. The default Vibe version is set by
 
 ### How to setup Zed for an EdenAI model
 
-On `~/.config/zed/settings.json` add an entry 
+On `~/.config/zed/settings.json` add an entry:
 
-```json
     "openai_compatible": {
       "EdenAI": {
         "api_url": "https://api.eu.edenai.run/v3",
@@ -114,12 +112,44 @@ On `~/.config/zed/settings.json` add an entry
         ],
       },
     },
-```
 
 This is using the [EdenAI EU endpoint](https://www.edenai.co/docs/v3/data-governance/eu-endpoint). Then filter for Europe region in the [model list](https://app.edenai.run/models?regions=eu&q=deepseek).  
 Install the config generation skill with `cp -r skills/edenai-zed-config ~/.agents/skills/`, and add to `available_models` the configuration generated in a Zed thread for:
 
 > /edenai-zed-config for the model YOUR_MODEL_ID
+
+### How to publish the aletheia wheel to PyPI
+
+Aletheia's Vibe plugin invokes its hooks with
+`uvx --from epinoia-aletheia aletheia <hook>`, so the plugin only works
+against a published release: `make publish` builds and uploads the
+aletheia wheel to PyPI. It runs the aletheia quality gates first
+(`make -C aletheia check test`) and never publishes an untested wheel.
+
+Before publishing:
+
+1. **Bump the version** in `aletheia/pyproject.toml` and in
+   `aletheia/src/aletheia_mcp/plugin/plugin.json` (they move together),
+   then run `uv lock` in `aletheia/` so the lock file records the new
+   version. Every release must be a fresh version — PyPI rejects
+   re-uploads.
+2. **Build the GUI** if the web UI changed (`make -C aletheia webui`)
+   and commit the rebuilt `webui/dist`; the wheel ships the committed
+   bundle.
+3. **Authenticate to PyPI.** `uv publish` needs either a PyPI API token
+   (`UV_PUBLISH_TOKEN=...`, or `uv publish --token ...`) for the
+   `epinoia-aletheia` project, or PyPI trusted publishing configured for
+   the repository (OIDC from CI; outside CI use the token). The
+   distribution is `epinoia-aletheia` because `aletheia` is taken on
+   PyPI.
+
+Then, from the repository root:
+
+    make publish
+
+After the upload, verify the plugin resolves the new release:
+`uvx --from epinoia-aletheia aletheia --version` in a clean environment
+(`uv cache clean epinoia-aletheia` if an old version is cached).
 
 ### How to add third-party content or code (verbatim or modified)
 

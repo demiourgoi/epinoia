@@ -4,33 +4,42 @@
 
 ## What this is
 
-**Aletheia** (ἀλήθεια, "unconcealment") is an MCP server that gives terminal
-coding agents (such as the Mistral Vibe CLI) the Zed-style **asynchronous
-change review** workflow: the agent records a baseline before editing, the
-user reviews the live diff in a local loopback web GUI, and approves or
-rejects per file — without blocking the agent conversation.
+**Aletheia** (ἀλήθεια, "unconcealment") gives terminal coding agents the
+Zed-style **asynchronous change review** workflow — without replacing
+the agent's tools. It ships as a **Vibe Code CLI plugin**: `pre_tool`/
+`post_tool` hooks snapshot every file the built-in `edit`/`write_file`
+tools change, a lazily launched loopback web GUI shows the live diff,
+and the user's approve/reject decisions reach the agent as turn
+feedback through a `post_agent` hook. There is no MCP server and no
+extra agent tool.
 
 It lives in the `aletheia/` subproject of the `epinoia` monorepo
-(epinoia is demiourgoi's internal toolkit of agent skills and configs; the
-repository-root `AGENTS.md` describes the monorepo, this file covers only
-`aletheia/`).
+(epinoia is demiourgoi's internal toolkit of agent skills and configs;
+the repository-root `AGENTS.md` describes the monorepo, this file covers
+only `aletheia/`).
 
 ## Stack
 
 <!-- tags: stack, languages -->
 
-- **Python 3.14** (pinned: `requires-python = ">=3.14,<3.15"`,
-  `.python-version`), managed with **uv** (`uv.lock` committed).
-- **FastMCP** for the MCP server (stdio transport), **cyclopts** for the CLI,
-  **pydantic-settings** for `ALETHEIA_*` env config, **Starlette + uvicorn**
-  for the loopback review web server.
-- **React 18 + TypeScript + Vite + CodeMirror 6 (merge view)** for the review
-  GUI in `webui/`; the built bundle is committed into
-  `src/aletheia_mcp/webui/dist` so the wheel ships the GUI without Node.
-- **pytest** for tests (unit + a real-server end-to-end test; loopback only,
-  no network), **mypy** (strict-ish: `disallow_untyped_defs`, untyped defs
-  checked) and **ruff** (target `py314`, line length 120) for lint/format.
-- Build backend: **hatchling**; wheel package is `src/aletheia_mcp`.
+- **Python 3.14** (pinned: `requires-python = ">=3.14,<3.15"`),
+  managed with **uv** (`uv.lock` committed).
+- **cyclopts** for the CLI, **pydantic-settings** for `ALETHEIA_*` env
+  config, **Starlette + uvicorn** for the loopback review web server.
+  The hook entry points and the launcher are **standard library only**
+  (they must spawn fast and never block an edit); only the server
+  imports the heavy stack. FastMCP and tomlkit are gone with the MCP
+  layer.
+- **React 18 + TypeScript + Vite + CodeMirror 6 (merge view)** for the
+  review GUI in `webui/`; the built bundle is committed into
+  `src/aletheia_mcp/webui/dist` so the wheel ships the GUI without
+  Node.
+- **pytest** (unit + real-server integration; loopback only, no
+  network), **mypy** (strict-ish) and **ruff** (target `py314`, line
+  length 120).
+- Build backend: **hatchling**; wheel package is `src/aletheia_mcp`
+  (the bundled plugin directory ships as package data). Distribution
+  name `epinoia-aletheia`, console script `aletheia`.
 
 ## Directory layout
 
@@ -42,15 +51,15 @@ graph TB
     R --> WEBUI[webui/ — React GUI sources]
     R --> TESTS[tests/]
     R --> DOCS[docs/screenshots/]
-    R --> PLAN[.agents/planning/aletheia/ — PDD artifacts]
+    R --> PLAN[.agents/planning/ — PDD artifacts]
     R --> DIST[src/aletheia_mcp/webui/dist/ — committed GUI bundle]
     SRC --> MAIN[main.py — cyclopts CLI]
-    SRC --> SRV[server/ — FastMCP instance + tools/]
-    SRC --> REV[review/ — baseline, diffs, disk, editing, service]
-    SRC --> WEB[web/ — Starlette app + uvicorn thread]
-    SRC --> SET[settings.py, errors.py, setup.py]
+    SRC --> HOOKS[hooks/ — lean Vibe hook entry points + launcher]
+    SRC --> REV[review/ — baseline, diffs, disk, roots, service]
+    SRC --> WEB[web/ — Starlette app + standalone server]
+    SRC --> PLG[plugin/ — shipped Vibe plugin manifest + hooks.toml]
     TESTS --> UNIT[tests/unit/]
-    TESTS --> E2E[tests/integration/test_e2e.py]
+    TESTS --> INT[tests/integration/]
 ```
 
 Key files at the root: `pyproject.toml` (package + tool config),
@@ -68,40 +77,46 @@ Run from `aletheia/`:
 | --- | --- |
 | `make install` | `uv sync` — create the Python 3.14 environment |
 | `make check` | `uv lock --locked` + mypy + ruff check/format |
-| `make test` | `uv run python -m pytest` (unit + loopback e2e) |
-| `make webui` | Build the GUI (`npm ci && npm run build`) into `src/aletheia_mcp/webui/dist` and copy license sidecars |
+| `make test` | `uv run python -m pytest` (unit + loopback integration) |
+| `make webui` | Build the GUI into `src/aletheia_mcp/webui/dist` |
 | `make run` | Run the CLI from the checkout (`uv run aletheia`) |
-| `uvx --from aletheia aletheia` | Run the server without the checkout (once published) |
-| `aletheia setup [--global]` | Install the Vibe baseline-reminder hook |
+| `uvx --from epinoia-aletheia aletheia plugin` | Copy the plugin into the project |
+| `make publish` (repo root) | Build + upload the wheel to PyPI |
 
 ## Repo-specific gotchas
 
 <!-- tags: gotchas -->
 
-1. **Python 3.14 is required, not optional.** `setup.py` uses the 3.14
-   parenthesised-optional `except` clause (`except A, B, C:`); under ≤3.13 the
-   module fails to import. Keep the pin.
-2. **Never hand-edit `src/aletheia_mcp/webui/dist`.** The committed bundle is
-   generated by `make webui` from `webui/`; edit the sources and rebuild.
-3. **The review web server is lazy and port-autodetected.** Nothing binds a
-   port until the first baseline is recorded; `web/server.py` binds port 0.
-   There is deliberately no port configuration.
-4. **State is in-memory and per-process.** One baseline per agent
-   conversation; approve/reject drop entries. Tests replace the singleton via
-   `set_service`.
-5. **The `edit` tool is confined to the trusted root** — the git root of the
-   CWD at server start — resolved after symlinks, computed once per process.
-6. **Only UTF-8 text files are reviewable.** Directories and non-UTF-8 files
-   raise `UnsupportedFileError` naming the path.
+1. **Python 3.14 is required, not optional.** The pin is deliberate;
+   keep it.
+2. **Never hand-edit `src/aletheia_mcp/webui/dist`.** The committed
+   bundle is generated by `make webui` from `webui/`; edit the sources
+   and rebuild.
+3. **The review server is a machine-wide daemon.** One process serves
+   every session, found via the health-checked port file
+   (`~/.aletheia_port`, `ALETHEIA_PORT_FILE` overrides). The file is a
+   cache: never trust it without a `GET /api/health`, never delete it
+   on shutdown.
+4. **State is in-memory and session-keyed.** Baselines, the notify
+   flag, and pending rejections are keyed by the root session id;
+   ended sessions are pruned past 64 entries. Tests replace the
+   singleton via `set_service`.
+5. **Hooks fail open.** Every hook catches its own errors, writes
+   stderr, exits 0; `strict` stays `false`. Never make a hook block an
+   edit.
+6. **Only UTF-8 text files are reviewable.** Directories and non-UTF-8
+   files raise `UnsupportedFileError` naming the path.
 7. **The server never creates parent directories** on write (atomic
    `os.replace` in the target's own directory).
-8. **Mutating HTTP API calls are guarded** (`LoopbackGuard`): they require
-   `Content-Type: application/json` and loopback Origin/Referer, to stop
-   cross-origin `no-cors` POSTs from a browser page.
+8. **HTTP API calls are guarded** (`LoopbackGuard`): every request
+   needs a loopback `Host` (DNS-rebinding defense), and mutating ones
+   additionally `Content-Type: application/json` plus loopback
+   Origin/Referer — including the rejection take, which is a POST on
+   purpose (a GET could be consumed cross-origin).
 9. Design docs and the implementation plan live in
-   `.agents/planning/aletheia/`; the PDD skill (repo-root `skills/pdd`)
-   governs changes that touch the design. Commits use the lowercase scope
-   prefix `aletheia: ...`.
-10. Third-party GUI components (React, CodeMirror 6, Vite) are tracked in the
-    repository-root `THIRD-PARTY-NOTICES.md` / `REUSE.toml`; the GUI bundle
-    carries a `LICENSE` sidecar copied by `make webui`.
+   `.agents/planning/hook_native/` (this change) and
+   `.agents/planning/aletheia/` (the original project); the PDD skill
+   (repo-root `skills/pdd`) governs changes that touch the design.
+10. Third-party GUI components (React, CodeMirror 6, Vite) are tracked
+    in the repository-root `THIRD-PARTY-NOTICES.md` / `REUSE.toml`;
+    the GUI bundle carries a `LICENSE` sidecar copied by `make webui`.

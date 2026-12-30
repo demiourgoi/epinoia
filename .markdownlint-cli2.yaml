@@ -1,0 +1,49 @@
+# markdownlint-cli2 configuration for this repository. The lint-markdown
+# skill discovers this file from the linted document's directory upwards,
+# so these rules apply to every Markdown file in the repo.
+#
+# Policy: catch defects, not style. The repo's documents follow conventions
+# the markdownlint defaults do not know — research notes cite bare URLs,
+# review records open with a "Reviewer:" metadata line, plan documents nest
+# step sections at h4 under h2, book-to-skill output mixes list markers,
+# heading levels and table pipe styles and marks optional gates with
+# literal asterisks, GUI docs wrap hex-color code spans across lines, and
+# THIRD-PARTY-NOTICES.md quotes upstream texts verbatim. The rules below
+# are disabled because they flag those legitimate conventions (over 700
+# findings repo-wide before this config, nearly all in generated or
+# archived documents) or misfire on them (MD018 on wrapped hex-color code
+# spans, MD037 on literal asterisk markers). Rules that do not conflict
+# with these conventions stay enabled at their defaults: link and image
+# integrity, table column counts, image alt text, list-marker spacing,
+# code-block style consistency, single trailing newline, and the rest.
+config:
+  # Line length: docs use a long-line style (link-heavy bullets stay on one
+  # scannable line) and table rows cannot wrap at all.
+  MD013: false
+  # Style-consistency rules: generated and hand-written documents mix
+  # markers, indent and pipe styles, so any single chosen style fires on
+  # the other.
+  MD004: false # ul style (dash/asterisk/plus)
+  MD007: false # ul indentation
+  MD029: false # ol prefix ("1." vs "1)")
+  MD036: false # emphasis used as a heading
+  MD038: false # spaces inside code fence info strings
+  MD050: false # strong style (** vs __)
+  MD060: false # table pipe style (compact vs spaced)
+  # Structural rules that this repo's document conventions trip:
+  MD001: false # heading increment (plan docs nest step sections at h4)
+  MD012: false # multiple blank lines (cosmetic; extraction artifacts)
+  MD022: false # blanks around headings (review records, generated chapters)
+  MD024: false # duplicate headings (multi-chapter books, notices sections)
+  MD025: false # single H1 per file (chapter files carry their own title)
+  MD026: false # trailing punctuation in headings
+  MD028: false # blank lines inside blockquotes
+  MD031: false # blanks around code fences
+  MD032: false # blanks around lists (extraction puts lists after paragraphs)
+  MD034: false # bare URLs (research citations and verbatim notices)
+  MD040: false # fenced code language (book samples often have none)
+  MD041: false # first line must be a heading (review records open with metadata)
+  MD009: false # trailing spaces (book extraction artifacts; editors strip them)
+  # Rules that misfire on legitimate content in this repo:
+  MD018: false # no-space-after-hash: fires on line-wrapped hex-color code spans
+  MD037: false # spaces-in-emphasis: fires on literal "*" gate markers

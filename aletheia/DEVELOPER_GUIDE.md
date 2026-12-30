@@ -1,154 +1,118 @@
 # Aletheia developer guide
 
 Implementation and contribution notes. For the user-facing overview and
-the Mistral Vibe setup, see [README.md](README.md).
+the plugin install, see [README.md](README.md).
 
 ## Architecture
 
-```
+```text
 src/aletheia_mcp/
-  main.py            cyclopts CLI: default = run the MCP server (stdio),
-                     `setup` subcommand configures Vibe (MCP server,
-                     disabled built-ins, AGENTS.md policy)
-  server/
-    server.py        FastMCP instance + `run()` (stdio transport); builds
-                     the MCP object on import, starts no transport
-    tools/           MCP tool definitions (review_tools, system) registered
-                     on `mcp`
+  main.py            cyclopts CLI: default = `serve`; the `hook-*`
+                     subcommands are the Vibe hook entry points;
+                     `plugin` installs the bundled plugin
+  hooks/             lean hook entry points (stdlib only)
+    payload.py       Vibe payload parsing: root session id, edited path
+    http.py          one-shot urllib JSON call (None on any failure)
+    launcher.py      port-file discovery, health check, flock-guarded
+                     daemonized relaunch (fail-open)
+    record.py        pre_tool: baseline the file a built-in edit
+                     targets; refuse out-of-tree paths (stderr only)
+    notify.py        post_tool: delete the phantom entry on failure,
+                     show the review URL once per turn (system_message)
+    review.py        post_agent: take pending rejections, deny the turn
+    session.py       session_start: one static context line for the model
   review/
-    service.py       ReviewService: the seam between tools/HTTP and the
-                     review core; one process-wide instance holds the
-                     baseline (via `get_service`/`set_service`)
+    service.py       ReviewService: session-keyed dispatch (baselines,
+                     notify flag, pending rejections); get/set_service
     baselines.py     BaselineStore: thread-safe path -> pre-edit snapshot
     diffs.py         unified_diff / has_text_change helpers
     disk.py          disk read/write/delete with clear errors
-    editing.py       apply_edit: baseline-aware edit tool (exact-string
-                     edit + file creation), trusted-root confinement
+    roots.py         git-root lookup, trusted-root containment
   web/
-    server.py        loopback uvicorn in a daemon thread, started on demand
-    app.py           Starlette app (the /review page and its API)
+    server.py        standalone uvicorn: bind port 0, publish the port
+                     file, serve until killed (`aletheia serve`)
+    app.py           Starlette app (the /review page and its session-
+                     scoped API; LoopbackGuard middleware)
+  ports.py           the machine-wide port file (~/.aletheia_port)
+  plugin/            the shipped Vibe plugin (plugin.json + hooks.toml)
+  plugin_install.py   `aletheia plugin`: copy the plugin into the
+                     project's .vibe/plugins/ (idempotent, refuses
+                     foreign same-named directories)
   settings.py        pydantic-settings, `ALETHEIA_*` env vars
-  setup.py           install: merges the Vibe config.toml + AGENTS.md;
-                     install_hook: the legacy reminder hook
   webui/dist/        built React/Codemirror GUI, committed into the wheel
 ```
 
-The MCP server and the review web server share one `ReviewService`: MCP
-tools and the HTTP API both delegate to it, so a decision taken in the
-browser reaches the agent's next `get_change_status()` poll. The review
-server is **lazy** — nothing binds a port until the first baseline is
-recorded.
+One server process serves **every** Vibe session on the machine:
+`ReviewService` keys the baselines, the once-per-turn notify flag, and
+the pending rejections by the **root session id** (the main agent's
+session id — subagent hooks carry it as their `parent_session_id`), so
+concurrent sessions and subagent trees are isolated without separate
+processes. The server is **lazy**: nothing binds a port until the first
+hook runs, and the launcher daemonizes it so Vibe's hook-process cleanup
+cannot kill it.
 
 ### Key behaviours
 
-- **Live diff.** The baseline holds a snapshot; the diff compares it with
-  the current working directory at request time, so it never goes stale.
-- **Constant URL, autodetected port.** `web/server.py` binds port 0 and
-  reads back the OS-assigned port; `ensure_running` is idempotent and
-  returns the same URL for the process lifetime.
-- **In-memory state.** The baseline lives with the process (one agent
-  conversation). Entries exist only while a file is under review; approve
-  and reject delete them, and re-recording anchors a new round.
-- **Trusted root.** The `edit` tool confines `file_path` (after resolving
-  symlinks) to the git repository root of the working directory at server
-  start, matching the Vibe CLI filesystem-safety criteria.
+- **Live diff.** The baseline holds a snapshot; the diff compares it
+  with the current working directory at request time, so it never goes
+  stale. Entries that never drifted render as ignorable in the GUI
+  (the recorded edit failed or was denied at the approval prompt — no
+  hook fires for the latter, so cleanup cannot cover it).
+- **Port file as a cache, never truth.** The server writes
+  `~/.aletheia_port` (atomic replace) after binding; every hook
+  health-checks it, and a dead server is relaunched under an exclusive
+  `flock` on `~/.aletheia_port.lock` (re-check after winning the lock,
+  so two racing hooks are safe). The file is never deleted on shutdown.
+- **In-memory state.** Baselines live with the server process. Entries
+  exist only while a file is under review; approve and reject delete
+  them, and re-recording anchors a new round. Sessions whose review
+  ended are pruned when the map passes 64 entries (bounded memory).
+- **Trusted root.** The recorder hook confines the edited path (after
+  resolving symlinks) to the git repository root of the hook's `cwd`,
+  and the server re-checks the same invariant — matching the Vibe CLI
+  filesystem-safety criteria.
+- **Fail-open hooks.** Every hook catches its own errors, writes a
+  stderr note, and exits 0. `strict` stays `false` in the plugin's
+  hooks.toml: a broken review side-channel must never block an edit.
 
-## Tool protocol (for agents)
+## Hook and REST contract
 
-The MCP tools the agent sees:
+The four hooks (declared in `src/aletheia_mcp/plugin/ai.mistral.vibe/
+hooks.toml`, all `uvx --from epinoia-aletheia aletheia <hook>`):
 
-```
-record_baseline(paths: list[str]) -> str       # before editing
-get_change_status() -> str                    # live drift poll
-remove_from_baseline(paths: list[str]) -> str # approve (adopt working dir)
-rollback_to_baseline(paths: list[str]) -> str # reject (restore, end review)
-edit(file_path, old_string, new_string, replace_all=False) -> str  # opt-in
-```
+- `hook-record` (`pre_tool`, `re:edit|write_file`) — resolves the edited
+  path, checks the trusted root, `POST /api/baseline/files?session=<root>`
+  with `{"paths": [...], "root": ...}`; never responds.
+- `hook-notify` (`post_tool`, `re:edit|write_file`) — on
+  `tool_status == "failure"`, `DELETE /api/baseline/files` (phantom
+  cleanup); otherwise `POST /api/notify` and print a `system_message`
+  with the review URL only when the server says `notify: true`.
+- `hook-review` (`post_agent`) — `POST /api/rejections/take` (pops the
+  pending rejections and ends the turn); prints
+  `{"decision": "deny", "reason": ...}` when any are pending. The reason
+  is self-contained: rejected files, on-disk rollback, review URL, and
+  the earlier-turn phrasing (it is injected as a user message).
+- `hook-context` (`session_start`) — prints one static
+  `additional_context` line; no HTTP call.
 
-- record a file **before** editing it, and re-record when a new round starts
-  after a decision (error messages name the offending path);
-- only UTF-8 text files are reviewable (binaries and directories are rejected
-  with a clear error);
-- the URL is constant for the MCP process; the port is autodetected and state
-  is in-memory, living with the agent conversation.
-
-### Opt-in `edit` tool
-
-Agents tend to skip `record_baseline` even with the hook. The optional
-**`edit`** tool is a drop-in replacement for the built-in edit **and
-write_file** tools, selected by whether the target file exists:
-
-- **existing file — edit semantics**: absolute or project-relative
-  `file_path`, exact `old_string` → `new_string` replacement, unique match
-  unless `replace_all`, `new_string` must differ from `old_string`;
-- **missing file — creation semantics** (`write_file`): pass `old_string=""`
-  and `new_string` with the full file content (non-empty; an empty file has
-  nothing to review); `replace_all` is ignored. The parent directory must
-  exist — the server never creates directories.
-
-plus:
-
-- **automatic baseline**: the first change of a file records its pre-change
-  state as the review baseline (never re-anchored; repeated changes stay in
-  the same round; no baseline side effects when a change fails). A created
-  file gets a **creation-marker** baseline, exactly as `record_baseline` on
-  a missing path: the diff shows the whole file as created, and rejecting
-  the change deletes the file;
-- **trusted-root confinement**: `file_path` (after resolving symlinks) must
-  stay inside the trusted root — the git repository root of the working
-  directory at server start (falling back to it) — matching the Vibe CLI
-  filesystem-safety criteria;
-- the reply also carries the review `url` to show the user.
+REST (all loopback; `LoopbackGuard` requires JSON content type and
+a loopback Host, JSON content type, and loopback origins — see
+`web/app.py`):
 
 ```text
-edit(file_path="/repo/src/main.py", old_string="x = 1", new_string="x = 2")
-→ {"file": "...", "message": "Replaced 1 occurrence(s) ...", "created": false,
-   "old_string": "x = 1", "new_string": "x = 2", "baseline_registered": true,
-   "url": "http://127.0.0.1:53412/review"}
-edit(file_path="/repo/src/new_file.py", old_string="", new_string="print('hi')\n")
-→ {"file": "...", "created": true, "message": "Created ...",
-   "baseline_registered": true, "url": "http://127.0.0.1:53412/review"}
+GET  /api/health                       # liveness for the port file
+GET  /api/review?session=S             # full live review payload
+POST /api/baseline/files?session=S     # record (body: paths, root)
+DELETE /api/baseline/files?session=S   # approve / cleanup (body: paths)
+POST /api/rollback?session=S           # reject: restore + queue feedback
+POST /api/content?session=S            # GUI save-edit (body: path, content)
+POST /api/notify?session=S             # {notify: bool, url} once per turn
+POST /api/rejections/take?session=S    # {rejections: [...]} pops + turn end
 ```
 
-Vibe exposes MCP tools prefixed with the server name, so `edit` appears as
-`aletheia_edit`. `aletheia setup` disables both built-ins
-(`disabled_tools = ["edit", "write_file"]`, see the README setup) and adds
-the editing policy to `AGENTS.md`; together these are the primary
-enforcement mechanism, with the legacy reminder hook (below) as a
-best-effort fallback for the remaining channels (shell commands, other MCP
-servers).
-
-## Vibe setup
-
-`aletheia setup` applies the README's three steps to `.vibe/config.toml` and
-`.vibe/AGENTS.md`:
-
-- registers the `aletheia` stdio MCP server (`[[mcp_servers]]`), choosing
-the `uvx` launch variant when `setup` itself ran under `uvx` (`.../archive-v0/`
-interpreter) and the installed `aletheia` script otherwise;
-- adds `edit` and `write_file` to `disabled_tools` without dropping other
-entries;
-- appends the editing policy to `AGENTS.md` between
-`<!-- aletheia:begin ... -->` / `<!-- aletheia:end -->` markers.
-
-By default it targets the **git repository root**, not the current
-directory, because Vibe walks `AGENTS.md` up to the trusted folder's root
-and loads project configuration from there (the same placement rule epinoia
-applies to `.opencode/` files). With `--global` it targets `~/.vibe`.
-Editing uses tomlkit so unrelated keys, comments and prose are preserved;
-every operation is idempotent, and a `config.toml` that is not valid TOML
-is refused rather than rewritten.
-
-### Legacy reminder hook
-
-`aletheia setup --legacy-hook` installs a `post_tool` hook
-(`.vibe/hooks.toml` + `.vibe/hooks/aletheia_baseline.py`) matching
-`re:edit|write_file`. It is best-effort coaching: it runs in its own
-process, cannot inspect the server's in-memory baseline, and only asks the
-agent to record what it changed, so it works markedly worse than disabling
-the built-ins — keep it only for the channels that disabling cannot close
-(shell commands, other MCP servers). Installation is merge-safe and
-idempotent (keyed on the unique hook name `aletheia-baseline`).
+The rejection channel is a POST on purpose: a GET could be issued
+cross-origin by any page on the machine, silently consuming the agent's
+feedback.
 
 ## Build and check
 
@@ -163,18 +127,20 @@ make test      # pytest (unit + real-server end-to-end)
 make run       # run the aletheia CLI from the checkout (`uv run aletheia`)
 ```
 
-Running without the checkout: `uvx --from epinoia-aletheia aletheia` (once
-published; the distribution is `epinoia-aletheia` because `aletheia` is
-taken on PyPI, the console script is still `aletheia`).
+Running without the checkout: `uvx --from epinoia-aletheia aletheia`
+(the distribution is `epinoia-aletheia` because `aletheia` is taken on
+PyPI, the console script is still `aletheia`).
 
 ### The web UI
 
-`webui/` is Vite + React + TypeScript, using CodeMirror 6's merge view for
-the side-by-side diff. `make webui` runs `npm ci && npm run build` and
-copies the license/asset sidecars into `src/aletheia_mcp/webui/dist`. That
-built output is **committed** to `src/aletheia_mcp/webui/dist` so the
-published wheel ships the GUI without requiring Node at install time —
-rebuild and commit it whenever the UI changes.
+`webui/` is Vite + React + TypeScript, using CodeMirror 6's merge view
+for the side-by-side diff. The page reads the `session` query parameter
+(the review URL always carries it) and passes it to every API call.
+`make webui` runs `npm ci && npm run build` and copies the license/asset
+sidecars into `src/aletheia_mcp/webui/dist`. That built output is
+**committed** to `src/aletheia_mcp/webui/dist` so the published wheel
+ships the GUI without requiring Node at install time — rebuild and
+commit it whenever the UI changes.
 
 ## Tests
 
@@ -182,35 +148,35 @@ rebuild and commit it whenever the UI changes.
 make test
 ```
 
-- `tests/unit/` — baselines, diffs, disk, editing, service, settings,
-  setup (hook installer merge/idempotency, plus the hook script run over
-  synthetic payloads), web API, and the CLI.
-- `tests/integration/test_e2e.py` — drives the MCP tools over a real
-  `fastmcp` client against the real loopback web server and real disk
-  effects.
+- `tests/unit/` — baselines, diffs, disk, service (session keying,
+  notify-once, rejection pop, pruning), web API (session scoping,
+  guard), launcher and port file, payload parsing, the plugin manifest
+  and installer, and the CLI.
+- `tests/integration/` — spawns the real `aletheia serve` process
+  (port file, health) and drives the full loop over HTTP: record, live
+  drift, notify debounce, edit + approve, reject, rejection take; plus
+  the four hooks end-to-end (stdin payload in, JSON out), including the
+  subagent root-session sharing and the fail-open paths.
 
-There is no separate hermetic/e2e split: the end-to-end test uses only
-loopback sockets and never the network.
+Everything uses loopback sockets only; no network, no model calls.
 
 ## Packaging
 
 `pyproject.toml` builds with hatchling (`src/aletheia_mcp` is the wheel
-package; `src/aletheia_mcp/webui/dist` is included as an sdist artifact).
-The console script `aletheia` maps to `aletheia_mcp.main:app`. Ruff targets
-`py314`, line length 120; mypy runs over `src` with untrusted defs
-disallowed.
-
-> **Interpreter caveat.** The project pins Python 3.14. `setup.py` relies on
-> Python 3.14's parenthesised-optional `except` syntax; under Python ≤3.13
-> the module fails to import and `aletheia setup` cannot start. Keep the
-> pin (or parenthesise the `except` clause) if you broaden support.
+package; `src/aletheia_mcp/webui/dist` is included as an sdist
+artifact). The console script `aletheia` maps to
+`aletheia_mcp.main:app`. The bundled plugin directory
+(`src/aletheia_mcp/plugin/`) ships in the wheel as package data and is
+copied into projects by `aletheia plugin`. Ruff targets `py314`, line
+length 120; mypy runs over `src` with untrusted defs disallowed.
 
 ## License and provenance
 
 Original code is MIT (see [LICENSE](LICENSE)).
 
 The review GUI is built with [React](https://react.dev/) and
-[CodeMirror 6](https://codemirror.net/) (merge view), both MIT-licensed; the
-build tool is [Vite](https://vite.dev/). Third-party components are tracked
-in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) at the repository
-root, and every file carries a REUSE annotation in `REUSE.toml`.
+[CodeMirror 6](https://codemirror.net/) (merge view), both MIT-licensed;
+the build tool is [Vite](https://vite.dev/). Third-party components are
+tracked in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) at the
+repository root, and every file carries a REUSE annotation in
+`REUSE.toml`.
