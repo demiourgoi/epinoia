@@ -5,13 +5,12 @@ Vibe hook entry points (stdin payload in, JSON response on stdout,
 exit 0 — fail-open by contract).
 """
 
+import sys
 from pathlib import Path
 
 from cyclopts import App
 
 from aletheia_mcp import __version__
-from aletheia_mcp.settings import get_settings
-from aletheia_mcp.web.server import run_forever
 
 app = App(
     name="aletheia",
@@ -20,10 +19,22 @@ app = App(
 )
 
 
-@app.default
+@app.command
 def serve() -> None:
     """Run the review web server (loopback; publishes the machine-wide port file)."""
+    # Imported here, not at module level: every hook invocation loads this
+    # module, and the hook contract (D9) keeps them free of the server stack
+    # (uvicorn, starlette, pydantic) so they start fast.
+    from aletheia_mcp.settings import get_settings
+    from aletheia_mcp.web.server import run_forever
+
     run_forever(get_settings())
+
+
+# Bare `aletheia` runs the server too; the named `serve` token must also
+# resolve, because the launcher spawns `-m aletheia_mcp.main serve` and the
+# README documents `aletheia serve`.
+app.default_command = serve
 
 
 @app.command
@@ -63,7 +74,11 @@ def plugin(directory: Path = Path(".")) -> None:
     """Install the Aletheia Vibe plugin into the project's .vibe/plugins/."""
     from aletheia_mcp.plugin_install import install_plugin
 
-    target = install_plugin(directory)
+    try:
+        target = install_plugin(directory)
+    except ValueError as error:
+        print(f"aletheia: {error}", file=sys.stderr)
+        raise SystemExit(1) from error
     print(f"Installed the aletheia plugin ({target}).")
     print("Commit it so the repository opts into Aletheia, then restart Vibe.")
 

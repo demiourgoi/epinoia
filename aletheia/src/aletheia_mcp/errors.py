@@ -1,4 +1,4 @@
-"""Domain errors surfaced to MCP tool callers and HTTP clients.
+"""Domain errors surfaced to HTTP clients (the web API and the hooks).
 
 Every error message is written for an agent: it names the offending value
 and the action needed to recover.

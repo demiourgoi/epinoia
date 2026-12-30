@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 from aletheia_mcp.hooks import http, launcher, payload
 from aletheia_mcp.review import roots
@@ -44,7 +45,7 @@ def main() -> int:
         return 0
     result = http.request_json(
         base_url,
-        f"/api/baseline/files?session={session}",
+        f"/api/baseline/files?session={quote(session, safe='')}",
         method="POST",
         body={"paths": [str(resolved)], "root": str(trusted)},
     )

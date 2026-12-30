@@ -11,18 +11,19 @@ From `pyproject.toml` (runtime), the dev dependency group, and
 
 | Package | Version | Used for |
 | --- | --- | --- |
-| `cyclopts` | >=4.23.0 | The `aletheia` CLI (`App`, default `serve`, `hook-*` and `plugin` subcommands) |
+| `cyclopts` | >=4.23.0 | The `aletheia` CLI (`App`; `serve` command and default, `hook-*` and `plugin` subcommands) |
 | `pydantic` | >=2.13.4 | Base for settings models |
 | `pydantic-settings` | >=2.15.0 | `Settings` reading `ALETHEIA_*` env vars |
 | `starlette` | >=0.48.0 | The review web app: routes, `LoopbackGuard` middleware, `StaticFiles`, JSON/file responses |
 | `uvicorn` | >=0.38.0 | ASGI server for the standalone loopback review server |
 
-Only the server imports Starlette/uvicorn/pydantic. The hook entry
-points and the launcher are **standard library only** (`json`, `urllib`,
-`fcntl`, `subprocess`, `threading`, `pathlib`) — each hook is a fresh
-process per edit and must spawn fast, and the daemon is launched
-detached. `fastmcp` and `tomlkit` left with the MCP layer and the
-config-mutation installer.
+Only the server imports Starlette/uvicorn/pydantic — the CLI module
+keeps those imports inside `serve()` (a unit test enforces this). The
+hook entry points and the launcher are **standard library only**
+(`json`, `urllib`, `fcntl`, `subprocess`, `threading`, `pathlib`) —
+each hook is a fresh process per edit and must spawn fast, and the
+daemon is launched detached. `fastmcp` and `tomlkit` left with the MCP
+layer and the config-mutation installer.
 
 ## Python dev dependencies
 
@@ -33,6 +34,7 @@ config-mutation installer.
 | `pytest` | >=9.0.2 | test runner (`testpaths = ["tests"]`) |
 | `mypy` | >=1.19.1 | type checking over `src` (`disallow_untyped_defs`, `check_untyped_defs`, `warn_return_any`, …; uvicorn imports ignored) |
 | `ruff` | >=0.15.7 | lint + format; target `py314`, line length 120; tests relax S101/S310/S603; the hooks relax S310 (they only talk to the loopback server found via the port file); `.agents` excluded |
+| `httpx2` | >=2.18.4 | Starlette `TestClient` HTTP backend (web API tests) |
 
 ## Build / packaging
 

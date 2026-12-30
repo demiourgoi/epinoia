@@ -6,12 +6,20 @@
 
 - cyclopts `App` named `aletheia`; console script
   `aletheia = aletheia_mcp.main:app`.
-- Default command `serve()` runs the review web server in the
-  foreground (`web/server.run_forever`).
+- `serve` runs the review web server in the foreground
+  (`web/server.run_forever`); it is both a named command (the launcher
+  spawns `python -m aletheia_mcp.main serve`) and the default for bare
+  `aletheia` (`app.default_command`).
+- The server-stack imports (`settings`, `web.server` → uvicorn,
+  Starlette, pydantic) live inside `serve()`, not at module level, so
+  every `aletheia hook-*` invocation loads none of them (D9; enforced
+  by `test_hook_commands_import_no_server_stack`).
 - `hook-record`, `hook-notify`, `hook-review`, `hook-context` delegate
   to the hook modules (stdin payload in, JSON on stdout, exit 0).
 - `plugin [directory]` copies the bundled plugin into the project's
-  `.vibe/plugins/aletheia/` via `plugin_install.install_plugin`.
+  `.vibe/plugins/aletheia/` via `plugin_install.install_plugin`; a
+  foreign same-named directory is refused with a one-line stderr
+  message and exit 1.
 
 ## `src/aletheia_mcp/hooks/` — lean hook entry points
 

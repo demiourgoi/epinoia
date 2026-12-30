@@ -26,7 +26,6 @@ from starlette.staticfiles import StaticFiles
 
 from aletheia_mcp.errors import (
     AletheiaError,
-    DiskEffectError,
     InvalidDecisionError,
     NotInBaselineError,
     OutsideTrustedRootError,
@@ -192,8 +191,7 @@ async def rollback(request: Request) -> Response:
         result = get_service().rollback_to_baseline(session, _paths(await _body(request)))
         return JSONResponse(result)
     except AletheiaError as error:
-        status = 500 if isinstance(error, DiskEffectError) else None
-        return _error_response(error, status or 500)
+        return _error_response(error, 500)
 
 
 async def save_content(request: Request) -> Response:
@@ -210,8 +208,7 @@ async def save_content(request: Request) -> Response:
         get_service().write_file_content(session, path, content)
         return JSONResponse({"path": path, "written": True})
     except AletheiaError as error:
-        status = 500 if isinstance(error, DiskEffectError) else None
-        return _error_response(error, status or 500)
+        return _error_response(error, 500)
 
 
 async def notify(request: Request) -> Response:
