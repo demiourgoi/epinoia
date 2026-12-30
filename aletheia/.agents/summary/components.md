@@ -31,8 +31,10 @@ Standard library only; imported lazily by the CLI commands.
   `resolved_edited_path` (absolute, symlink-resolved, relative to the
   hook's `cwd` — the recorder and the cleanup hook must send the same
   spelling).
-- `http.py` — `request_json(base_url, path, method, body)`: one
-  urllib call, 10 s timeout, `dict` or `None` on any failure.
+- `http.py` — `request_json(base_url, path, method, body, *,
+  ok_statuses=())`: one urllib call, 10 s timeout, `dict` or `None`
+  on any failure; a status listed in `ok_statuses` returns its JSON
+  error body instead (a reached-server answer, not a failure).
 - `launcher.py` — `is_healthy(base_url)` (`GET /api/health`);
   `server_url()` reads the port file, health-checks, and on failure
   takes `flock` on `~/.aletheia_port.lock`, re-checks, spawns
@@ -45,9 +47,10 @@ Standard library only; imported lazily by the CLI commands.
   note (never a deny), else `POST /api/baseline/files` with
   `{"paths": [resolved], "root": trusted}`.
 - `notify.py` — `post_tool`: on failure `DELETE /api/baseline/files`
-  (phantom cleanup); else `POST /api/notify` and print
-  `{"system_message": "Aletheia: review ... <url>"}` only when the
-  server says `notify: true`.
+  (phantom cleanup, 404-tolerant: an entry that was never recorded is
+  the desired end state, not a failure); else `POST /api/notify` and
+  print `{"system_message": "Aletheia: review ... <url>"}` only when
+  the server says `notify: true`.
 - `review.py` — `post_agent`: `POST /api/rejections/take`; when
   non-empty, print `{"decision": "deny", "reason": ...}` — the reason
   lists the rejected files, the on-disk rollback, the review URL, and

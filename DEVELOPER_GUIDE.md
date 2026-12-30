@@ -11,7 +11,6 @@ so is `.agents/skills/agent-sop-author` (it now generates agent skills
 instead of `.sop.md` SOP files). All remain licensed under Apache-2.0 —
 see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-
 ### Skills based on [ponytail](https://github.com/DietrichGebert/ponytail)
 
 `skills/ponytail-review` is the upstream `ponytail-review` agent skill copied
@@ -103,9 +102,8 @@ make available in the sandbox. The default Vibe version is set by
 
 ### How to setup Zed for an EdenAI model
 
-On `~/.config/zed/settings.json` add an entry 
+On `~/.config/zed/settings.json` add an entry:
 
-```json
     "openai_compatible": {
       "EdenAI": {
         "api_url": "https://api.eu.edenai.run/v3",
@@ -114,7 +112,6 @@ On `~/.config/zed/settings.json` add an entry
         ],
       },
     },
-```
 
 This is using the [EdenAI EU endpoint](https://www.edenai.co/docs/v3/data-governance/eu-endpoint). Then filter for Europe region in the [model list](https://app.edenai.run/models?regions=eu&q=deepseek).  
 Install the config generation skill with `cp -r skills/edenai-zed-config ~/.agents/skills/`, and add to `available_models` the configuration generated in a Zed thread for:

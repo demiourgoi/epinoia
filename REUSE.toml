@@ -11,6 +11,7 @@ version = 1
 [[annotations]]
 path = [
     ".gitignore",
+    ".markdownlint-cli2.yaml",
     "AGENTS.md",
     "avoid_env.txt_file.md",
     ".agents/planning/2026-11-26-mistral-vibe-cli/**",
@@ -298,6 +299,7 @@ path = [
     "aletheia/tests/unit/test_baselines.py",
     "aletheia/tests/unit/test_diffs.py",
     "aletheia/tests/unit/test_disk.py",
+    "aletheia/tests/unit/test_http.py",
     "aletheia/tests/unit/test_launcher.py",
     "aletheia/tests/unit/test_main.py",
     "aletheia/tests/unit/test_payload.py",

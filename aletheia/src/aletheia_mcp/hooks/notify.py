@@ -39,11 +39,15 @@ def main() -> int:
     encoded = quote(session, safe="")
 
     if hook_payload.get("tool_status") == "failure":
+        # Phantom cleanup is idempotent: a 404 means the entry was never
+        # recorded (out-of-tree refusal, or the server was down at
+        # pre_tool time) — the desired end state, not a failure.
         result = http.request_json(
             base_url,
             f"/api/baseline/files?session={encoded}",
             method="DELETE",
             body={"paths": [str(resolved)]},
+            ok_statuses=(404,),
         )
         if result is None:
             print("aletheia: could not clean up the baseline after a failed edit.", file=sys.stderr)

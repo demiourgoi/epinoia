@@ -178,6 +178,21 @@ def test_notify_cleans_up_failed_edits(server, tmp_path: Path, monkeypatch: pyte
         assert json.loads(response.read())["files"] == []
 
 
+def test_notify_failed_edit_without_baseline_stays_quiet(
+    server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # No record happened (out-of-tree refusal, or the server was down at
+    # pre_tool time): the cleanup DELETE answers 404, which is the desired
+    # end state — the hook must not warn about it.
+    from aletheia_mcp.hooks import notify
+
+    _stdin(monkeypatch, _hook_payload(hook_event_name="post_tool", tool_status="failure"))
+    assert notify.main() == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
 def test_notify_without_baselines_shows_nothing(
     server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
